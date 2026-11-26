@@ -78,7 +78,8 @@ lavish's playbooks are the strongest idea in its design: before writing, the age
 
 ### 5.2 Where it shows
 
-- A **Page panel** in the right slot of the pane, where the Files panel lives (same resize, same per-pane state), with a title bar: the page name, `Use | Comment`, reload, open in a browser tab, close. Files and Page could become tabs of one panel; at a narrow width it covers the transcript like Files does.
+- A **Page panel** of its own in the right slot of the pane (decided in round two): it takes the place of the Files panel while it is open, with the same resize and per-pane state. Its title bar has the page name, the version menu, `Use | Comment`, reload, open in a browser tab, and close.
+- **Earlier versions** (decided in round two): a version menu in the title bar opens any kept version, and the kit marks blocks that differ from the previous version with a quiet tint and a "changed" label. The kit compares the two files itself; the agent does nothing extra.
 - The transcript gets one quiet line for the tool call ("Opened page: Auth options") that reopens it, lifted out of the work log like plans and visuals.
 - The panel reloads when an Edit or Write in the turn touches the file (the Files panel already reacts to those results), keeping scroll and unsent notes.
 
@@ -116,7 +117,8 @@ This is the part that makes or breaks the feature, so it is drafted here before 
 
 ### 6.1 When to make a page
 
-- A page when the user has to **understand a structure or make a decision**: comparing options, a plan before implementing, an investigation's findings, a review, a report of what several experts did.
+- **By default only when the user asks** (decided in round two). The tool stays available to every agent and is never blocked, so an agent may still make a page on its own when it clearly helps. A consuming repository can widen this in its own guidance or skills (for example "make a page for every plan").
+- A page fits when the user has to **understand a structure or make a decision**: comparing options, a plan before implementing, an investigation's findings, a review, a report of what several experts did.
 - `show_visual` for one small picture inside the reply. A Markdown reply for answers under about 150 words. Never a page for a single fact.
 - One page per topic, updated in place on follow-ups (the panel reloads), not a new file each round.
 
@@ -132,7 +134,11 @@ Each pattern has a skeleton the agent fills, adapted from lavish's playbooks and
 | **Review** | Verdict and the 1 to 3 things that matter | Findings next to the code they are about, by severity | What to check by hand |
 | **Report** | What is done, what is not, what needs you | One row per track or item, with state | Next steps |
 
-**Widths:** pages are desktop only. They show in the side panel next to a chat (about 500 to 600 px) or full screen, so they are checked at those two widths and never designed for phones. Full screen has room for side-by-side layouts; the panel width is the floor.
+**Beyond a document** (decided in round two): the guide encourages two interactive forms on top of a plain document. **Step through** for sequences (how a bug happens, how a request flows): one picture, Next and Back, a caption per step, later steps ghosted. **Linked** for explaining code: parts of a picture and lines of code highlight each other on hover. Before / after toggles and live inputs are allowed but not pushed. The round-two page (`.centurion/pages/pages-round-2.html`, not in git) has working examples of all four.
+
+**Colour** (decided in round two): state hues and the accent keep their meaning, and things a page names (repos, options, lanes) each keep one **identity hue** across the page, the same hues Centurion uses for repos.
+
+**Width:** pages are desktop only and keep a column of about 760 px, so they fit in the panel next to a chat and read the same full screen. They are checked at the panel width and full screen, never designed for phones.
 
 ### 6.3 The budget
 
@@ -158,6 +164,7 @@ Read the page back once against the budget; make the first screen say the answer
 3. **Where the patterns live:** in the tool description (always loaded, longer), in files the tool points to (`guide/pages/*.md`, read on demand like lavish's playbooks), or as a skill?
 4. **`show_visual` elements in pages:** worth building as custom elements, or keep pages to plain HTML plus the kit's classes?
 5. ~~**Where pages are written**~~: decided. By default in **`.centurion/pages/`** of the chat's folder (kept out of git). Before the agent writes a new version of a page, the previous one is copied aside, so the user can go back. To keep a final version, the agent copies it out of that folder. A repository's own instructions (its CLAUDE.md or prompt) can name another place; the guide's default gives way to them, and the tool accepts any `.html` inside the agent's roots.
+6. ~~**Pointing at things in Comment mode**~~: decided, **both**. A click comments on an element; a text selection, when there is one, comments on exactly those words.
 
 ## 8. How to find out if it works
 
