@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cost counted twice</title>
+<link rel="stylesheet" href="page.css">
+<style>
+  main { max-width: 720px; margin: 0 auto; display: grid; gap: 52px; }
+  section { display: grid; gap: 16px; }
+  .sub { color: var(--text-2); max-width: 60ch; margin-top: -8px; }
+
+  /* Header: status, question, answer */
+  .intro { display: grid; gap: 14px; }
+  .status { font-size: 13px; color: var(--done); display: flex; gap: 8px; align-items: center; }
+  .status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .status code { color: var(--text-2); }
+  .answer { font-size: 17.5px; line-height: 1.55; max-width: 56ch; }
+  .answer em { font-style: normal; background: var(--failed-soft); padding: 0 3px; border-radius: 3px; }
+
+  /* The counter, drawn to scale: 0 to $0.50 */
+  .chart { display: grid; gap: 0; }
+  .turn {
+    display: grid; grid-template-columns: 56px minmax(0, 1fr) 150px; gap: 14px; align-items: center;
+    padding: 7px 0;
+  }
+  .turn .label { font-size: 13px; color: var(--text-2); }
+  .track { position: relative; height: 16px; }
+  .bar { position: absolute; inset: 0 auto 0 0; display: flex; border-radius: 3px; overflow: hidden; }
+  .bar span { height: 100%; }
+  .bar .before { background: var(--fill-2); }
+  .bar .own { background: var(--text-3); }
+  .bar .restored {
+    background: repeating-linear-gradient(135deg, var(--failed-soft) 0 4px, color-mix(in srgb, var(--failed) 28%, transparent) 4px 7px);
+  }
+  .total { position: absolute; top: 50%; translate: 6px -50%; font: 12px var(--mono); color: var(--text-3); white-space: nowrap; }
+  .counted { font: 13px var(--mono); text-align: right; }
+  .counted small { display: block; font: 12px var(--font); color: var(--text-3); }
+  .counted.wrong { color: var(--failed); }
+  .gap {
+    display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 14px; padding: 8px 0; margin: 6px 0;
+    font-size: 13px; color: var(--text-3); border-block: 1px dashed var(--fill-2);
+  }
+  .gap span { grid-column: 2; }
+  .axis { display: grid; grid-template-columns: 56px minmax(0, 1fr) 150px; gap: 14px; margin-top: 4px; }
+  .ticks { position: relative; height: 18px; border-top: 1px solid var(--line); }
+  .ticks span { position: absolute; top: 3px; translate: -50% 0; font: 11.5px var(--mono); color: var(--text-3); }
+  .ticks span:first-child { translate: 0 0; }
+  .ticks span:last-child { translate: -100% 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--text-2); }
+  .legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .chart-note { font-size: 13px; color: var(--text-3); }
+
+  /* Code */
+  .file { display: grid; gap: 0; border-radius: 8px; overflow: hidden; background: var(--sunken); }
+  .file header { display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px; font-size: 12.5px; color: var(--text-3); box-shadow: inset 0 -1px 0 var(--line); }
+  .file header code { background: none; padding: 0; color: var(--text-2); }
+  .file pre { border-radius: 0; background: none; padding: 8px 0; }
+  .file pre span { display: block; padding: 0 14px 0 30px; text-indent: -16px; white-space: pre-wrap; }
+  .file .add { background: var(--diff-add); }
+  .file .del { background: var(--diff-del); }
+  .file .skip { color: var(--text-3); }
+
+  /* The formula */
+  .formula { display: grid; gap: 14px; padding: 18px 20px; border-radius: 10px; background: var(--sunken); }
+  .eq { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 15px; }
+  .eq .frac { display: inline-grid; text-align: center; font-size: 14px; }
+  .eq .frac span:first-child { padding: 0 6px 3px; border-bottom: 1.5px solid var(--text-3); }
+  .eq .frac span:last-child { padding: 3px 6px 0; }
+  .eq code, .terms code { background: none; padding: 0; }
+  .terms { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: 13.5px; color: var(--text-2); }
+  .terms b { font: 600 13.5px var(--mono); color: var(--text); margin-right: 3px; }
+  .terms .plus { color: var(--text-3); }
+
+  /* What was checked */
+  .checks { list-style: none; margin: 0; padding: 0; display: grid; }
+  .checks li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .checks li:last-child { border-bottom: 1px solid var(--line); }
+  .verdict { font-size: 13px; font-weight: 500; }
+  .verdict.yes { color: var(--done); }
+  .verdict.no { color: var(--text-3); }
+  .verdict.also { color: var(--waiting); }
+  .checks p { font-size: 14px; color: var(--text-2); }
+  .checks p:first-of-type { color: var(--text); font-size: 15px; }
+
+  .left-out { display: grid; gap: 8px; font-size: 14px; color: var(--text-2); }
+  .left-out h2 { font-size: 15px; color: var(--text); }
+  .left-out ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+
+  @media (max-width: 600px) {
+    .turn, .axis { grid-template-columns: 44px minmax(0, 1fr) 96px; gap: 10px; }
+    .gap { grid-template-columns: 44px minmax(0, 1fr); gap: 10px; }
+    .counted small { font-size: 11.5px; }
+    .checks li { grid-template-columns: minmax(0, 1fr); }
+    .answer { font-size: 16.5px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="intro">
+    <p class="status">Fixed in <code>9f91d1f</code> on 7 Nov</p>
+    <h1>Why a resumed chat counted its cost twice</h1>
+    <p class="answer">A resumed process starts its cost counter where the old one stopped. The manager took that whole counter as the first turn's cost, so <em>everything before the restart was added again</em>.</p>
+  </header>
+
+  <section>
+    <h2>What the counter said</h2>
+    <p class="sub">Claude Code reports <code>total_cost_usd</code> as a running total per process. The manager adds the difference since the last turn.</p>
+
+    <div class="chart" role="img" aria-label="Turns 1 to 3 add 0.12, 0.15 and 0.15. After the restart turn 4 reports 0.45 and was counted as 0.45 instead of 0.03.">
+      <div class="turn"><span class="label">Turn 1</span><div class="track"><div class="bar" style="width:24%"><span class="own" style="flex:12"></span></div><span class="total" style="left:24%">0.12</span></div><span class="counted">+0.12</span></div>
+      <div class="turn"><span class="label">Turn 2</span><div class="track"><div class="bar" style="width:54%"><span class="before" style="flex:12"></span><span class="own" style="flex:15"></span></div><span class="total" style="left:54%">0.27</span></div><span class="counted">+0.15</span></div>
+      <div class="turn"><span class="label">Turn 3</span><div class="track"><div class="bar" style="width:84%"><span class="before" style="flex:27"></span><span class="own" style="flex:15"></span></div><span class="total" style="left:84%">0.42</span></div><span class="counted">+0.15</span></div>
+      <div class="gap"><span>Idle process closed · the next message resumes the session</span></div>
+      <div class="turn"><span class="label">Turn 4</span><div class="track"><div class="bar" style="width:90%"><span class="restored" style="flex:42"></span><span class="own" style="flex:3"></span></div><span class="total" style="left:90%">0.45</span></div><span class="counted wrong">+0.45<small>should be +0.03</small></span></div>
+      <div class="axis" aria-hidden="true"><span></span><div class="ticks"><span style="left:0">$0</span><span style="left:50%">0.25</span><span style="left:100%">0.50</span></div><span></span></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--text-3)"></i>This turn</span>
+      <span><i style="background:var(--fill-2)"></i>Earlier turns, same process</span>
+      <span><i style="background:repeating-linear-gradient(135deg, var(--failed-soft) 0 3px, color-mix(in srgb, var(--failed) 28%, transparent) 3px 5px)"></i>Restored from the old process</span>
+    </div>
+    <p class="chart-note">Example numbers, drawn to scale.</p>
+  </section>
+
+  <section>
+    <h2>Where it went wrong</h2>
+    <p class="sub">Every new process reset the manager's last total to zero, including a resumed one whose counter did not start at zero.</p>
+    <div class="file">
+      <header><code>src/agent.ts</code><span>a152230 → 9f91d1f, simplified</span></header>
+<pre><span>  this.lastTotalCost = 0;</span><span class="add">+ this.costBaseKnown = !options.resume;</span><span class="skip">  …</span><span>  const total = result.total_cost_usd ?? this.lastTotalCost;</span><span class="del">- this.rec.costUsd += Math.max(0, total - this.lastTotalCost);</span><span class="add">+ const turnCost = this.costBaseKnown ? Math.max(0, total - this.lastTotalCost) : ownCost(result);</span><span class="add">+ this.costBaseKnown = true;</span><span class="add">+ this.rec.costUsd += turnCost;</span></pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>How the fix prices that first turn</h2>
+    <p class="sub"><code>result.usage</code> counts only this process's calls; <code>modelUsage</code> includes the restored counters. Their ratio is this process's share.</p>
+    <div class="formula">
+      <div class="eq">
+        <span>Turn cost</span><span>=</span>
+        <span class="frac"><span>weight(<code>usage</code>)</span><span>weight(<code>modelUsage</code>)</span></span>
+        <span>×</span><span><code>total_cost_usd</code></span>
+      </div>
+      <div class="terms">
+        <span>weight =</span>
+        <span><b>1</b>input</span><span class="plus">+</span>
+        <span><b>5</b>output</span><span class="plus">+</span>
+        <span><b>0.1</b>cache read</span><span class="plus">+</span>
+        <span><b>1.25</b>5 min write</span><span class="plus">+</span>
+        <span><b>2</b>1 h write</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What was checked</h2>
+    <ul class="checks">
+      <li><span class="verdict yes">Cause</span><div><p>Restored counters on resume</p><p><code>costBaseKnown</code> is false only for a process started with <code>resume</code> (src/agent.ts:323).</p></div></li>
+      <li><span class="verdict no">Ruled out</span><div><p>Two results for one turn</p><p>One message per turn, so each queue entry ends with exactly one <code>result</code>.</p></div></li>
+      <li><span class="verdict also">Same cause</span><div><p>Keep-warm pings</p><p>A ping is a fork of a resumed session, so it is priced with <code>ownCost</code> too.</p></div></li>
+    </ul>
+  </section>
+
+  <aside class="left-out">
+    <h2>Left out</h2>
+    <ul>
+      <li>When models with different prices ran in one process, the share is an estimate (src/agent.ts:41).</li>
+      <li>Not checked: whether totals recorded before the fix were ever corrected.</li>
+    </ul>
+  </aside>
+</main>
+</body>
+</html>

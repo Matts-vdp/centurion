@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two choices for pages</title>
+<link rel="stylesheet" href="page.css">
+<style>
+  main { max-width: 700px; margin: 0 auto; display: grid; gap: 56px; }
+
+  /* Header: what this page asks, and how much of it is answered. */
+  .intro { display: grid; gap: 12px; }
+  .intro .lede { color: var(--text-2); max-width: 58ch; }
+  .index { display: grid; margin-top: 8px; }
+  .index a {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+    padding: 10px 0; border-top: 1px solid var(--line); color: var(--text);
+  }
+  .index a:last-child { border-bottom: 1px solid var(--line); }
+  .index a:hover { text-decoration: none; color: var(--accent-text); }
+  .state { font-size: 13px; color: var(--waiting); white-space: nowrap; }
+  .state::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+  .state.done { color: var(--done); }
+
+  /* A decision */
+  .decision { display: grid; gap: 24px; scroll-margin-top: 24px; }
+  .decision > header { display: grid; gap: 8px; }
+  .decision h2 { font-size: 21px; line-height: 1.3; }
+  .decision .why { color: var(--text-2); max-width: 60ch; }
+  .rec { font-size: 14px; color: var(--text-2); }
+  .rec b { font-weight: 600; color: var(--text); margin-right: 6px; }
+
+  /* Options are the choices: the same three rows for each, so they read across. */
+  .options { display: grid; }
+  .option {
+    position: relative; cursor: pointer;
+    display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 10px 28px; align-items: center;
+    padding: 18px 16px; border-radius: 12px;
+    transition: background-color 140ms ease-out;
+  }
+  .option + .option::before { content: ''; position: absolute; top: 0; left: 16px; right: 16px; border-top: 1px solid var(--line); }
+  .option:hover { background: var(--sunken); }
+  .option.recommended { background: var(--sunken); }
+  .option:has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .option.recommended::before, .option.recommended + .option::before,
+  .option:has(input:checked)::before, .option:has(input:checked) + .option::before,
+  .option:hover::before, .option:hover + .option::before { display: none; }
+  .option h3 { grid-column: 1 / -1; display: flex; gap: 10px; align-items: baseline; }
+  .option h3 input { margin: 0; translate: 0 1px; }
+  .option h3 .letter { font: 500 13px var(--mono); color: var(--text-3); }
+  .option h3 .tag { margin-left: auto; font: 500 12.5px var(--font); color: var(--text-2); }
+  .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 16px; margin: 0; font-size: 14px; }
+  .facts dt { color: var(--text-3); }
+  .facts dd { margin: 0; }
+  .mark { font-weight: 500; margin-right: 4px; white-space: nowrap; }
+  .mark::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+  .kept { color: var(--done); } .bent { color: var(--waiting); } .broken { color: var(--failed); }
+
+  /* Flow sketch */
+  .flow { width: 100%; max-width: 250px; height: auto; display: block; }
+  .flow .node rect { fill: var(--fill); }
+  .flow .node text { fill: var(--text-2); font: 500 11.5px var(--font); text-anchor: middle; }
+  .flow .node.on rect { fill: var(--accent-soft); stroke: var(--accent-line); }
+  .flow .node.on text { fill: var(--text); }
+  .flow .node.off { opacity: 0.45; }
+  .flow .edge { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+  .flow .edge-label { fill: var(--accent-text); font: 500 10.5px var(--font); text-anchor: middle; }
+  .arrowhead { fill: var(--accent); }
+
+  /* What option C looks like in the composer */
+  figure { margin: 0; display: grid; gap: 10px; }
+  figcaption { font-size: 13px; color: var(--text-3); max-width: 60ch; }
+  .composer {
+    display: grid; gap: 10px; padding: 12px; border-radius: 14px;
+    background: var(--raised); box-shadow: var(--shadow-float);
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px;
+    border-radius: 6px; background: var(--fill); font-size: 13px;
+  }
+  .chip .x { color: var(--text-3); padding: 0 4px; }
+  .chips .send-chips { margin-left: auto; padding: 4px 10px; font-size: 13px; background: transparent; color: var(--accent-text); }
+  .chips .send-chips:hover { background: var(--accent-soft); }
+  .composer .field { display: flex; align-items: flex-end; gap: 10px; }
+  .composer .placeholder { flex: 1; color: var(--text-3); padding: 4px 2px; }
+  .composer .send { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+  .composer .send svg { stroke: var(--on-accent); }
+
+  /* Picking an answer */
+  form { display: grid; gap: 16px; }
+  .next:empty { display: none; }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+  legend { font-weight: 500; margin-bottom: 6px; }
+  .choice {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; align-items: baseline;
+    padding: 10px 12px; border-radius: 8px; cursor: pointer; background: var(--sunken);
+  }
+  .choice:hover { background: var(--fill); }
+  .choice:has(input:checked) { background: var(--accent-soft); }
+  .choice input { margin: 0; translate: 0 2px; }
+  .choice small { grid-column: 2; color: var(--text-3); }
+  .choice code { background: transparent; padding: 0; color: var(--text-2); }
+  .next { font-size: 14px; color: var(--text-2); min-height: 1.6em; }
+  .next b { font-weight: 500; color: var(--text); }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+  .note-toggle { background: none; padding: 7px 0; color: var(--accent-text); font-weight: 400; }
+  .note-toggle:hover { background: none; text-decoration: underline; }
+  .queued { display: none; align-items: center; gap: 12px; font-size: 14px; color: var(--done); }
+  form.is-queued .queued { display: flex; }
+  form.is-queued fieldset, form.is-queued .options, form.is-queued .note { opacity: 0.6; pointer-events: none; }
+  form.is-queued .actions { display: none; }
+  .queued button { background: none; padding: 0; color: var(--accent-text); font-weight: 400; }
+  .queued button:hover { text-decoration: underline; background: none; }
+
+  footer { font-size: 13px; color: var(--text-3); border-top: 1px solid var(--line); padding-top: 16px; }
+
+  @media (max-width: 600px) {
+    .option { grid-template-columns: minmax(0, 1fr); padding: 16px 12px; }
+    h1 { font-size: 23px; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L8 4 L0 8 z"/>
+    </marker>
+  </defs>
+</svg>
+
+<main>
+  <header class="intro">
+    <h1>Two choices before pages get built</h1>
+    <p class="lede">The rest of the plan is settled. These two change how the panel, the composer and the agent's guide are built.</p>
+    <nav class="index" aria-label="Decisions on this page">
+      <a href="#answers"><span>How your choices on a page reach the agent</span><span class="state" data-state-for="answers">Open</span></a>
+      <a href="#location"><span>Where agents write their pages</span><span class="state" data-state-for="location">Open</span></a>
+    </nav>
+  </header>
+
+  <section class="decision" id="answers">
+    <header>
+      <h2>How do your choices on a page reach the agent?</h2>
+      <p class="why">Comment notes always go with your next message. Choices are different: they are decisions, and today decisions never mix with chat. Question sets send only the answers.</p>
+      <p class="rec"><b>Recommended: C</b>It matches how you described the feature and keeps a clean path for decisions.</p>
+    </header>
+
+    <form data-question="answers">
+    <div class="options" role="radiogroup" aria-label="Your choice">
+      <label class="option">
+        <h3><input type="radio" name="answers" value="A" data-next="The bridge only fills chips; no Send on pages or chips."><span class="letter">A</span><span class="name">With your next message</span></h3>
+        <svg class="flow" viewBox="0 0 320 92" role="img" aria-label="Page to composer as a chip, then to the agent with Enter">
+          <g class="node on"><rect x="0" y="30" width="72" height="28" rx="6"/><text x="36" y="48">Page</text></g>
+          <g class="node on"><rect x="124" y="30" width="72" height="28" rx="6"/><text x="160" y="48">Composer</text></g>
+          <g class="node on"><rect x="248" y="30" width="72" height="28" rx="6"/><text x="284" y="48">Agent</text></g>
+          <path class="edge" d="M74 44 H120" marker-end="url(#arrow)"/><text class="edge-label" x="98" y="36">chip</text>
+          <path class="edge" d="M198 44 H244" marker-end="url(#arrow)"/><text class="edge-label" x="222" y="36">Enter</text>
+        </svg>
+        <dl class="facts">
+          <dt>You</dt><dd>Choose, type a message, press Enter</dd>
+          <dt>Agent gets</dt><dd>Your text and the answers in one message</dd>
+          <dt>The rule</dt><dd><span class="mark broken">Broken</span> answers always arrive mixed with chat</dd>
+        </dl>
+      </label>
+
+      <label class="option">
+        <h3><input type="radio" name="answers" value="B" data-next="Pages get a Send that delivers answers alone; notes stay chips."><span class="letter">B</span><span class="name">A Send button on the page</span></h3>
+        <svg class="flow" viewBox="0 0 320 92" role="img" aria-label="Page straight to the agent with Send, the composer is skipped">
+          <g class="node on"><rect x="0" y="30" width="72" height="28" rx="6"/><text x="36" y="48">Page</text></g>
+          <g class="node off"><rect x="124" y="30" width="72" height="28" rx="6"/><text x="160" y="48">Composer</text></g>
+          <g class="node on"><rect x="248" y="30" width="72" height="28" rx="6"/><text x="284" y="48">Agent</text></g>
+          <path class="edge" d="M36 28 C40 2, 280 2, 284 26" marker-end="url(#arrow)"/><text class="edge-label" x="160" y="22">Send on the page</text>
+        </svg>
+        <dl class="facts">
+          <dt>You</dt><dd>Choose, press Send inside the page</dd>
+          <dt>Agent gets</dt><dd>Only the answers, like a question set</dd>
+          <dt>The rule</dt><dd><span class="mark kept">Kept</span> but notes and answers leave by different doors</dd>
+        </dl>
+      </label>
+
+      <label class="option recommended">
+        <h3><input type="radio" name="answers" value="C" data-next="Chips get their own Send; the rule in CLAUDE.md is reworded for pages."><span class="letter">C</span><span class="name">Chips that can go either way</span><span class="tag">Recommended</span></h3>
+        <svg class="flow" viewBox="0 0 320 92" role="img" aria-label="Page to composer as a chip, then to the agent with Enter or with the chips' own Send">
+          <g class="node on"><rect x="0" y="30" width="72" height="28" rx="6"/><text x="36" y="48">Page</text></g>
+          <g class="node on"><rect x="124" y="30" width="72" height="28" rx="6"/><text x="160" y="48">Composer</text></g>
+          <g class="node on"><rect x="248" y="30" width="72" height="28" rx="6"/><text x="284" y="48">Agent</text></g>
+          <path class="edge" d="M74 44 H120" marker-end="url(#arrow)"/><text class="edge-label" x="98" y="36">chip</text>
+          <path class="edge" d="M198 40 H244" marker-end="url(#arrow)"/><text class="edge-label" x="222" y="32">Enter</text>
+          <path class="edge" d="M172 60 C180 82, 270 82, 282 62" marker-end="url(#arrow)"/><text class="edge-label" x="228" y="90">Send</text>
+        </svg>
+        <dl class="facts">
+          <dt>You</dt><dd>Choose, then press Enter with text, or Send on the chips</dd>
+          <dt>Agent gets</dt><dd>Your text with the answers, or the answers alone</dd>
+          <dt>The rule</dt><dd><span class="mark bent">Bent</span> you decide per message whether they mix</dd>
+        </dl>
+      </label>
+    </div>
+
+    <figure>
+      <div class="composer" aria-hidden="true">
+        <div class="chips">
+          <span class="chip">Two choices · 1 answer · 2 notes <span class="x">×</span></span>
+          <button class="send-chips" tabindex="-1">Send answers</button>
+        </div>
+        <div class="field">
+          <span class="placeholder">Message orchestrator</span>
+          <span class="send"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
+        </div>
+      </div>
+      <figcaption>Option C in the composer. Enter sends your text with the chips; Send answers sends only the chips.</figcaption>
+    </figure>
+
+      <textarea class="note" name="note" rows="2" placeholder="Anything to add (optional)" hidden></textarea>
+      <p class="next" aria-live="polite"></p>
+      <div class="actions">
+        <button type="submit" class="primary" disabled>Use this answer</button>
+        <button type="button" class="note-toggle">Add a note</button>
+      </div>
+      <p class="queued">Added to your next message <button type="button" class="change">Change</button></p>
+    </form>
+  </section>
+
+  <section class="decision" id="location">
+    <header>
+      <h2>Where do agents write their pages?</h2>
+      <p class="why">The tool takes any <code>.html</code> file inside the agent's folders. A default place in the guide keeps pages easy to find and decides whether they end up in git.</p>
+      <p class="rec"><b>No recommendation</b>It comes down to whether you want pages committed with the work.</p>
+    </header>
+
+    <form data-question="location">
+      <fieldset>
+        <legend>Your choice</legend>
+        <label class="choice">
+          <input type="radio" name="location" value="handoffs" data-next="Experts write next to their findings; chats without a task use the chat folder's root.">
+          <span>Next to the task's handoffs</span>
+          <small><code>handoffs/auth-fix/options.page.html</code> · kept with the prompt and findings, in git when handoffs are</small>
+        </label>
+        <label class="choice">
+          <input type="radio" name="location" value="pages" data-next="The guide names .centurion/pages/; init adds it to .gitignore.">
+          <span>One pages folder</span>
+          <small><code>.centurion/pages/options.html</code> · one place, easy to keep out of git, loses the link to the task</small>
+        </label>
+        <label class="choice">
+          <input type="radio" name="location" value="anywhere" data-next="No rule in the guide; the Page panel lists recent pages so you can find them.">
+          <span>Wherever the agent likes</span>
+          <small>Nothing to teach, but pages scatter through repos and commits</small>
+        </label>
+      </fieldset>
+      <textarea class="note" name="note" rows="2" placeholder="Anything to add (optional)" hidden></textarea>
+      <p class="next" aria-live="polite"></p>
+      <div class="actions">
+        <button type="submit" class="primary" disabled>Use this answer</button>
+        <button type="button" class="note-toggle">Add a note</button>
+      </div>
+      <p class="queued">Added to your next message <button type="button" class="change">Change</button></p>
+    </form>
+  </section>
+
+  <footer>Answers go with your next message. To comment on anything here, switch the panel to Comment and click it.</footer>
+</main>
+
+<script>
+  // Local state while choosing; one queued answer per question (docs/pages-research.md, section 4).
+  const titles = { answers: 'How choices reach the agent', location: 'Where pages are written' };
+  for (const form of document.querySelectorAll('form[data-question]')) {
+    const key = form.dataset.question;
+    const submit = form.querySelector('button[type=submit]');
+    const next = form.querySelector('.next');
+    const note = form.querySelector('.note');
+    const state = document.querySelector(`[data-state-for="${key}"]`);
+    form.addEventListener('change', (e) => {
+      if (e.target.type !== 'radio') return;
+      submit.disabled = false;
+      next.innerHTML = '<b>Then:</b> ' + e.target.dataset.next;
+    });
+    form.querySelector('.note-toggle').addEventListener('click', (e) => {
+      note.hidden = false; note.focus(); e.target.hidden = true;
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const picked = form.querySelector('input[type=radio]:checked');
+      if (!picked) return;
+      const row = picked.closest('label');
+      const label = (row.querySelector('.name') ?? row.querySelector('span')).textContent;
+      const text = `${titles[key]}: ${label}` + (note.value.trim() ? `\nNote: ${note.value.trim()}` : '');
+      window.centurion?.queue?.(text, { key });
+      form.classList.add('is-queued');
+      state.textContent = 'Answered';
+      state.classList.add('done');
+    });
+    form.querySelector('.change').addEventListener('click', () => {
+      window.centurion?.unqueue?.(key);
+      form.classList.remove('is-queued');
+      state.textContent = 'Open';
+      state.classList.remove('done');
+    });
+  }
+</script>
+</body>
+</html>

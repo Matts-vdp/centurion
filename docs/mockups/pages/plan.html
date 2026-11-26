@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pages beside the chat</title>
+<link rel="stylesheet" href="page.css">
+<style>
+  main { max-width: 720px; margin: 0 auto; display: grid; gap: 52px; }
+  section { display: grid; gap: 18px; }
+  section > h2 + p { color: var(--text-2); margin-top: -10px; max-width: 60ch; }
+
+  /* Header */
+  .intro { display: grid; gap: 14px; }
+  .goal { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; font-size: 15.5px; }
+  .goal dt { color: var(--text-3); }
+  .goal dd { margin: 0; }
+  .progress { display: grid; gap: 8px; margin-top: 6px; }
+  .segments { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+  .segments span { height: 6px; border-radius: 3px; background: var(--fill); }
+  .segments .done { background: var(--done); }
+  .segments .now { background: var(--running); }
+  .progress p { font-size: 13px; color: var(--text-3); }
+  .progress p b { font-weight: 500; color: var(--text-2); }
+
+  /* The loop: four stations, then the way back */
+  .loop { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 28px; position: relative; }
+  .station { position: relative; display: grid; gap: 4px; align-content: start; padding: 12px 12px 14px; border-radius: 10px; background: var(--sunken); }
+  .station + .station::before {
+    content: ''; position: absolute; left: -24px; top: 26px; width: 18px; height: 1.5px; background: var(--text-3);
+  }
+  .station + .station::after {
+    content: ''; position: absolute; left: -10px; top: 22.5px; border: 4.5px solid transparent; border-left: 6px solid var(--text-3);
+  }
+  .station h3 { font-size: 14px; }
+  .station p { font-size: 13px; color: var(--text-2); line-height: 1.45; }
+  .station code { font-size: 11.5px; color: var(--text-3); background: none; padding: 0; }
+  .station.new h3::after { content: 'new'; margin-left: 6px; font: 500 11.5px var(--mono); color: var(--text-3); }
+  .return { grid-column: 1 / -1; position: relative; height: 40px; margin: 0 12.5%; }
+  .return svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .return path { fill: none; stroke: var(--text-3); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .return-label { text-align: center; font-size: 13px; color: var(--text-2); margin-top: 6px; }
+
+  /* What changes: a tree */
+  .tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+  .tree ul { padding-left: 18px; margin-left: 6px; border-left: 1px solid var(--line); }
+  .tree li { padding: 3px 0; }
+  .row { display: flex; gap: 16px; align-items: baseline; }
+  .row .path { font: 13px var(--mono); white-space: nowrap; }
+  .row .dir { color: var(--text-3); }
+  .row .note { margin-left: auto; font-size: 13px; color: var(--text-2); text-align: right; }
+  .row .tag { font: 500 11.5px var(--mono); color: var(--text-3); margin-left: 6px; }
+  .tree li.new > .row .path { font-weight: 500; }
+
+  /* Steps: a real sequence */
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  .steps li {
+    counter-increment: step; position: relative;
+    display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 14px; padding-bottom: 18px;
+  }
+  .steps li::before {
+    content: counter(step); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+    font: 500 12px var(--mono); color: var(--text-3); background: var(--canvas); box-shadow: inset 0 0 0 1.5px var(--fill-2);
+    grid-row: 1 / span 2; position: relative; z-index: 1;
+  }
+  .steps li:not(:last-child)::after { content: ''; position: absolute; left: 11.5px; top: 24px; bottom: 0; width: 1.5px; background: var(--fill-2); }
+  .steps li.done::before { content: '✓'; color: var(--canvas); background: var(--done); box-shadow: none; font-family: var(--font); }
+  .steps li.now::before { color: var(--running); box-shadow: inset 0 0 0 1.5px var(--running); background: var(--running-soft); }
+  .steps h3 { font-size: 14.5px; font-weight: 500; padding-top: 1px; display: flex; gap: 10px; align-items: baseline; }
+  .steps h3 .when { font: 400 12.5px var(--font); color: var(--running); }
+  .steps .doneWhen { font-size: 13.5px; color: var(--text-2); }
+  .steps .doneWhen span { color: var(--text-3); }
+  .steps li.done h3 { color: var(--text-2); }
+
+  /* Risks: each with its answer */
+  .risks { display: grid; gap: 0; }
+  .risk { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); align-items: baseline; }
+  .risk:last-child { border-bottom: 1px solid var(--line); }
+  .risk .arrow { color: var(--text-3); text-align: center; }
+  .risk .answer { color: var(--text-2); font-size: 14px; }
+
+  .open { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; padding: 14px 16px; border-radius: 10px; background: var(--waiting-soft); }
+  .open b { font-weight: 500; color: var(--waiting); }
+
+  details { font-size: 14px; }
+  details ul { margin: 10px 0 0; padding-left: 20px; color: var(--text-2); display: grid; gap: 6px; }
+
+  @media (max-width: 620px) {
+    .loop { grid-template-columns: minmax(0, 1fr); row-gap: 22px; }
+    .station + .station::before { left: 26px; top: -18px; width: 1.5px; height: 14px; }
+    .station + .station::after { left: 22.5px; top: -9px; border: 4.5px solid transparent; border-top: 6px solid var(--text-3); }
+    .return { display: none; }
+    .return-label { text-align: left; }
+    .return-label::before { content: '↺ '; color: var(--text-3); }
+    .row { flex-wrap: wrap; gap: 0 12px; }
+    .row .note { margin-left: 0; text-align: left; flex-basis: 100%; }
+    .risk { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .risk .arrow { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="intro">
+    <h1>Pages beside the chat</h1>
+    <dl class="goal">
+      <dt>Goal</dt><dd>An agent explains or asks with a page; you read, choose and comment next to the chat, and it all returns with your next message.</dd>
+      <dt>Change</dt><dd>One tool, a kit the server adds to each page, a panel, and chips in the composer.</dd>
+    </dl>
+    <div class="progress" aria-label="Progress: 2 of 8 steps done">
+      <div class="segments"><span class="done"></span><span class="done"></span><span class="now"></span><span></span><span></span><span></span><span></span><span></span></div>
+      <p><b>2 of 8 steps done.</b> Testing the guide comes before any code.</p>
+    </div>
+  </header>
+
+  <section>
+    <h2>How a page travels</h2>
+    <div class="loop">
+      <div class="station"><h3>Agent</h3><p>Writes the HTML with the guide's patterns</p><code>handoffs/…/x.page.html</code></div>
+      <div class="station new"><h3>show_page</h3><p>Checks the path and how much text each section has</p><code>src/display.ts</code></div>
+      <div class="station new"><h3>Page panel</h3><p>Shows it isolated, with the kit added</p><code>ui/src/PagePanel.tsx</code></div>
+      <div class="station"><h3>Composer</h3><p>Collects notes and answers as chips</p><code>ui/src/Composer.tsx</code></div>
+      <div class="return" aria-hidden="true">
+        <svg viewBox="0 0 100 40" preserveAspectRatio="none"><path d="M100 0 V30 H0 V4"/><path d="M-1.5 8 L0 2 L1.5 8"/></svg>
+      </div>
+    </div>
+    <p class="return-label">Your next message carries them back to the agent</p>
+  </section>
+
+  <section>
+    <h2>What changes</h2>
+    <ul class="tree">
+      <li><div class="row"><span class="path dir">src/</span></div>
+        <ul>
+          <li><div class="row"><span class="path">display.ts</span><span class="note">show_page next to show_visual</span></div></li>
+          <li class="new"><div class="row"><span class="path">pagecheck.ts<span class="tag">new</span></span><span class="note">Words per section, banned CSS, missing tokens</span></div></li>
+          <li><div class="row"><span class="path">server.ts</span><span class="note">Page origin, per-page keys, kit injection</span></div></li>
+        </ul>
+      </li>
+      <li class="new"><div class="row"><span class="path dir">kit/<span class="tag">new</span></span></div>
+        <ul>
+          <li class="new"><div class="row"><span class="path">page.css</span><span class="note">Centurion's tokens and global type</span></div></li>
+          <li class="new"><div class="row"><span class="path">bridge.js</span><span class="note">Use and Comment modes, notes, answers</span></div></li>
+        </ul>
+      </li>
+      <li class="new"><div class="row"><span class="path">guide/pages.md<span class="tag">new</span></span><span class="note">Patterns, budget, what not to do</span></div></li>
+      <li><div class="row"><span class="path dir">ui/src/</span></div>
+        <ul>
+          <li class="new"><div class="row"><span class="path">PagePanel.tsx<span class="tag">new</span></span><span class="note">Iframe, mode switch, reload on edits</span></div></li>
+          <li><div class="row"><span class="path">blocks.ts</span><span class="note">Lift show_page out of the work log</span></div></li>
+          <li><div class="row"><span class="path">Composer.tsx</span><span class="note">Chips for notes and answers</span></div></li>
+        </ul>
+      </li>
+      <li><div class="row"><span class="path">docs/ui-design.md</span><span class="note">A section on the Page panel</span></div></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Steps</h2>
+    <ol class="steps">
+      <li class="done"><h3>Research</h3><p class="doneWhen">docs/pages-research.md</p></li>
+      <li class="done"><h3>Base stylesheet and three sample pages</h3><p class="doneWhen">docs/mockups/pages/</p></li>
+      <li class="now"><h3>Test the guide on real agents <span class="when">next</span></h3><p class="doneWhen"><span>Done when</span> Haiku and Sonnet pages keep to the budget without hand edits</p></li>
+      <li><h3>Tool and density check</h3><p class="doneWhen"><span>Done when</span> warnings reach the agent in the same turn</p></li>
+      <li><h3>Page origin and kit injection</h3><p class="doneWhen"><span>Done when</span> a script on the page cannot reach the API</p></li>
+      <li><h3>Page panel</h3><p class="doneWhen"><span>Done when</span> it opens beside the chat and reloads after edits, in both themes</p></li>
+      <li><h3>Bridge and composer chips</h3><p class="doneWhen"><span>Done when</span> a note and an answer arrive in one message</p></li>
+      <li><h3>Use it on real work</h3><p class="doneWhen"><span>Done when</span> the guide and limits stop changing</p></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Risks</h2>
+    <div class="risks">
+      <div class="risk"><span>Agents still write walls of text</span><span class="arrow">→</span><span class="answer">The check counts words per section and sends warnings back</span></div>
+      <div class="risk"><span>A page's script reaches the API token</span><span class="arrow">→</span><span class="answer">Second origin, sandbox without same-origin, a key per page</span></div>
+      <div class="risk"><span>A page costs far more tokens than a reply</span><span class="arrow">→</span><span class="answer">Pages only for structure and decisions, one per topic, edited in place</span></div>
+      <div class="risk"><span>The page goes stale while the agent edits</span><span class="arrow">→</span><span class="answer">Reload after an Edit or Write of the file, keeping scroll and notes</span></div>
+    </div>
+  </section>
+
+  <p class="open"><b>2 choices are open</b><span>How answers reach the agent, and where pages are written.</span><a href="decision.html">Answer them</a></p>
+
+  <details>
+    <summary>Isolation details</summary>
+    <ul>
+      <li>Pages are served on another port with a key that only reads that page's folder.</li>
+      <li>The iframe has <code>allow-scripts allow-forms</code>, never <code>allow-same-origin</code>.</li>
+      <li>The CSP allows only the page and the kit. No CDNs: the kit ships fonts, Mermaid and the highlighter.</li>
+      <li>The page and the UI talk through a fixed set of <code>postMessage</code> types.</li>
+    </ul>
+  </details>
+</main>
+</body>
+</html>

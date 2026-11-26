@@ -1,0 +1,194 @@
+/*
+ * The base every page gets (docs/pages-research.md): Centurion's tokens and global type, so a page sits
+ * naturally beside the chat. Layout, components and visuals are the page's own.
+ * Tokens are copied from ui/src/styles.css; the kit will serve this file and bundled fonts. The samples load
+ * IBM Plex from Google Fonts instead.
+ */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+:root {
+  color-scheme: light;
+  --font: 'IBM Plex Sans', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', 'Cascadia Code', Consolas, monospace;
+
+  --canvas: #fbfaf8;
+  --sunken: #f1eeea;
+  --raised: #ffffff;
+  --fill: #e9e6e1;
+  --fill-2: #dedad4;
+  --line: #e4e1dc;
+  --text: #1c1b19;
+  --text-2: #5e5a54;
+  --text-3: #6f6b64;
+  --running: #1f6feb;
+  --done: #1e8a4c;
+  --waiting: #9a6200;
+  --failed: #c2392a;
+  --running-soft: rgb(31 111 235 / 0.12);
+  --done-soft: rgb(30 138 76 / 0.1);
+  --waiting-soft: rgb(154 98 0 / 0.1);
+  --failed-soft: rgb(194 57 42 / 0.08);
+  --accent: #0e8a83;
+  --accent-text: #0b7670;
+  --accent-soft: rgb(14 138 131 / 0.11);
+  --accent-line: rgb(14 138 131 / 0.45);
+  --on-accent: #ffffff;
+  --id-0-bg: #f8e3eb; --id-0-fg: #9c3563;
+  --id-1-bg: #f5e2f4; --id-1-fg: #8a3887;
+  --id-2-bg: #f7e5da; --id-2-fg: #9a4a22;
+  --id-3-bg: #e1e9f2; --id-3-fg: #33597e;
+  --id-4-bg: #ebe7fa; --id-4-fg: #5b47a8;
+  --id-5-bg: #f2ebd9; --id-5-fg: #7a6020;
+  --diff-add: rgb(30 138 76 / 0.12);
+  --diff-del: rgb(194 57 42 / 0.1);
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06);
+  --focus: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --canvas: #131211;
+    --sunken: #0b0a09;
+    --raised: #1d1c1a;
+    --fill: #262422;
+    --fill-2: #312e2b;
+    --line: #2b2926;
+    --text: #efede9;
+    --text-2: #bcb8b1;
+    --text-3: #8f8b84;
+    --running: #6aa8ff;
+    --done: #63c98a;
+    --waiting: #e8b04a;
+    --failed: #ff7a6b;
+    --running-soft: rgb(106 168 255 / 0.14);
+    --done-soft: rgb(99 201 138 / 0.12);
+    --waiting-soft: rgb(232 176 74 / 0.12);
+    --failed-soft: rgb(255 122 107 / 0.1);
+    --accent: #5fcac3;
+    --accent-text: #6fd3cc;
+    --accent-soft: rgb(95 202 195 / 0.13);
+    --accent-line: rgb(95 202 195 / 0.45);
+    --on-accent: #0f1e1d;
+    --id-0-bg: #3f2532; --id-0-fg: #f2a7c3;
+    --id-1-bg: #3a2539; --id-1-fg: #e2a3df;
+    --id-2-bg: #3e2a20; --id-2-fg: #eba98a;
+    --id-3-bg: #24303d; --id-3-fg: #9fbad6;
+    --id-4-bg: #322b45; --id-4-fg: #c4b8f5;
+    --id-5-bg: #3a3324; --id-5-fg: #dcc794;
+    --diff-add: rgb(99 201 138 / 0.12);
+    --diff-del: rgb(255 122 107 / 0.12);
+    --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px var(--line), 0 12px 32px rgb(0 0 0 / 0.45);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #131211;
+  --sunken: #0b0a09;
+  --raised: #1d1c1a;
+  --fill: #262422;
+  --fill-2: #312e2b;
+  --line: #2b2926;
+  --text: #efede9;
+  --text-2: #bcb8b1;
+  --text-3: #8f8b84;
+  --running: #6aa8ff;
+  --done: #63c98a;
+  --waiting: #e8b04a;
+  --failed: #ff7a6b;
+  --running-soft: rgb(106 168 255 / 0.14);
+  --done-soft: rgb(99 201 138 / 0.12);
+  --waiting-soft: rgb(232 176 74 / 0.12);
+  --failed-soft: rgb(255 122 107 / 0.1);
+  --accent: #5fcac3;
+  --accent-text: #6fd3cc;
+  --accent-soft: rgb(95 202 195 / 0.13);
+  --accent-line: rgb(95 202 195 / 0.45);
+  --on-accent: #0f1e1d;
+  --id-0-bg: #3f2532; --id-0-fg: #f2a7c3;
+  --id-1-bg: #3a2539; --id-1-fg: #e2a3df;
+  --id-2-bg: #3e2a20; --id-2-fg: #eba98a;
+  --id-3-bg: #24303d; --id-3-fg: #9fbad6;
+  --id-4-bg: #322b45; --id-4-fg: #c4b8f5;
+  --id-5-bg: #3a3324; --id-5-fg: #dcc794;
+  --diff-add: rgb(99 201 138 / 0.12);
+  --diff-del: rgb(255 122 107 / 0.12);
+  --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px var(--line), 0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+/* Global type and elements. Nothing here sets a layout beyond the page gutter. */
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  padding-block: 40px 64px;
+  padding-inline: max(20px, env(safe-area-inset-left, 0px)) max(20px, env(safe-area-inset-right, 0px));
+  background: var(--canvas);
+  color: var(--text);
+  font: 400 15px/1.6 var(--font);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+
+h1, h2, h3, h4 { margin: 0; font-weight: 600; text-wrap: balance; color: var(--text); }
+h1 { font-size: 26px; line-height: 1.25; letter-spacing: -0.01em; }
+h2 { font-size: 18px; line-height: 1.35; }
+h3 { font-size: 15px; line-height: 1.4; }
+p { margin: 0; text-wrap: pretty; }
+small { font-size: 12.5px; }
+
+a { color: var(--accent-text); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+code, kbd, samp { font-family: var(--mono); font-size: 0.88em; }
+:not(pre) > code { padding: 0.1em 0.35em; border-radius: 4px; background: var(--fill); }
+pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--sunken);
+  font: 12.5px/1.6 var(--mono);
+}
+
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { font-weight: 500; color: var(--text-2); font-size: 13px; }
+
+details > summary { cursor: pointer; color: var(--text-2); }
+details > summary:hover { color: var(--text); }
+
+hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+input[type='radio'], input[type='checkbox'] { accent-color: var(--accent); }
+textarea, input[type='text'] {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+}
+button {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  cursor: pointer;
+  font-weight: 500;
+}
+button:hover { background: var(--fill-2); }
+button.primary { background: var(--accent); color: var(--on-accent); }
+button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
+button:disabled { opacity: 0.55; cursor: default; }
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--accent) 33%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

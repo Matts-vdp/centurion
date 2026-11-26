@@ -94,7 +94,7 @@ The UI holds the API token, so the page must not run in the UI's origin.
 
 The server injects two things at the top of the page's `<head>` when serving it: `page.css` and `bridge.js`. The file on disk stays clean and opens fine in a browser (without notes).
 
-- **`page.css`**: Centurion's tokens (`--canvas`, `--text`, the state hues, the accent, the identity hues), Plex fonts, the type scale, and a few dozen classes for the patterns in 6.2. The UI sends its current theme to the iframe, so pages follow light and dark and the pinned theme. Pages may add CSS for their own diagrams; colours must come from the tokens.
+- **`page.css`** (decided): only the **global base**, so a page doesn't look out of place beside the chat: Centurion's tokens (`--canvas`, `--text`, the state hues, the accent, the identity hues), Plex fonts, the type scale, and defaults for plain elements (headings, links, code, tables, buttons, form controls, focus). It sets no layout and has no component classes: Centurion's look is tuned for an instrument, not for explainers, so **layout, components and visuals are the page's own CSS**, built on the tokens. The UI sends its current theme to the iframe, so pages follow light and dark and the pinned theme. The first version is `docs/mockups/pages/page.css`.
 - **Possibly custom elements for the `show_visual` vocabulary** (`<c-card>`, `<c-tree>`, `<c-timeline>`, `<c-code file line mark>`, `<c-bars>`): the agent already knows them from the tool, and the kit draws them with the same look. Worth trying, since it gives pages good diagrams without hand-placed SVG.
 - **`bridge.js`**:
   - *Comment mode*: hover outlines an element, a click or a text selection opens a small note field anchored to it. A note keeps the element's tag, a selector, its text (cut to a few hundred characters), the selected text, and the comment.
@@ -152,7 +152,7 @@ Read the page back once against the budget; make the first screen say the answer
 ## 7. Open questions
 
 1. **Answers in the message:** do a page's decision answers ride along with the next typed message (as asked), or does the page get its own Send that delivers only the answers, like question sets?
-2. **The look:** Centurion's look for every page (the kit), or the project's own design system when the page is about that project's UI, as lavish does? A mockup of a screen probably needs the project's look; an explanation needs Centurion's.
+2. ~~**The look**~~: decided. `page.css` carries Centurion's tokens and global type; each page does its own layout and visuals (5.4). Still open: a page that mocks another project's UI may need that project's styles on top.
 3. **Where the patterns live:** in the tool description (always loaded, longer), in files the tool points to (`guide/pages/*.md`, read on demand like lavish's playbooks), or as a skill?
 4. **`show_visual` elements in pages:** worth building as custom elements, or keep pages to plain HTML plus the kit's classes?
 5. **Where pages are written:** next to handoffs (`handoffs/<task>/…`), in a `.centurion/pages/` folder, or anywhere in the agent's roots?
@@ -160,7 +160,7 @@ Read the page back once against the budget; make the first screen say the answer
 ## 8. How to find out if it works
 
 The research says the guide matters more than the code, so the first step is to test the guide, not to build the panel:
-1. Write `page.css` and the guide (6.1 to 6.5) and three sample pages by hand: a decision, a plan, an investigation, using real past Centurion work.
+1. Write `page.css` and the guide (6.1 to 6.5) and three sample pages by hand: a decision, a plan, an investigation, using real past Centurion work. **Samples done** in `docs/mockups/pages/` (`decision.html`: open questions 1 and 5 as selectable options with flow sketches; `plan.html`: this feature's plan; `investigation.html`: the resumed-process cost bug fixed in 9f91d1f). Serve the folder over HTTP to view them (the `mockups` entry in `.claude/launch.json`), since the pages load `page.css` by a relative path.
 2. Give the guide to agents on Haiku and Sonnet with real tasks, open their pages in a browser, and compare against the samples and the budget. Tune the guide and the density check until the pages pass without hand edits.
 3. Then build the tool, the panel, the bridge and the composer chips.
 
