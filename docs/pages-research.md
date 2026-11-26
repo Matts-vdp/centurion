@@ -108,7 +108,7 @@ The ask is "add it to the next message". That fits the composer:
 - Enter sends the typed text with the chips appended as one structured block (page path, then each answer and each note with its quoted element text).
 - A page may also offer its own **Send** for decision pages, delivering only the answers, like question sets.
 
-This touches the rule **"decisions never mix with chat"**: question sets and plans deliver only the structured choice, and Enter sends only what was typed. Notes are comments, so attaching them to typed text is natural. Answers to a page's decisions are decisions. Either the page's Send keeps them separate (consistent with question sets), or answers ride along with the message too (simpler, matches the ask). Section 7 asks.
+This touches the rule **"decisions never mix with chat"**: question sets and plans deliver only the structured choice, and Enter sends only what was typed. Decided (section 7, question 1): the chips get their own **Send answers**, which delivers them alone, and Enter attaches them to the typed text. So whether they mix is the user's choice per message.
 
 ## 6. The guide for the agent
 
@@ -151,11 +151,11 @@ Read the page back once against the budget; make the first screen say the answer
 
 ## 7. Open questions
 
-1. **Answers in the message:** do a page's decision answers ride along with the next typed message (as asked), or does the page get its own Send that delivers only the answers, like question sets?
+1. ~~**Answers in the message**~~: decided, **C**. Notes and answers become chips on the composer. Enter sends them with the typed text; the chips' own **Send answers** delivers them alone, like a question set. The "decisions never mix with chat" rule gets a line for pages: mixing is the user's choice per message.
 2. ~~**The look**~~: decided. `page.css` carries Centurion's tokens and global type; each page does its own layout and visuals (5.4). Still open: a page that mocks another project's UI may need that project's styles on top.
 3. **Where the patterns live:** in the tool description (always loaded, longer), in files the tool points to (`guide/pages/*.md`, read on demand like lavish's playbooks), or as a skill?
 4. **`show_visual` elements in pages:** worth building as custom elements, or keep pages to plain HTML plus the kit's classes?
-5. **Where pages are written:** next to handoffs (`handoffs/<task>/…`), in a `.centurion/pages/` folder, or anywhere in the agent's roots?
+5. ~~**Where pages are written**~~: decided. By default in **`.centurion/pages/`** of the chat's folder (kept out of git). Before the agent writes a new version of a page, the previous one is copied aside, so the user can go back. To keep a final version, the agent copies it out of that folder. A repository's own instructions (its CLAUDE.md or prompt) can name another place; the guide's default gives way to them, and the tool accepts any `.html` inside the agent's roots.
 
 ## 8. How to find out if it works
 
