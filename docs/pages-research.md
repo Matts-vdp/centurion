@@ -132,6 +132,8 @@ Each pattern has a skeleton the agent fills, adapted from lavish's playbooks and
 | **Review** | Verdict and the 1 to 3 things that matter | Findings next to the code they are about, by severity | What to check by hand |
 | **Report** | What is done, what is not, what needs you | One row per track or item, with state | Next steps |
 
+**Widths:** pages are desktop only. They show in the side panel next to a chat (about 500 to 600 px) or full screen, so they are checked at those two widths and never designed for phones. Full screen has room for side-by-side layouts; the panel width is the floor.
+
 ### 6.3 The budget
 
 Concrete numbers, checked by the tool:
