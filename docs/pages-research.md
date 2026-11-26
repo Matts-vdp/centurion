@@ -73,7 +73,7 @@ lavish's playbooks are the strongest idea in its design: before writing, the age
 `show_page({ path, title? })` in the `display` MCP server, next to `show_visual`, for every agent.
 - `path` must resolve inside one of the agent's roots (`resolveInside`), be `.html`, and stay under a size limit.
 - The tool runs the density check (3.4) and returns its warnings, or "Opened beside the chat" plus a line telling the agent not to repeat the page in its reply (the same trick that stopped `show_visual` from being explained twice).
-- The tool description holds the short version of the guide (when to make a page, the kit's classes, the budget). The patterns live in files the agent reads on demand, like lavish's playbooks, so the description stays near `show_visual`'s size. Where they live is an open question (section 7).
+- **The guide** (decided in round three, option B): the `show_page` description holds only the short rules (when to make a page, the budget, what not to do). The patterns come from a second tool, `page_guide({ pattern, task })`, which the agent calls before writing. `task` says in a line what the page is for ("compare two caching options for the auth repo"), so the tool can return the pattern with only the parts that apply. Each pattern is a file the user can override, like the expert prompt: `.centurion/prompts/pages/<pattern>.md` in the chat's folder replaces the packaged one, so a user or a consuming repo tunes the style of, say, every decision page.
 - History needs no new state: the tool call is in the session file, the page is on disk. Fork and rewind keep working.
 
 ### 5.2 Where it shows
@@ -96,9 +96,10 @@ The UI holds the API token, so the page must not run in the UI's origin.
 The server injects two things at the top of the page's `<head>` when serving it: `page.css` and `bridge.js`. The file on disk stays clean and opens fine in a browser (without notes).
 
 - **`page.css`** (decided): only the **global base**, so a page doesn't look out of place beside the chat: Centurion's tokens (`--canvas`, `--text`, the state hues, the accent, the identity hues), Plex fonts, the type scale, and defaults for plain elements (headings, links, code, tables, buttons, form controls, focus). It sets no layout and has no component classes: Centurion's look is tuned for an instrument, not for explainers, so **layout, components and visuals are the page's own CSS**, built on the tokens. The UI sends its current theme to the iframe, so pages follow light and dark and the pinned theme. The first version is `docs/mockups/pages/page.css`.
-- **Possibly custom elements for the `show_visual` vocabulary** (`<c-card>`, `<c-tree>`, `<c-timeline>`, `<c-code file line mark>`, `<c-bars>`): the agent already knows them from the tool, and the kit draws them with the same look. Worth trying, since it gives pages good diagrams without hand-placed SVG.
+- **Helpers** (round three: wanted, which ones still to confirm): reusable pieces a page uses through markup, prototyped in `.centurion/pages/pages-round-3.html`: `<c-steps>` (step through), `<c-linked>` (hover links), `<c-code file lines mark>` (lines read from the repo), `<c-tree>` (indented text to a tree). Timeline and Mermaid are candidates.
+- **Standalone pages** (round three): a page must also open on its own in a browser, without Centurion, for example a cross-repo plan worked out with the user and then committed for others to read. Comments, chips and the version menu are Centurion-only; everything a reader needs is not. So keeping a page (copying it out of `.centurion/pages/`) goes through a **standalone copy**: the kit's CSS and the helpers' script are inlined, the bridge is left out, and live helpers are baked to static markup (`<c-code>` gets the lines as they are now). A kept page then has no dependency on the kit, the repo or the network.
 - **`bridge.js`**:
-  - *Comment mode*: hover outlines an element, a click or a text selection opens a small note field anchored to it. A note keeps the element's tag, a selector, its text (cut to a few hundred characters), the selected text, and the comment.
+  - *Comment mode*: hover outlines an element, a click or a text selection opens a small note field anchored to it. Each note leaves a **small marker** on its element (round three); clicking the marker reopens the note to edit or remove it.
   - *Use mode*: `data-answer` on form controls and a `data-question` wrapper turn choices into answers without the agent writing script. A small API (`centurion.queue(text, { key, data })`) for custom widgets; a repeated `key` replaces the earlier entry.
   - Restores scroll, notes and answers after a reload.
 
@@ -106,7 +107,8 @@ The server injects two things at the top of the page's `<head>` when serving it:
 
 The ask is "add it to the next message". That fits the composer:
 - Notes and answers appear as **chips above the composer** (`Auth options · 2 notes · 1 answer`), each removable, kept per browser like the draft.
-- Enter sends the typed text with the chips appended as one structured block (page path, then each answer and each note with its quoted element text).
+- Enter sends the typed text with the chips appended as one structured block.
+- **What the block holds** (decided in round three, "words and where"): the page path and version, each answer, and each note with where it is: its section, the source line (the server marks elements with their line when it serves the page) or, where there is none, an element id or a short CSS selector. A note on a **text selection** quotes the selected words. A note on an **element** gets only a short label (its tag and first few words), never the element's full text, so the agent's context stays small; the agent opens the file at the line for the rest.
 - A page may also offer its own **Send** for decision pages, delivering only the answers, like question sets.
 
 This touches the rule **"decisions never mix with chat"**: question sets and plans deliver only the structured choice, and Enter sends only what was typed. Decided (section 7, question 1): the chips get their own **Send answers**, which delivers them alone, and Enter attaches them to the typed text. So whether they mix is the user's choice per message.
@@ -128,7 +130,7 @@ Each pattern has a skeleton the agent fills, adapted from lavish's playbooks and
 
 | Pattern | Opens with | Body | Ends with |
 |---|---|---|---|
-| **Decision** | The question, in one line, and the recommendation if there is one | Options side by side with aligned rows (what changes, cost, risk), the same rows for each option; costs as visible as benefits | The choice controls; what happens after each choice |
+| **Decision** | The question, in one line, and the recommendation if there is one | Options side by side with aligned rows (what changes, cost, risk), the same rows for each option; costs as visible as benefits | The choice controls, always with an **Other** answer in free text and a field to add a remark to any choice (round three); what happens after each choice |
 | **Plan** | Goal and the change in one sentence each | Before / after, a diagram or tree of what is touched, steps as a real sequence | Risks and open questions, each with its options |
 | **Explanation / investigation** | The answer in one sentence | Only the relevant slice: a diagram, the code that proves it, verified facts apart from guesses | What was left out and where to look next |
 | **Review** | Verdict and the 1 to 3 things that matter | Findings next to the code they are about, by severity | What to check by hand |
@@ -161,10 +163,11 @@ Read the page back once against the budget; make the first screen say the answer
 
 1. ~~**Answers in the message**~~: decided, **C**. Notes and answers become chips on the composer. Enter sends them with the typed text; the chips' own **Send answers** delivers them alone, like a question set. The "decisions never mix with chat" rule gets a line for pages: mixing is the user's choice per message.
 2. ~~**The look**~~: decided. `page.css` carries Centurion's tokens and global type; each page does its own layout and visuals (5.4). Still open: a page that mocks another project's UI may need that project's styles on top.
-3. **Where the patterns live:** in the tool description (always loaded, longer), in files the tool points to (`guide/pages/*.md`, read on demand like lavish's playbooks), or as a skill?
-4. **`show_visual` elements in pages:** worth building as custom elements, or keep pages to plain HTML plus the kit's classes?
+3. ~~**Where the patterns live**~~: decided, a short description plus `page_guide({ pattern, task })`, with user-overridable pattern files (5.1).
+4. **Helpers:** wanted, as long as pages still work standalone (5.4). Which ones to ship first is not yet picked; the proposal is steps, linked and code from a file.
 5. ~~**Where pages are written**~~: decided. By default in **`.centurion/pages/`** of the chat's folder (kept out of git). Before the agent writes a new version of a page, the previous one is copied aside, so the user can go back. To keep a final version, the agent copies it out of that folder. A repository's own instructions (its CLAUDE.md or prompt) can name another place; the guide's default gives way to them, and the tool accepts any `.html` inside the agent's roots.
 6. ~~**Pointing at things in Comment mode**~~: decided, **both**. A click comments on an element; a text selection, when there is one, comments on exactly those words.
+7. ~~**What the agent receives**~~: decided, words and where, kept short (5.5).
 
 ## 8. How to find out if it works
 
