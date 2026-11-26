@@ -1,0 +1,176 @@
+# Pages: HTML documents the agent opens beside the chat
+
+The ask: an agent writes an HTML file that explains something or asks for decisions, calls a tool with its path, and the UI shows it in a panel next to the transcript. The UI adds a script to the page so the user can use it as a page (click, choose, fill in) or switch to a comment mode to select elements and leave feedback. Both kinds of input collect into the next message. The hard part is not the plumbing, it is getting the agent to write pages that are easy and pleasant to read: no walls of text, and not the default agent look of bordered cards with a coloured left edge.
+
+This note covers what existing skills do (section 1), why agent pages look the way they do and what actually helps (sections 2 and 3), the interaction patterns worth borrowing (section 4), and a proposal for Centurion (sections 5 to 7). Nothing is built yet.
+
+## 1. What exists
+
+| Project | What it is | How the page reaches the user | How it gets the look |
+|---|---|---|---|
+| **lavish** ([kunchenguid/lavish-axi](https://github.com/kunchenguid/lavish-axi)) | A Claude Code skill plus a CLI. The agent writes an HTML file, `npx lavish-axi <file>` opens it in a local review server, `lavish-axi poll <file>` long-polls for the user's feedback. | Sandboxed iframe in a browser UI with a chat-like composer. An injected SDK adds annotation, DOM snapshots, feedback controls and a layout checker. The file itself stays clean. | **Injects no design system.** Order: the look the user named, else the project's own design system (its tokens, theme, component library), else a fallback of Tailwind + DaisyUI with the `luxury` theme. Per-kind "playbooks" (`lavish-axi playbook diagram|table|comparison|plan|code|explanation|input|slides`) the agent must read before writing. |
+| **visual-explainer** ([nicobailon](https://github.com/nicobailon/visual-explainer)) | A skill that turns plans, diffs and architecture into self-contained HTML pages opened in the browser. | A file in `~/.agent/diagrams/`, opened in the browser. Read-only. | Long reference files: font pairings to rotate, palettes, banned violet accents, CSS patterns, Mermaid shell with zoom, density caps for slides, a pre-delivery checklist. |
+| **Plannotator** ([backnotprop/plannotator](https://github.com/backnotprop/plannotator)) | A review UI for plans, diffs and HTML pages, hooked into `ExitPlanMode`. | Local server, browser UI. Inline annotations (comment, redline, markup, label), an approve/deny gate for plans, feedback returned as the agent's next turn. Its explainer skill reuses visual-explainer with its own tokens. | "Whitespace is a feature", "one idea per viewport", "show, don't describe", a fixed section order for plans (header, 3 to 5 stats, timeline, diagram, risks, open questions). |
+| **Thariq Shihipar, "The Unreasonable Effectiveness of HTML"** ([Claude blog](https://claude.com/blog/using-claude-code-the-unreasonable-effectiveness-of-html), [gallery](https://thariqs.github.io/html-effectiveness/)) | The essay that started the trend, from the Claude Code team, with 20 example pages (approaches side by side, implementation plan, PR review with margin notes, module map, incident timeline, triage board, prompt tuner). | Files opened in the browser. Interaction goes back through **copy as prompt** buttons. | Mostly the prompt: name the shape ("a grid so I can compare them", "optimize it for someone reading it once"), ask for specific elements (TL;DR, diagram, annotated snippets, gotchas). |
+| **frontend-design** ([Anthropic skill](https://github.com/anthropics/skills/tree/main/skills/frontend-design), [blog](https://claude.com/blog/improving-frontend-design-through-skills), [cookbook](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics)) | Anthropic's guidance against generic AI design, for products and landing pages. | Not about delivery. | Named anti-patterns, a token plan before code, "one bold element, everything else quiet", structure that encodes real information. |
+| **good-html** ([duyet/skills](https://www.skills.sh/duyet/skills/good-html)), **html-artifacts** ([dogum](https://dogum.github.io/html-artifacts/)) | Smaller skills on Thariq's thesis. | Files. | Single file, no frameworks, muted palette; avoid gradient heroes, indigo, emoji headers, glassmorphism; prefer plain typographic CSS over card-heavy styling. html-artifacts also says when Markdown is still better (chat replies, three-bullet summaries, specs reviewed in git). |
+
+**What they share:** the agent writes a self-contained HTML file; delivery and review are a separate program; the design quality depends almost entirely on instructions the agent reads before writing. None of them measures how much text a page has. lavish's layout checker catches overflow and clipped text, not walls of text.
+
+**A warning from reading their guides:** visual-explainer's own templates prescribe the look you want to avoid. Cards get "an optional 3 px coloured left accent border", callouts are "left border plus tinted background", labels and badges are "monospace, uppercase, 9 to 11 px with letter-spacing", and the plan skeleton opens with stat tiles. Plannotator's PR page has a "TL;DR card with accent left border". Copying those guides would import the problem. Anthropic's frontend-design and the artifact guidance both list exactly these as tells: "accent bar/rail on rounded cards", "ALL-CAPS eyebrows", "identical rounded cards with one radius and grey shadow", "big number, small label" openers.
+
+## 2. Why agent pages look like this
+
+- **Distributional convergence** ([Anthropic](https://claude.com/blog/improving-frontend-design-through-skills)): without direction the model samples the most common design on the web, so every page converges on the same safe template. The capability is there; the defaults hide it.
+- **Text is the model's native output.** Asked to explain, it writes paragraphs and then wraps them in boxes. A box around a paragraph is still a paragraph. The left-bordered card is what "make this look structured" turns into when the content itself has not been restructured.
+- **Banning one thing moves it next door.** Anthropic found that banning Inter made models converge on Space Grotesk instead. Lists of banned patterns help, but a ban without a replacement just picks the next default.
+- **No feedback loop.** The agent never sees its page. lavish and visual-explainer add checks (layout warnings, a checklist), but those only catch broken layout, not tedious pages.
+
+## 3. What helps
+
+### 3.1 Readers scan, so write less and structure the rest
+
+The usability research on web reading is old and consistent ([NN/g, 1997](https://www.nngroup.com/articles/how-users-read-on-the-web/), [plainlanguage.gov](https://www.plainlanguage.gov/guidelines/web)):
+- 79 % of test users scanned a new page; only 16 % read word by word. Later logs put the share of words read at about 18 to 28 %, falling as the page gets longer.
+- The same content rewritten **concise** (half the words) scored 58 % better; **scannable** (headings, lists, highlighted keywords) 47 % better; both plus objective language 124 % better.
+- Readers follow an **F-pattern**: the first lines of the page, the first words of each block, the left edge ([NN/g](https://www.nngroup.com/articles/f-shaped-pattern-reading-web-content/)). So the answer goes first (inverted pyramid), and each block's first words must carry it.
+
+For agent pages this means numbers the agent can check, not adjectives (section 6.3 has the budget). Thariq's own reason for HTML fits: he stopped reading long plans, and a page that is quick to scan brought his attention back.
+
+### 3.2 Constrain the look instead of asking for taste
+
+Three ways to get a consistent, good look, from least to most reliable:
+
+1. **Taste instructions** (frontend-design, visual-explainer): font pairings, palettes, banned lists. They improve the average but vary per page, cost a long guide, and each agent re-derives a design.
+2. **A component library the agent composes** (lavish's DaisyUI fallback). More consistent, but DaisyUI's cards, stats and alerts are exactly the dashboard look, and Tailwind pages are long.
+3. **The host's own design system, shipped to the page** (lavish's first choice when the project has one, and how `show_visual` already works: "the look comes from the host, not from the agent"). The agent writes semantic HTML with a small set of classes; the host's stylesheet makes it look right in both themes. The agent's design decisions shrink to *which pattern fits this content*, which is the decision it is good at.
+
+Centurion has a design system (`docs/ui-design.md`) and the page shows inside it, so option 3 fits. It also answers the frontend-design objection: that guidance is for products that need a brand. A page in an instrument should look like part of the instrument, and the user's complaint is walls of text and bordered cards, not too little novelty.
+
+### 3.3 Give the agent patterns, not freedom
+
+lavish's playbooks are the strongest idea in its design: before writing, the agent reads the playbook for the kind of page (comparison, plan, explanation, input). Each one says what the page leads with and what to avoid ("name the decision at the top", "make costs as visible as benefits", "don't equalise options if one is clearly better", "separate verified claims from inference", "end with what was left out"). That is content guidance, and it is what makes the pages useful rather than decorated.
+
+### 3.4 Check the page and tell the agent
+
+`show_visual` already returns parse errors and stale-code warnings so the agent fixes them in the same turn. A page tool can do the same with a **density check**: words per section, paragraph length, sections with no structure, banned CSS (`border-left` on boxes, `text-transform: uppercase`, gradients), inline colours instead of tokens, missing kit. It returns warnings, not errors, so the agent revises once. No other tool does this, and it is the only lever that measures the problem directly.
+
+## 4. Interaction patterns worth borrowing
+
+- **Two modes** (lavish): *Use* and *Comment*, toggled with `Ctrl+I`. A page can set its starting mode (`data-lavish-annotate="off"` for decision pages, so clicks on choices don't open comment cards). Native controls (inputs, buttons, `summary`) always stay usable.
+- **Comment on an element or on selected text** (lavish, Plannotator). The note keeps the element's text, a CSS selector, and for table cells the row and column names, so the agent knows what was meant without guessing.
+- **Queue, then send** (lavish): notes collect in the tab and go out together. Delivery receipts under each sent note: seen, working, done.
+- **One prompt per decision, not per click** (lavish's `input` playbook): radio buttons and checkboxes only change local state; a per-question "Use this" or one Send turns the selection into a prompt. Selected and queued look different.
+- **Tracked batch** (lavish): for triage pages, each item has a visible ID, the user marks them, and the agent must answer for every ID (done, deferred with a reason, or rejected with a reason).
+- **Approve / deny gate** (Plannotator) for plans.
+- **Copy as prompt** (Thariq) for pages opened outside the tool.
+- **Live reload that keeps state** (lavish): scroll position, open notes and answers survive when the agent edits the file. A revisions legend can mark what changed since the last version.
+
+## 5. Proposal for Centurion
+
+### 5.1 The tool
+
+`show_page({ path, title? })` in the `display` MCP server, next to `show_visual`, for every agent.
+- `path` must resolve inside one of the agent's roots (`resolveInside`), be `.html`, and stay under a size limit.
+- The tool runs the density check (3.4) and returns its warnings, or "Opened beside the chat" plus a line telling the agent not to repeat the page in its reply (the same trick that stopped `show_visual` from being explained twice).
+- The tool description holds the short version of the guide (when to make a page, the kit's classes, the budget). The patterns live in files the agent reads on demand, like lavish's playbooks, so the description stays near `show_visual`'s size. Where they live is an open question (section 7).
+- History needs no new state: the tool call is in the session file, the page is on disk. Fork and rewind keep working.
+
+### 5.2 Where it shows
+
+- A **Page panel** in the right slot of the pane, where the Files panel lives (same resize, same per-pane state), with a title bar: the page name, `Use | Comment`, reload, open in a browser tab, close. Files and Page could become tabs of one panel; at a narrow width it covers the transcript like Files does.
+- The transcript gets one quiet line for the tool call ("Opened page: Auth options") that reopens it, lifted out of the work log like plans and visuals.
+- The panel reloads when an Edit or Write in the turn touches the file (the Files panel already reacts to those results), keeping scroll and unsent notes.
+
+### 5.3 Isolation
+
+The UI holds the API token, so the page must not run in the UI's origin.
+- Serve pages from a **second origin** (another port on 127.0.0.1) with a per-page capability key in the URL that only grants reading that page's folder, never the API. The iframe gets `sandbox="allow-scripts allow-forms"` without `allow-same-origin`.
+- A strict CSP: scripts and styles only from the page itself and the kit; no network except the kit's own route. CDN libraries are out (the app runs offline), so the kit ships what pages may load: its stylesheet, its fonts, Mermaid, and the highlighter.
+- All talk with the UI goes through `postMessage` with a fixed message set: theme, mode, height, notes, answers. The bridge never forwards arbitrary calls.
+- This is the MCP Apps shape from `docs/visuals-research.md` section 2, so pages could later also come from MCP servers.
+
+### 5.4 The kit
+
+The server injects two things at the top of the page's `<head>` when serving it: `page.css` and `bridge.js`. The file on disk stays clean and opens fine in a browser (without notes).
+
+- **`page.css`**: Centurion's tokens (`--canvas`, `--text`, the state hues, the accent, the identity hues), Plex fonts, the type scale, and a few dozen classes for the patterns in 6.2. The UI sends its current theme to the iframe, so pages follow light and dark and the pinned theme. Pages may add CSS for their own diagrams; colours must come from the tokens.
+- **Possibly custom elements for the `show_visual` vocabulary** (`<c-card>`, `<c-tree>`, `<c-timeline>`, `<c-code file line mark>`, `<c-bars>`): the agent already knows them from the tool, and the kit draws them with the same look. Worth trying, since it gives pages good diagrams without hand-placed SVG.
+- **`bridge.js`**:
+  - *Comment mode*: hover outlines an element, a click or a text selection opens a small note field anchored to it. A note keeps the element's tag, a selector, its text (cut to a few hundred characters), the selected text, and the comment.
+  - *Use mode*: `data-answer` on form controls and a `data-question` wrapper turn choices into answers without the agent writing script. A small API (`centurion.queue(text, { key, data })`) for custom widgets; a repeated `key` replaces the earlier entry.
+  - Restores scroll, notes and answers after a reload.
+
+### 5.5 Where the input goes
+
+The ask is "add it to the next message". That fits the composer:
+- Notes and answers appear as **chips above the composer** (`Auth options · 2 notes · 1 answer`), each removable, kept per browser like the draft.
+- Enter sends the typed text with the chips appended as one structured block (page path, then each answer and each note with its quoted element text).
+- A page may also offer its own **Send** for decision pages, delivering only the answers, like question sets.
+
+This touches the rule **"decisions never mix with chat"**: question sets and plans deliver only the structured choice, and Enter sends only what was typed. Notes are comments, so attaching them to typed text is natural. Answers to a page's decisions are decisions. Either the page's Send keeps them separate (consistent with question sets), or answers ride along with the message too (simpler, matches the ask). Section 7 asks.
+
+## 6. The guide for the agent
+
+This is the part that makes or breaks the feature, so it is drafted here before any code.
+
+### 6.1 When to make a page
+
+- A page when the user has to **understand a structure or make a decision**: comparing options, a plan before implementing, an investigation's findings, a review, a report of what several experts did.
+- `show_visual` for one small picture inside the reply. A Markdown reply for answers under about 150 words. Never a page for a single fact.
+- One page per topic, updated in place on follow-ups (the panel reloads), not a new file each round.
+
+### 6.2 Patterns
+
+Each pattern has a skeleton the agent fills, adapted from lavish's playbooks and Thariq's gallery:
+
+| Pattern | Opens with | Body | Ends with |
+|---|---|---|---|
+| **Decision** | The question, in one line, and the recommendation if there is one | Options side by side with aligned rows (what changes, cost, risk), the same rows for each option; costs as visible as benefits | The choice controls; what happens after each choice |
+| **Plan** | Goal and the change in one sentence each | Before / after, a diagram or tree of what is touched, steps as a real sequence | Risks and open questions, each with its options |
+| **Explanation / investigation** | The answer in one sentence | Only the relevant slice: a diagram, the code that proves it, verified facts apart from guesses | What was left out and where to look next |
+| **Review** | Verdict and the 1 to 3 things that matter | Findings next to the code they are about, by severity | What to check by hand |
+| **Report** | What is done, what is not, what needs you | One row per track or item, with state | Next steps |
+
+### 6.3 The budget
+
+Concrete numbers, checked by the tool:
+- **The first screen** answers what the page is about and what is asked of the user. No hero, no title banner taller than the content under it.
+- **Prose**: at most 3 sentences per paragraph and about 60 words of running text per section before something visual (a list, a table, a diagram, code, a choice). About 500 words of prose per page; more goes in `<details>`, which starts closed.
+- **Labels**: card and row titles a few words; the first words of every block carry its point.
+- **Lists**: at most 7 items before grouping. Tables: summary above, at most about 12 rows before splitting or folding.
+- **Diagrams**: at most about 10 nodes; bigger ones get an overview plus details.
+
+### 6.4 Not on a page
+
+Coloured left borders and accent rails; a card around every block; identical card grids; stat tiles unless the numbers are the point; uppercase or letter-spaced labels and eyebrows; `01 / 02 / 03` for things that aren't a sequence; emoji as markers; gradients, glows and glass; every section fading in; pull quotes; colour without meaning (colour is state, action or identity, as in the app); repeating the same point in a summary box, the body and a closing recap.
+
+### 6.5 Before calling the tool
+
+Read the page back once against the budget; make the first screen say the answer; check that every choice says what happens next; then call `show_page` and fix what its warnings name.
+
+## 7. Open questions
+
+1. **Answers in the message:** do a page's decision answers ride along with the next typed message (as asked), or does the page get its own Send that delivers only the answers, like question sets?
+2. **The look:** Centurion's look for every page (the kit), or the project's own design system when the page is about that project's UI, as lavish does? A mockup of a screen probably needs the project's look; an explanation needs Centurion's.
+3. **Where the patterns live:** in the tool description (always loaded, longer), in files the tool points to (`guide/pages/*.md`, read on demand like lavish's playbooks), or as a skill?
+4. **`show_visual` elements in pages:** worth building as custom elements, or keep pages to plain HTML plus the kit's classes?
+5. **Where pages are written:** next to handoffs (`handoffs/<task>/…`), in a `.centurion/pages/` folder, or anywhere in the agent's roots?
+
+## 8. How to find out if it works
+
+The research says the guide matters more than the code, so the first step is to test the guide, not to build the panel:
+1. Write `page.css` and the guide (6.1 to 6.5) and three sample pages by hand: a decision, a plan, an investigation, using real past Centurion work.
+2. Give the guide to agents on Haiku and Sonnet with real tasks, open their pages in a browser, and compare against the samples and the budget. Tune the guide and the density check until the pages pass without hand edits.
+3. Then build the tool, the panel, the bridge and the composer chips.
+
+## Sources
+
+- [lavish-axi (README, skill, `src/design-reference.js`, `src/playbooks.js`)](https://github.com/kunchenguid/lavish-axi)
+- [visual-explainer (SKILL.md, references, templates)](https://github.com/nicobailon/visual-explainer)
+- [Plannotator](https://github.com/backnotprop/plannotator), [plannotator-visual-explainer skill](https://tessl.io/registry/skills/github/backnotprop/plannotator/plannotator-visual-explainer)
+- [Thariq Shihipar: Using Claude Code: The Unreasonable Effectiveness of HTML](https://claude.com/blog/using-claude-code-the-unreasonable-effectiveness-of-html), [example gallery](https://thariqs.github.io/html-effectiveness/), [Simon Willison's notes](https://simonwillison.net/2026/May/8/unreasonable-effectiveness-of-html/)
+- [Anthropic: Improving frontend design through skills](https://claude.com/blog/improving-frontend-design-through-skills), [frontend-design SKILL.md](https://github.com/anthropics/skills/tree/main/skills/frontend-design), [Prompting for frontend aesthetics](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics)
+- [good-html](https://www.skills.sh/duyet/skills/good-html), [html-artifacts](https://dogum.github.io/html-artifacts/)
+- [NN/g: How users read on the web](https://www.nngroup.com/articles/how-users-read-on-the-web/), [NN/g: F-shaped pattern](https://www.nngroup.com/articles/f-shaped-pattern-reading-web-content/), [plainlanguage.gov: web guidelines](https://www.plainlanguage.gov/guidelines/web)
+- `docs/visuals-research.md` (MCP Apps, `show_visual`), `docs/ui-design.md` (the design rules the kit would carry)
