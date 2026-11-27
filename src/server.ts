@@ -14,7 +14,7 @@ import { commitFileDiff, DIFF_SIDES, diffSideText, fileDiff, gitBranches, gitCom
 import { conflictFile } from './gitconflict.js';
 import { APPLY_ACTIONS, applyPartial, cancelNetwork, commit, createBranch, deleteBranch, discardPaths, finishOperation, gitEvents, GitError, mergeBranch, preparedMergeMessage, rebaseBranch, rebaseSafety, remoteAction, resolveConflict, resolveSimpleConflicts, stagePaths, switchBranch, undoCommit, unstagePaths, updateFromDefault, type ApplyAction } from './gitwrite.js';
 import { isInside } from './confine.js';
-import { currentVersion, listVersions, versionFile, type LayoutIssue } from './pages.js';
+import { currentVersion, listVersions, servePage, versionFile, type LayoutIssue } from './pages.js';
 import { EFFORT_LEVELS, IMAGE_TYPES, type EffortLevel, type ImageData, type PermissionDecision } from './types.js';
 import { preview } from './cron.js';
 
@@ -361,6 +361,17 @@ export const routes: Route[] = [
     query: '`path`: the absolute path of an .html file inside the agent’s folders; `version?`: a kept version',
     result: '`{ path, name, port, key, versions: [{ n, mtime }], current }`: load `http://<host>:<port>/p/<key>` in a frame sandboxed with `allow-scripts allow-forms`; `current` is the version the file is now, or null when it was edited since it was last shown',
     handler: (ctx) => pageInfo(ctx),
+  },
+  {
+    method: 'GET',
+    path: '/api/agents/:id/page/document',
+    summary: "The page as the panel shows it: one self-contained document (the kit and bridge inlined, <c-code> baked, data-c-line marks, a CSP meta tag). Load it as the srcdoc of a frame sandboxed with `allow-scripts allow-forms`",
+    query: '`path`, `version?` (as `GET .../page`)',
+    result: '`{ html, warnings }`',
+    handler: async (ctx) => {
+      const { served, roots } = await pageFile(ctx);
+      return servePage(served, roots);
+    },
   },
   {
     method: 'POST',
@@ -936,7 +947,8 @@ function rootsOf(manager: Manager, id: string): { name: string; path: string }[]
 }
 
 /** `GET .../page`: the page must be an .html file inside one of the agent's folders. */
-async function pageInfo({ manager, params, url }: RouteContext) {
+/** The page file a page route names (`?path=`, `?version=`): an .html file inside one of the agent's folders. */
+async function pageFile({ manager, params, url }: RouteContext) {
   const given = str(url.searchParams.get('path'), 'path');
   const file = path.resolve(given);
   const { roots } = manager.pageFoldersOf(params.id);
@@ -950,12 +962,16 @@ async function pageInfo({ manager, params, url }: RouteContext) {
     if (!versions.some((x) => x.n === n)) throw new HttpError(404, `No version ${v} of that page`);
     served = versionFile(file, n);
   }
-  if (!manager.pages.port) throw new HttpError(503, 'The pages origin is not listening');
+  return { file, served, roots, versions };
+}
+
+async function pageInfo(ctx: RouteContext) {
+  const { file, served, roots, versions } = await pageFile(ctx);
   return {
     path: file,
     name: path.basename(file),
-    port: manager.pages.port,
-    key: manager.pages.keyFor(served, roots),
+    port: ctx.manager.pages.port,
+    key: ctx.manager.pages.port ? ctx.manager.pages.keyFor(served, roots) : '',
     versions,
     current: await currentVersion(file, versions),
   };

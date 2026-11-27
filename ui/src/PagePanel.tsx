@@ -37,6 +37,7 @@ export function PagePanel({ agent, pane, state }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [compact, setCompact] = useState(false);
   const [info, setInfo] = useState<PageInfo | null>(null);
+  const [doc, setDoc] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [mode, setMode] = useState<Mode>('use');
@@ -61,8 +62,13 @@ export function PagePanel({ agent, pane, state }: Props) {
   useEffect(() => {
     let cancelled = false;
     setError('');
-    pageApi.info(agent.id, path, state.version).then(
-      (i) => !cancelled && setInfo(i),
+    Promise.all([pageApi.info(agent.id, path, state.version), pageApi.document(agent.id, path, state.version)]).then(
+      ([i, d]) => {
+        if (cancelled) return;
+        setInfo(i);
+        // A new string each time, so the frame reloads even when the file is unchanged.
+        setDoc(`${d.html}\n<!-- ${reload} -->`);
+      },
       (err) => !cancelled && setError(err instanceof Error ? err.message : String(err)),
     );
     return () => {
@@ -163,7 +169,9 @@ export function PagePanel({ agent, pane, state }: Props) {
     post({ type: 'mode', mode: next });
   };
 
-  const src = info ? `${pageUrl(info)}?r=${reload}` : null;
+  // The panel loads the document as srcdoc: the desktop app's browser blocks frames from another port. The pages
+  // origin (a capability URL) is what "Open in a browser tab" uses.
+  const tabUrl = info?.port ? pageUrl(info) : null;
   const versions = info?.versions ?? [];
   const current = info?.current ?? null;
   const older = versions.filter((v) => v.n !== current).reverse();
@@ -202,8 +210,8 @@ export function PagePanel({ agent, pane, state }: Props) {
         <button className="icon-button" title="Reload" aria-label="Reload the page" onClick={() => setReload((r) => r + 1)}>
           <RefreshIcon size={15} />
         </button>
-        {src && (
-          <a className="icon-button" href={src} target="_blank" rel="noopener noreferrer" title="Open in a browser tab" aria-label="Open the page in a browser tab">
+        {tabUrl && (
+          <a className="icon-button" href={tabUrl} target="_blank" rel="noopener noreferrer" title="Open in a browser tab" aria-label="Open the page in a browser tab">
             <OpenIcon size={15} />
           </a>
         )}
@@ -214,8 +222,8 @@ export function PagePanel({ agent, pane, state }: Props) {
       {!live && <p className="page-note">Version {state.version}: an earlier version, to read. Notes and answers go on the current one.</p>}
       {error ? (
         <p className="page-note error">{error}</p>
-      ) : src ? (
-        <iframe key={`${path}\n${state.version ?? ''}`} ref={frame} className="page-frame" src={src} title={name} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
+      ) : doc !== null ? (
+        <iframe key={`${path}\n${state.version ?? ''}`} ref={frame} className="page-frame" srcDoc={doc} title={name} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       ) : (
         <p className="page-note">Loading…</p>
       )}

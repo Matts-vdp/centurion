@@ -15,6 +15,9 @@ export type LayoutIssue = { kind: 'overflow' | 'clipped' | 'overlap'; label: str
 export const pageApi = {
   info: (id: string, path: string, version?: number | null) =>
     api<PageInfo>(`/api/agents/${id}/page?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
+  /** The document the panel shows (served through the API, loaded as srcdoc: see docs/pages-research.md 5.3). */
+  document: (id: string, path: string, version?: number | null) =>
+    api<{ html: string; warnings: string[] }>(`/api/agents/${id}/page/document?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
   layout: (id: string, body: { request: string; width: number; height: number; issues: LayoutIssue[] }) =>
     api<{ taken: boolean }>(`/api/agents/${id}/page/layout`, { method: 'POST', body }),
 };

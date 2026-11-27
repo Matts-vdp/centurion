@@ -139,7 +139,12 @@ export async function servePage(file: string, roots: string[]): Promise<{ html: 
   const size = (await stat(file)).size;
   if (size > MAX_PAGE_BYTES) throw new FileError(413, `The page is larger than ${MAX_PAGE_BYTES / 1024} KB`);
   const source = await readFile(file, 'utf8');
-  return bakePage(markLines(source), { hosted: true, readFile: (rel) => readFromRoots(roots, rel) });
+  const baked = await bakePage(markLines(source), { hosted: true, readFile: (rel) => readFromRoots(roots, rel) });
+  // The same policy as a meta tag, for the panel's srcdoc frame (a meta CSP can't sandbox; the frame's attribute does).
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${CSP.split('; ').filter((d) => !d.startsWith('sandbox')).join('; ')}">\n`;
+  const head = /<head\b[^>]*>(\s*<meta\b[^>]*\bcharset\b[^>]*>)?/i.exec(baked.html);
+  const at = head ? head.index + head[0].length : 0;
+  return { html: `${baked.html.slice(0, at)}\n${meta}${baked.html.slice(at)}`, warnings: baked.warnings };
 }
 
 /** A <c-code> file, relative to the agent's folder (then its other roots). */

@@ -186,6 +186,7 @@ function layoutText(report: LayoutReport | null, nobody: boolean): string {
       ? 'No page panel is open, so the layout was not checked; only the text checks ran.'
       : `No page panel rendered the page within ${LAYOUT_WAIT_MS / 1000} s (the user may not be looking at this chat), so the layout was not checked; only the text checks ran.`;
   }
+  if (report.width === 0) return 'The panel opened the page but had no size yet (the window may be hidden), so the layout was not checked; only the text checks ran.';
   const at = `${report.width} px wide (the panel)`;
   if (!report.issues.length) return `Layout at ${at}: no overflow, clipped text or overlaps.`;
   const lines = report.issues.slice(0, 12).map((i) => `- ${i.kind}: ${i.label}${i.line ? ` (line ${i.line})` : ''}${i.detail ? `: ${i.detail}` : ''}`);

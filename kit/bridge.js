@@ -123,11 +123,22 @@
   function measureSoon(request) {
     kit.whenReady(() => {
       const fonts = document.fonts?.ready ?? Promise.resolve();
-      fonts.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      // After two frames, so the layout has settled; a timer too, since a hidden tab draws no frames.
+      // A frame that has no size yet (opened while the window was hidden) waits a little for one.
+      let done = false;
+      let tries = 0;
+      const run = () => {
+        if (done) return;
+        if (document.documentElement.clientWidth === 0 && tries++ < 8) { setTimeout(run, 400); return; }
+        done = true;
         let issues;
         try { issues = measure(); } catch (err) { issues = []; }
         post('layout', { request, width: document.documentElement.clientWidth, height: document.documentElement.scrollHeight, issues });
-      })));
+      };
+      fonts.then(() => {
+        requestAnimationFrame(() => requestAnimationFrame(run));
+        setTimeout(run, 500);
+      });
     });
   }
 
