@@ -1,0 +1,265 @@
+import { useSyncExternalStore } from 'react';
+import { api } from './api';
+
+/**
+ * Pages (docs/pages-research.md 5): the Page panel's per-pane state, the notes and answers each page collected
+ * (the composer's chips), and the API for page info and layout reports.
+ */
+
+// ---------- API ----------
+
+export type PageVersion = { n: number; mtime: number };
+export type PageInfo = { path: string; name: string; port: number; key: string; versions: PageVersion[]; current: number | null };
+export type LayoutIssue = { kind: 'overflow' | 'clipped' | 'overlap'; label: string; selector: string; line?: number; detail?: string };
+
+export const pageApi = {
+  info: (id: string, path: string, version?: number | null) =>
+    api<PageInfo>(`/api/agents/${id}/page?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
+  layout: (id: string, body: { request: string; width: number; height: number; issues: LayoutIssue[] }) =>
+    api<{ taken: boolean }>(`/api/agents/${id}/page/layout`, { method: 'POST', body }),
+};
+
+/** Where the pages origin serves a page: the UI's host (127.0.0.1 for localhost, which may resolve to ::1), the pages port. */
+export function pageUrl(info: Pick<PageInfo, 'port' | 'key'>): string {
+  const host = location.hostname === 'localhost' ? '127.0.0.1' : location.hostname;
+  return `${location.protocol}//${host.includes(':') ? `[${host}]` : host}:${info.port}/p/${info.key}`;
+}
+
+function norm(p: string): string {
+  const s = p.replace(/\\/g, '/').replace(/\/+$/, '');
+  return /^[a-zA-Z]:/.test(s) ? s.toLowerCase() : s;
+}
+
+export function samePage(a: string, b: string): boolean {
+  return norm(a) === norm(b);
+}
+
+/** A page's path as the agent knows it: relative to its folder when inside it. */
+export function pagePath(path: string, cwd: string): string {
+  const p = path.replace(/\\/g, '/');
+  const base = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
+  return norm(p).startsWith(norm(base) + '/') ? p.slice(base.length + 1) : p;
+}
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage blocked: not remembered
+  }
+}
+
+// ---------- the panel, per pane ----------
+
+/** What a pane's Page panel shows. `path` null: closed. `version` null: the file as it is now. */
+export type PagePanelState = { agentId: string | null; path: string | null; title: string | null; version: number | null; width: number | null };
+const PANEL_KEY = 'centurion-page-panel';
+const CLOSED: PagePanelState = { agentId: null, path: null, title: null, version: null, width: null };
+
+class PagePanelStore {
+  private value: PagePanelState[] = [0, 1].map((i) => ({ ...CLOSED, ...(readJson<Partial<PagePanelState>[]>(PANEL_KEY, [])[i] ?? {}) }));
+  private readonly listeners = new Set<() => void>();
+  get = () => this.value;
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  set(pane: number, patch: Partial<PagePanelState>): void {
+    const next = [...this.value];
+    next[pane] = { ...next[pane], ...patch };
+    this.value = next;
+    writeJson(PANEL_KEY, next);
+    for (const fn of this.listeners) fn();
+  }
+  open(pane: number, agentId: string, path: string, title: string | null, version: number | null = null): void {
+    this.set(pane, { agentId, path, title, version });
+  }
+  close(pane: number): void {
+    this.set(pane, { agentId: null, path: null, title: null, version: null });
+  }
+  /** Whether the pane shows a page of this agent. */
+  isOpen(pane: number, agentId: string): boolean {
+    const s = this.value[pane];
+    return !!s?.path && s.agentId === agentId;
+  }
+}
+
+export const pagePanels = new PagePanelStore();
+
+export function usePagePanel(pane: number): PagePanelState {
+  return useSyncExternalStore(pagePanels.subscribe, () => pagePanels.get()[pane] ?? CLOSED);
+}
+
+// ---------- notes and answers: the composer's chips ----------
+
+/** A note from the bridge (kit/bridge.js). */
+export type PageNote = { n: number; kind: 'element' | 'text'; section: string; label?: string; quote?: string; selector: string; line?: number; text: string };
+/** A decision's answer, or a page widget's (`text`). */
+export type PageAnswer = {
+  key: string;
+  question: string;
+  choices?: { key: string; title: string }[];
+  other?: string | null;
+  remarks?: Record<string, string>;
+  text?: string;
+};
+
+/** What one page collected for the next message. `sent`: each answer's JSON when it last went out (or was removed). */
+export type PageInput = { path: string; title: string | null; version: number | null; notes: PageNote[]; answers: PageAnswer[]; sent: Record<string, string> };
+
+const INPUT_KEY = (agentId: string) => `centurion-page-input:${agentId}`;
+const EMPTY: PageInput[] = [];
+
+/** Answers that changed since they last went out. */
+export function pendingAnswers(input: PageInput): PageAnswer[] {
+  return input.answers.filter((a) => input.sent[a.key] !== JSON.stringify(a));
+}
+
+export function hasInput(input: PageInput): boolean {
+  return input.notes.length > 0 || pendingAnswers(input).length > 0;
+}
+
+class PageInputStore {
+  private readonly cache = new Map<string, PageInput[]>();
+  private readonly listeners = new Set<() => void>();
+  private readonly resets = new Set<(agentId: string, path: string) => void>();
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  get(agentId: string): PageInput[] {
+    let list = this.cache.get(agentId);
+    if (!list) {
+      list = readJson<PageInput[]>(INPUT_KEY(agentId), []).filter((i) => i && typeof i.path === 'string');
+      this.cache.set(agentId, list.length ? list : EMPTY);
+    }
+    return this.cache.get(agentId)!;
+  }
+
+  find(agentId: string, path: string): PageInput | undefined {
+    return this.get(agentId).find((i) => samePage(i.path, path));
+  }
+
+  update(agentId: string, path: string, patch: Partial<Omit<PageInput, 'path'>>): void {
+    const list = this.get(agentId);
+    const at = list.findIndex((i) => samePage(i.path, path));
+    const base: PageInput = at >= 0 ? list[at] : { path, title: null, version: null, notes: [], answers: [], sent: {} };
+    const next = [...list];
+    const item = { ...base, ...patch };
+    if (at >= 0) next[at] = item;
+    else next.push(item);
+    this.save(agentId, next);
+  }
+
+  /** The page's input went out (or the chip was removed): notes are gone, answers count as sent. */
+  clear(agentId: string, path: string): void {
+    const input = this.find(agentId, path);
+    if (!input) return;
+    this.update(agentId, path, { notes: [], sent: Object.fromEntries(input.answers.map((a) => [a.key, JSON.stringify(a)])) });
+    for (const fn of this.resets) fn(agentId, path);
+  }
+
+  /** Open panels clear their page's notes when the input went out. */
+  onClear(fn: (agentId: string, path: string) => void): () => void {
+    this.resets.add(fn);
+    return () => this.resets.delete(fn);
+  }
+
+  private save(agentId: string, list: PageInput[]): void {
+    // Pages with nothing collected and nothing sent are dropped.
+    const kept = list.filter((i) => i.notes.length || i.answers.length);
+    this.cache.set(agentId, kept.length ? kept : EMPTY);
+    writeJson(INPUT_KEY(agentId), kept.length ? kept.slice(-20) : null);
+    for (const fn of this.listeners) fn();
+  }
+}
+
+export const pageInputs = new PageInputStore();
+
+/** The pages of this agent with notes or answers waiting for the next message. */
+export function usePageChips(agentId: string): PageInput[] {
+  const list = useSyncExternalStore(pageInputs.subscribe, () => pageInputs.get(agentId));
+  return list.filter(hasInput);
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+export function pageName(input: Pick<PageInput, 'title' | 'path'>): string {
+  return input.title?.trim() || input.path.replace(/\\/g, '/').split('/').pop() || input.path;
+}
+
+/** "Auth options · 2 notes · 1 answer" */
+export function chipLabel(input: PageInput): string {
+  const parts = [pageName(input)];
+  if (input.notes.length) parts.push(plural(input.notes.length, 'note'));
+  const answers = pendingAnswers(input).length;
+  if (answers) parts.push(plural(answers, 'answer'));
+  return parts.join(' · ');
+}
+
+function quoteText(s: string): string {
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function answerLine(a: PageAnswer): string {
+  if (a.text !== undefined) return `- ${a.question || a.key}: ${quoteText(a.text)}`;
+  const picks = (a.choices ?? []).map((c) => `${c.title} (${c.key})`);
+  if (a.other) picks.push(`Other: “${quoteText(a.other)}”`);
+  const lines = [`- ${a.question || a.key} [${a.key}]: ${picks.join(', ') || 'no choice'}`];
+  for (const [option, remark] of Object.entries(a.remarks ?? {})) {
+    if (remark.trim()) lines.push(`  Remark on ${option}: “${quoteText(remark)}”`);
+  }
+  return lines.join('\n');
+}
+
+function noteLine(n: PageNote, i: number): string {
+  const on = n.kind === 'text' ? `on “${quoteText(n.quote ?? '')}”` : `on ${n.label ?? n.selector}`;
+  const where = n.line ? `line ${n.line}` : n.selector;
+  return `${i + 1}. [${n.section}] ${on} (${where}): ${n.text.trim()}`;
+}
+
+/** The structured block a page's input becomes in the message: the page and version, the answers, the notes with where. */
+export function formatPageInput(input: PageInput, cwd: string): string {
+  const head = `[Page ${pagePath(input.path, cwd)}${input.version ? ` · version ${input.version}` : ''}${input.title ? ` · “${input.title}”` : ''}]`;
+  const out = [head];
+  const answers = pendingAnswers(input);
+  if (answers.length) out.push('Answers:', ...answers.map(answerLine));
+  if (input.notes.length) out.push('Notes:', ...input.notes.map(noteLine));
+  return out.join('\n');
+}
+
+// ---------- layout requests ----------
+
+/** `show_page` waits for a panel to measure: the request per agent and page, until a panel answers it. */
+export const layoutRequests = new Map<string, string>();
+export const requestKey = (agentId: string, path: string) => `${agentId}\n${norm(path)}`;
+
+/** Where the reader was on each page, so a reload comes back there (this tab only). */
+export const pageScroll = new Map<string, number>();
+
+// ---------- requests to open a page (the transcript's "Opened page" line) ----------
+
+export type PageOpenRequest = { agentId: string; path: string; title: string | null };
+const openListeners = new Set<(r: PageOpenRequest) => void>();
+
+export const pageLinks = {
+  open(r: PageOpenRequest): void {
+    for (const fn of openListeners) fn(r);
+  },
+  on(fn: (r: PageOpenRequest) => void): () => void {
+    openListeners.add(fn);
+    return () => openListeners.delete(fn);
+  },
+};

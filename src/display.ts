@@ -172,8 +172,8 @@ async function showPage(manager: Manager, agentId: string, given: string, title:
   const warnings = [...issues.map((i) => `- line ${i.line}: ${i.message}`), ...served.map((w) => `- ${w}`)];
   parts.push(
     warnings.length
-      ? `Opened beside the chat (version ${version}), with warnings. Fix them by editing the page in place, then call show_page again:\n${warnings.join('\n')}`
-      : `Opened beside the chat (version ${version}).`,
+      ? `Opened beside the chat (version ${version}, ${file}), with warnings. Fix them by editing the page in place, then call show_page again:\n${warnings.join('\n')}`
+      : `Opened beside the chat (version ${version}, ${file}).`,
   );
   parts.push(layoutText(layout, nobody));
   parts.push("Don't repeat the page in your reply: say in one line what it holds and what you need from the user.");

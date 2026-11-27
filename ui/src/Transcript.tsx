@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type React
 import type { Element as HastElement } from 'hast';
 import ReactMarkdown from 'react-markdown';
 import { fileLinks } from './fileStore';
+import { pageLinks } from './pageStore';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
 import { commands, type AgentRecord, type PermissionDecision, type PermissionRequest } from './api';
@@ -242,6 +243,8 @@ function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?
       return <ScheduleProposal id={block.taskId} ctx={ctx} />;
     case 'subagent':
       return <SubagentView block={block} ctx={ctx} />;
+    case 'page':
+      return <PageLine block={block} agent={ctx.agent} />;
     case 'visual':
       return <VisualView title={block.title} markup={block.markup} agent={ctx.agent} agents={ctx.agents} onSelect={ctx.onSelect} />;
     case 'delegation':
@@ -255,6 +258,21 @@ function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?
         />
       );
   }
+}
+
+/** "Opened page: Auth options": a click opens it again in the Page panel. */
+function PageLine({ block, agent }: { block: Extract<RenderBlock, { kind: 'page' }>; agent: AgentRecord }) {
+  const path = /^([a-zA-Z]:)?[\\/]/.test(block.path) ? block.path : `${agent.cwd.replace(/[\\/]+$/, '')}/${block.path}`;
+  const name = block.title ?? path.replace(/\\/g, '/').split('/').pop();
+  return (
+    <div className="page-line">
+      <FileIcon size={14} aria-hidden="true" />
+      <span>Opened page:</span>
+      <button title={`Open ${path}${block.version ? ` (now version ${block.version} or later)` : ''}`} onClick={() => pageLinks.open({ agentId: agent.id, path, title: block.title })}>
+        {name}
+      </button>
+    </div>
+  );
 }
 
 function ScheduleProposal({ id, ctx }: { id: string; ctx: Ctx }) {
@@ -761,6 +779,14 @@ function stepView(step: Step, agents: Map<string, AgentRecord>): StepView {
     case 'Task':
     case 'Agent':
       return { icon: <BotIcon size={14} />, label: 'Subagent', detail: firstLine(i.description, 80) };
+    case 'show_page':
+      return {
+        icon: <FileIcon size={14} />,
+        label: step.result === undefined ? 'Opening a page' : step.isError ? 'Page not shown' : 'Opened a page',
+        detail: firstLine(i.title ?? i.path, 80),
+      };
+    case 'page_guide':
+      return { icon: <FileIcon size={14} />, label: 'Read the page guide', detail: firstLine(i.pattern, 40) };
     case 'show_visual':
       return {
         icon: <VisualIcon size={14} />,

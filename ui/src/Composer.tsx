@@ -10,6 +10,7 @@ import { continueList, indentList } from './listInput';
 import { btwQuestion, sideChats } from './sideChatStore';
 import { baseName, dirName, filterPaths, filesApi, type Root } from './fileStore';
 import { promptHistory, type Recalled } from './promptHistory';
+import { chipLabel, formatPageInput, pageInputs, pageLinks, pageName, usePageChips, type PageInput } from './pageStore';
 
 type Props = {
   agent: AgentRecord;
@@ -27,6 +28,8 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
   const box = useRef<HTMLTextAreaElement>(null);
   const images = useAttachments(agent.id);
   const running = agent.status === 'running';
+  // Notes and answers from pages, sent with the next message (Enter) or alone (Send answers).
+  const chips = usePageChips(agent.id);
 
   // Speech to text (browser speech recognition, English): each final phrase goes in at the caret.
   const [dictating, setDictating] = useState<{ listening: boolean; error: string | null }>({ listening: false, error: null });
@@ -173,11 +176,13 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
   }, [running, focused, onInterrupt]);
 
   const send = async () => {
-    const value = text.trim();
+    const typed = text.trim();
     const attached = images.list;
-    if ((!value && attached.length === 0) || sending || images.busy) return;
+    const pages = chips;
+    if ((!typed && attached.length === 0 && pages.length === 0) || sending || images.busy) return;
+    const value = typed;
     // `/btw <question>` asks on the side: the agent never sees it.
-    const side = attached.length === 0 ? btwQuestion(value) : null;
+    const side = attached.length === 0 && value ? btwQuestion(value) : null;
     if (side !== null) {
       sideChats.open(agent.id, { question: side });
       setText('');
@@ -188,8 +193,10 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     // Your own message should be in view when it lands, even if you had scrolled up.
     transcriptPin.set({ agentId: agent.id, at: Date.now() });
     await run(async () => {
-      await commands.send(agent.id, value, attached.map(({ mediaType, data }) => ({ mediaType, data })));
-      promptHistory.add(agent.id, value);
+      const message = [value, ...pages.map((p) => formatPageInput(p, agent.cwd))].filter(Boolean).join('\n\n');
+      await commands.send(agent.id, message, attached.map(({ mediaType, data }) => ({ mediaType, data })));
+      for (const p of pages) pageInputs.clear(agent.id, p.path);
+      if (value) promptHistory.add(agent.id, value);
       setHistory(null);
       // Keep anything typed or attached while the request was in flight.
       setText((current) => (current.trim() === value ? '' : current));
@@ -197,6 +204,19 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     });
     setSending(false);
     box.current?.focus();
+  };
+
+  // Send answers: the pages' notes and answers alone; what is typed stays in the box.
+  const sendAnswers = async () => {
+    const pages = chips;
+    if (!pages.length || sending) return;
+    setSending(true);
+    transcriptPin.set({ agentId: agent.id, at: Date.now() });
+    await run(async () => {
+      await commands.send(agent.id, pages.map((p) => formatPageInput(p, agent.cwd)).join('\n\n'));
+      for (const p of pages) pageInputs.clear(agent.id, p.path);
+    });
+    setSending(false);
   };
 
   return (
@@ -227,6 +247,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
           {agent.notificationsPaused && <Paused agent={agent} run={run} />}
           {deliverable(agent).length > 0 && <Queue agent={agent} run={run} />}
           <div className="composer-body">
+            {chips.length > 0 && <PageChips chips={chips} agentId={agent.id} sending={sending} onSend={() => void sendAnswers()} />}
             {images.list.length > 0 && (
               <div className="attachments" aria-label="Images to send">
                 {images.list.map((a) => (
@@ -364,7 +385,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
               )}
               <button
                 className="round-button send"
-                disabled={(!text.trim() && images.list.length === 0) || sending || images.busy}
+                disabled={(!text.trim() && images.list.length === 0 && chips.length === 0) || sending || images.busy}
                 aria-label={running ? 'Queue' : 'Send'}
                 title={running ? 'Queue (Enter)' : 'Send (Enter)'}
                 onClick={() => void send()}
@@ -375,6 +396,29 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------- page chips ----------
+
+/** What pages collected for the next message: one chip per page, removable, and Send answers for them alone. */
+function PageChips({ chips, agentId, sending, onSend }: { chips: PageInput[]; agentId: string; sending: boolean; onSend: () => void }) {
+  return (
+    <div className="page-chips" aria-label="Notes and answers from pages">
+      {chips.map((c) => (
+        <span key={c.path} className="page-chip">
+          <button className="page-chip-open" title={`Open ${c.path}\nEnter sends these with your message`} onClick={() => pageLinks.open({ agentId, path: c.path, title: c.title })}>
+            {chipLabel(c)}
+          </button>
+          <button className="icon-button" aria-label={`Remove the notes and answers of ${pageName(c)}`} title="Leave these out" onClick={() => pageInputs.clear(agentId, c.path)}>
+            <CloseIcon size={12} />
+          </button>
+        </span>
+      ))}
+      <button className="button send-answers" disabled={sending} title="Send the notes and answers on their own" onClick={onSend}>
+        Send answers
+      </button>
     </div>
   );
 }

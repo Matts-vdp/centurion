@@ -4,6 +4,8 @@ import { Composer } from './Composer';
 import { FilesPanel } from './Files';
 import { fileLinks, panels, usePanel, type OpenRequest } from './fileStore';
 import { Header } from './Header';
+import { PagePanel } from './PagePanel';
+import { layoutRequests, pageLinks, pagePanels, requestKey, samePage, usePagePanel } from './pageStore';
 import { SideChat } from './SideChat';
 import { sideChats } from './sideChatStore';
 import { useWindowActive } from './hooks';
@@ -62,6 +64,7 @@ export function AgentView({ agent, agents, epoch, pane, focused, onSelect, onClo
     () =>
       fileLinks.on((r) => {
         if (r.agentId !== agent.id) return;
+        if (pagePanels.isOpen(pane, agent.id)) pagePanels.close(pane);
         panels.set(pane, { open: true });
         setFileRequest(r);
       }),
@@ -69,18 +72,40 @@ export function AgentView({ agent, agents, epoch, pane, focused, onSelect, onClo
   );
   const doneRequest = useCallback(() => setFileRequest(null), []);
 
+  // Pages: the Page panel takes the right slot instead of Files while it is open (per pane, like Files).
+  const page = usePagePanel(pane);
+  const pageOpen = !!page.path && page.agentId === agent.id;
+  const toggleFiles = useCallback(() => {
+    if (pagePanels.isOpen(pane, agent.id)) {
+      pagePanels.close(pane);
+      panels.set(pane, { open: true });
+    } else panels.toggle(pane);
+  }, [pane, agent.id]);
+  // show_page opens the page here; one open panel measures it for the tool. The transcript's line reopens it.
+  useEffect(
+    () =>
+      store.onPage((e) => {
+        if (e.agentId !== agent.id) return;
+        layoutRequests.set(requestKey(agent.id, e.path), e.request);
+        const s = pagePanels.get()[pane];
+        if (!(s?.agentId === agent.id && s.path && samePage(s.path, e.path) && s.version === null)) pagePanels.open(pane, agent.id, e.path, e.title);
+      }),
+    [agent.id, pane],
+  );
+  useEffect(() => pageLinks.on((r) => r.agentId === agent.id && pagePanels.open(pane, agent.id, r.path, r.title)), [agent.id, pane]);
+
   // Ctrl+B opens and closes the Files panel of the focused pane.
   useEffect(() => {
     if (!focused) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
         e.preventDefault();
-        panels.toggle(pane);
+        toggleFiles();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focused, pane]);
+  }, [focused, toggleFiles]);
 
   // Side questions (/btw): Ctrl+; opens and closes the panel of the focused pane. The side chat ends when no pane shows the agent.
   useEffect(() => sideChats.attach(agent.id), [agent.id]);
@@ -121,8 +146,8 @@ export function AgentView({ agent, agents, epoch, pane, focused, onSelect, onClo
         onSelect={onSelect}
         onClose={onClose}
         onOpenDrawer={onOpenDrawer}
-        filesOpen={files.open}
-        onToggleFiles={() => panels.toggle(pane)}
+        filesOpen={files.open && !pageOpen}
+        onToggleFiles={toggleFiles}
       />
       {error && (
         <div className="banner error">
@@ -147,7 +172,7 @@ export function AgentView({ agent, agents, epoch, pane, focused, onSelect, onClo
       <Composer agent={agent} agents={agents} focused={focused} run={run} onInterrupt={interrupt} />
       </div>
       <SideChat agent={agent} focused={focused} />
-      {files.open && <FilesPanel key={agent.id} agent={agent} pane={pane} request={fileRequest} onRequestDone={doneRequest} />}
+      {pageOpen ? <PagePanel key={`${agent.id}:${page.path}`} agent={agent} pane={pane} state={page} /> : files.open && <FilesPanel key={agent.id} agent={agent} pane={pane} request={fileRequest} onRequestDone={doneRequest} />}
       </div>
     </div>
   );

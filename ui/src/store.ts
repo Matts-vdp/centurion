@@ -9,6 +9,9 @@ export type LiveEvent =
 
 export type GitEvent = { repo: string; agentIds: string[] };
 
+/** An agent showed a page (`show_page`); `request` asks one open panel for its layout. */
+export type PageEvent = { agentId: string; path: string; title: string | null; version: number; request: string };
+
 /** A side chat's progress (the `btw` event). */
 export type SideChatEvent = { id: string; agentId: string } & (
   | { type: 'delta'; text: string }
@@ -61,6 +64,12 @@ class ManagerStore {
   onGit(fn: (e: GitEvent) => void): () => void {
     this.gitListeners.add(fn);
     return () => this.gitListeners.delete(fn);
+  }
+
+  private readonly pageListeners = new Set<(e: PageEvent) => void>();
+  onPage(fn: (e: PageEvent) => void): () => void {
+    this.pageListeners.add(fn);
+    return () => this.pageListeners.delete(fn);
   }
 
   private readonly btwListeners = new Set<(e: SideChatEvent) => void>();
@@ -143,6 +152,10 @@ class ManagerStore {
     es.addEventListener('git', (e) => {
       const d = JSON.parse((e as MessageEvent).data) as GitEvent;
       for (const fn of this.gitListeners) fn(d);
+    });
+    es.addEventListener('page', (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as PageEvent;
+      for (const fn of this.pageListeners) fn(d);
     });
     es.addEventListener('btw', (e) => {
       const d = JSON.parse((e as MessageEvent).data) as SideChatEvent;

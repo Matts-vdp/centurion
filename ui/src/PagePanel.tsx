@@ -1,0 +1,263 @@
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import type { AgentRecord, LiveMessage } from './api';
+import { editedPath } from './fileStore';
+import { CloseIcon, OpenIcon, RefreshIcon } from './icons';
+import {
+  layoutRequests,
+  pageApi,
+  pageInputs,
+  pagePanels,
+  pageScroll,
+  pageUrl,
+  requestKey,
+  samePage,
+  type PageInfo,
+  type PagePanelState,
+} from './pageStore';
+import { store } from './store';
+
+/**
+ * The Page panel (docs/pages-research.md 5.2): a page an agent showed, in a sandboxed frame from the pages origin.
+ * It takes the right slot instead of Files. Notes and answers come from the page's bridge (kit/bridge.js) over
+ * postMessage and go to the composer's chips; a reload (the agent edited the page) restores them, and the scroll.
+ */
+
+const CHANNEL = 'centurion-page';
+const COMPACT_BELOW = 620;
+const MIN_WIDTH = 320;
+const MIN_REST = 320;
+
+type Props = { agent: AgentRecord; pane: number; state: PagePanelState };
+type Mode = 'use' | 'comment';
+
+export function PagePanel({ agent, pane, state }: Props) {
+  const path = state.path!;
+  const live = state.version === null;
+  const ref = useRef<HTMLElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [info, setInfo] = useState<PageInfo | null>(null);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [mode, setMode] = useState<Mode>('use');
+  const [title, setTitle] = useState<string | null>(state.title);
+  const scrollKey = `${requestKey(agent.id, path)}\n${state.version ?? ''}`;
+
+  const now = useRef({ info, title, live, mode, scrollKey });
+  now.current = { info, title, live, mode, scrollKey };
+
+  useLayoutEffect(() => {
+    const host = ref.current?.parentElement;
+    if (!host) return;
+    const observer = new ResizeObserver(() => setCompact(host.clientWidth < COMPACT_BELOW));
+    observer.observe(host);
+    setCompact(host.clientWidth < COMPACT_BELOW);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => setTitle(state.title), [path, state.title]);
+
+  // Where the page is served (the key stays the same per file; `reload` reloads the frame).
+  useEffect(() => {
+    let cancelled = false;
+    setError('');
+    pageApi.info(agent.id, path, state.version).then(
+      (i) => !cancelled && setInfo(i),
+      (err) => !cancelled && setError(err instanceof Error ? err.message : String(err)),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [agent.id, path, state.version, reload]);
+
+  const post = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ channel: CHANNEL, ...m }, '*');
+  const theme = () => document.documentElement.getAttribute('data-theme');
+
+  // The page's bridge talks only through these messages; anything else from the frame is ignored.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const m = e.data as { channel?: string; type?: string; [k: string]: unknown };
+      if (!m || m.channel !== CHANNEL) return;
+      const { info: i, live: isLive, title: t } = now.current;
+      const version = i?.current ?? i?.versions.at(-1)?.n ?? null;
+      switch (m.type) {
+        case 'ready': {
+          const shown = t || (typeof m.title === 'string' && m.title ? m.title : null);
+          setTitle(shown);
+          post({ type: 'theme', theme: theme() });
+          if (isLive) {
+            const input = pageInputs.find(agent.id, path);
+            if (input?.notes.length) post({ type: 'notes', notes: input.notes });
+            if (input?.answers.length) post({ type: 'answers', answers: input.answers });
+            if (shown && input && input.title !== shown) pageInputs.update(agent.id, path, { title: shown });
+          }
+          const y = pageScroll.get(now.current.scrollKey);
+          if (y) post({ type: 'scroll', y });
+          if (now.current.mode !== 'use') post({ type: 'mode', mode: now.current.mode });
+          const request = layoutRequests.get(requestKey(agent.id, path));
+          if (request && isLive) {
+            layoutRequests.delete(requestKey(agent.id, path));
+            post({ type: 'measure', request });
+          }
+          break;
+        }
+        case 'notes':
+          if (isLive && Array.isArray(m.notes)) pageInputs.update(agent.id, path, { notes: m.notes as never, title: t, version });
+          break;
+        case 'answers':
+          if (isLive && Array.isArray(m.answers)) pageInputs.update(agent.id, path, { answers: m.answers as never, title: t, version });
+          break;
+        case 'scroll':
+          if (typeof m.y === 'number') pageScroll.set(now.current.scrollKey, m.y);
+          break;
+        case 'mode':
+          setMode(m.mode === 'comment' ? 'comment' : 'use');
+          break;
+        case 'layout':
+          if (typeof m.request === 'string') {
+            void pageApi
+              .layout(agent.id, { request: m.request, width: Number(m.width) || 0, height: Number(m.height) || 0, issues: Array.isArray(m.issues) ? (m.issues as never) : [] })
+              .catch(() => {});
+          }
+          break;
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [agent.id, path]);
+
+  // The app's theme follows into the page.
+  useEffect(() => {
+    const observer = new MutationObserver(() => post({ type: 'theme', theme: theme() }));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+
+  // The input went out with a message: the page drops its notes (answers stay, as the page shows them).
+  useEffect(() => pageInputs.onClear((a, p) => a === agent.id && samePage(p, path) && post({ type: 'notes', notes: [] })), [agent.id, path]);
+
+  // The agent showed it again, or edited it with Edit or Write: reload, keeping scroll, notes and answers.
+  useEffect(() => store.onPage((e) => e.agentId === agent.id && samePage(e.path, path) && setReload((r) => r + 1)), [agent.id, path]);
+  useEffect(() => {
+    let pending = false;
+    return store.onLive((e) => {
+      if (e.agentId !== agent.id || e.kind !== 'message' || !now.current.live) return;
+      const m = e.message as LiveMessage;
+      const content = (m.message as { content?: unknown } | undefined)?.content;
+      if (m.type === 'assistant' && Array.isArray(content)) {
+        for (const block of content as { type?: string; name?: unknown; input?: unknown }[]) {
+          if (block.type !== 'tool_use' || typeof block.name !== 'string') continue;
+          const p = editedPath(block.name, (block.input ?? {}) as Record<string, unknown>);
+          if (p && samePage(p, path)) pending = true;
+        }
+      } else if (m.type === 'user' && pending) {
+        pending = false;
+        setReload((r) => r + 1);
+      }
+    });
+  }, [agent.id, path]);
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    post({ type: 'mode', mode: next });
+  };
+
+  const src = info ? `${pageUrl(info)}?r=${reload}` : null;
+  const versions = info?.versions ?? [];
+  const current = info?.current ?? null;
+  const older = versions.filter((v) => v.n !== current).reverse();
+  const name = title || info?.name || path.replace(/\\/g, '/').split('/').pop();
+  const width = state.width !== null ? `${state.width}px` : '55%';
+
+  return (
+    <aside ref={ref} className={`page-panel${compact ? ' compact' : ''}`} style={compact ? undefined : { width }} aria-label={`Page: ${name}`}>
+      {!compact && <PageDivider pane={pane} />}
+      <div className="page-top">
+        <span className="page-title" title={path}>{name}</span>
+        {versions.length > 0 && (
+          <select
+            className="page-version"
+            aria-label="Version"
+            title="Earlier versions of this page"
+            value={state.version ?? ''}
+            onChange={(e) => pagePanels.set(pane, { version: e.target.value ? Number(e.target.value) : null })}
+          >
+            <option value="">{current ? `v${current} · current` : 'Current · edited'}</option>
+            {older.map((v) => (
+              <option key={v.n} value={v.n}>
+                v{v.n} · {new Date(v.mtime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </option>
+            ))}
+          </select>
+        )}
+        <div className="segmented page-mode" role="group" aria-label="Mode" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          <button className={mode === 'use' ? 'on' : ''} aria-pressed={mode === 'use'} title="Use the page: choose, fill in (Ctrl+I in the page switches)" onClick={() => switchMode('use')}>
+            Use
+          </button>
+          <button className={mode === 'comment' ? 'on' : ''} aria-pressed={mode === 'comment'} disabled={!live} title={live ? 'Comment: click an element or select text to leave a note' : 'Notes go on the current version'} onClick={() => switchMode('comment')}>
+            Comment
+          </button>
+        </div>
+        <button className="icon-button" title="Reload" aria-label="Reload the page" onClick={() => setReload((r) => r + 1)}>
+          <RefreshIcon size={15} />
+        </button>
+        {src && (
+          <a className="icon-button" href={src} target="_blank" rel="noopener noreferrer" title="Open in a browser tab" aria-label="Open the page in a browser tab">
+            <OpenIcon size={15} />
+          </a>
+        )}
+        <button className="icon-button" title="Close the page" aria-label="Close the page" onClick={() => pagePanels.close(pane)}>
+          <CloseIcon size={15} />
+        </button>
+      </div>
+      {!live && <p className="page-note">Version {state.version}: an earlier version, to read. Notes and answers go on the current one.</p>}
+      {error ? (
+        <p className="page-note error">{error}</p>
+      ) : src ? (
+        <iframe key={`${path}\n${state.version ?? ''}`} ref={frame} className="page-frame" src={src} title={name} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
+      ) : (
+        <p className="page-note">Loading…</p>
+      )}
+    </aside>
+  );
+}
+
+function PageDivider({ pane }: { pane: number }) {
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const panel = e.currentTarget.parentElement!;
+    const host = panel.parentElement!;
+    const rect = host.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const w = Math.round(Math.min(rect.width - MIN_REST, Math.max(MIN_WIDTH, rect.right - ev.clientX)));
+      pagePanels.set(pane, { width: w });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing');
+    };
+    document.body.classList.add('resizing');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <div
+      className="files-divider"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the page panel"
+      tabIndex={0}
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => pagePanels.set(pane, { width: null })}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const panel = e.currentTarget.parentElement!;
+        const w = Math.max(MIN_WIDTH, panel.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? 24 : -24));
+        pagePanels.set(pane, { width: w });
+      }}
+    />
+  );
+}

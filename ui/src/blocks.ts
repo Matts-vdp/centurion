@@ -19,6 +19,8 @@ export type RenderBlock =
   | { kind: 'schedule'; key: string; taskId: string }
   /** A show_visual call the tool accepted: drawn in place of its step. */
   | { kind: 'visual'; key: string; title?: string; markup: string }
+  /** A show_page call that opened a page: one line that reopens it. `path` is absolute when the result names it. */
+  | { kind: 'page'; key: string; path: string; title: string | null; version: number | null }
   /** An Agent / Task call: a subagent gets its own line instead of hiding in a work log. */
   | SubagentBlock;
 
@@ -120,6 +122,13 @@ export function toBlocks(items: Item[], replies: Reply[], running: boolean): Ren
           flush(false);
           const title = typeof item.input.title === 'string' && item.input.title.trim() ? item.input.title.trim() : undefined;
           blocks.push({ kind: 'visual', key: `visual-${item.id}`, title, markup: item.input.markup });
+          continue;
+        }
+        if (name === 'show_page' && item.result !== undefined && !item.isError && typeof item.input.path === 'string') {
+          flush(false);
+          const opened = /^Opened beside the chat \(version (\d+), (.+?)\)[.,]/.exec(item.result);
+          const title = typeof item.input.title === 'string' && item.input.title.trim() ? item.input.title.trim() : null;
+          blocks.push({ kind: 'page', key: `page-${item.id}`, path: opened?.[2] ?? item.input.path, title, version: opened ? Number(opened[1]) : null });
           continue;
         }
         if (name === 'get_expert_output' && typeof item.input.expert_id === 'string' && !item.isError) {
