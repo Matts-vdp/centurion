@@ -50,6 +50,11 @@ export type VisualSteps = {
 /** Parts that light up together: cards and items with the same `link` name, and Code lines named in `links`. */
 export type VisualLinked = { type: 'linked'; children: VisualNode[]; line: number };
 
+export type VisualChoice = { type: 'choice'; key: string; title: string; text?: string; children: VisualNode[]; line: number };
+export type VisualAsk = {
+  type: 'ask'; key: string; title: string; recommend?: string; multiple: boolean; children: VisualChoice[]; line: number;
+};
+
 /** Collapsed details: text and code, never boxes. */
 export type VisualMore = { parts: ({ type: 'text'; text: string } | VisualCode)[] };
 
@@ -125,7 +130,7 @@ export type VisualCode = Stepped & {
   line: number;
 };
 
-export type VisualNode = VisualContainer | VisualCard | VisualTree | VisualTimeline | VisualBars | VisualImage | VisualCode | VisualSteps | VisualLinked;
+export type VisualNode = VisualContainer | VisualCard | VisualTree | VisualTimeline | VisualBars | VisualImage | VisualCode | VisualSteps | VisualLinked | VisualAsk;
 
 export type VisualIssue = { line: number; message: string };
 
@@ -276,19 +281,38 @@ export const VISUAL_ELEMENTS = {
       'Parts that light up together when the reader points at one: Cards and Items with the same link="name", and Code lines named with links="42=name". Each name needs at least two parts. Not inside another Linked.',
     attrs: {},
   },
+  ask: {
+    tag: 'Ask',
+    summary: 'In chats, puts a question beside the visual or paragraph it belongs to. Holds one or more Choices. The user sends the reply’s answers together.',
+    attrs: {
+      key: 'Required: a short name unique in this reply, returned with the answer.',
+      title: `Required: the question, under ${VISUAL_LIMITS.title} characters.`,
+      recommend: 'The key of a Choice to label Recommended. All choices start unselected.',
+      multiple: 'Flag: the user can pick more than one Choice.',
+    },
+  },
+  choice: {
+    tag: 'Choice',
+    summary: 'An option directly inside Ask. Holds optional short text and small visuals, such as a Card or a Code excerpt.',
+    attrs: {
+      key: 'Required: a short name unique within this Ask, returned with the answer.',
+      title: `Required: the option label, under ${VISUAL_LIMITS.title} characters.`,
+    },
+  },
 } satisfies Record<string, { tag: string; summary: string; attrs: Record<string, string> }>;
 
 type ElementType = keyof typeof VISUAL_ELEMENTS;
 const ELEMENTS = Object.fromEntries(Object.entries(VISUAL_ELEMENTS).map(([k, v]) => [k, v.tag])) as Record<ElementType, string>;
-const ELEMENT_LIST = 'Row, Column, Card, Tree, Timeline, Item, More, Code, Bars, Bar, Image, Steps, Step or Linked';
+const ELEMENT_LIST = Object.values(ELEMENTS).join(', ');
 
 const ATTRS = Object.fromEntries(Object.entries(VISUAL_ELEMENTS).map(([k, v]) => [k, Object.keys(v.attrs)])) as Record<ElementType, string[]>;
 /** Elements that are blocks: they go at the top, in a Row or Column, or in a Card. */
-const BLOCKS = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'bars', 'image', 'code', 'steps', 'linked']);
+const BLOCKS = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'bars', 'image', 'code', 'steps', 'linked', 'ask']);
 /** Elements that take step="n" inside a <Steps>. */
 const STEPPED = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'item', 'bars', 'image', 'code']);
 /** A link name in a <Linked>: a short word, unlike the links a click follows. */
 const LINK_NAME = /^[A-Za-z][\w-]{0,30}$/;
+const ASK_KEY = /^[A-Za-z0-9][\w.-]{0,39}$/;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 const MAX_ISSUES = 12;
 
@@ -370,7 +394,7 @@ export function splitFileLink(link: string): { path: string; line?: number } {
  * a tag left open closed at the end of its parent, an unknown icon or tone left out), and `errors` holds only
  * what could not be drawn as written: dropped elements or text, an unknown element (drawn as a plain card).
  */
-export function parseVisual(markup: string, options: { lenient?: boolean } = {}): VisualParse {
+export function parseVisual(markup: string, options: { lenient?: boolean; allowAsk?: boolean } = {}): VisualParse {
   const errors: VisualIssue[] = [];
   const warnings: VisualIssue[] = [];
   const err = (line: number, message: string) => {
@@ -414,6 +438,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
       while (/[A-Za-z0-9_.-]/.test(s.peek())) name += s.next();
       const type = elementType(name);
       if (!type && !closing) err(line, `<${name}> is not an element; use ${ELEMENT_LIST}.`);
+      if (type === 'ask' && !closing && options.allowAsk === false) err(line, '<Ask> is for chats. Use ask_user for questions in an expert reply.');
 
       if (closing) {
         s.skipSpace();
@@ -540,7 +565,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
    * Where the conversion is: inside a <Steps> (its caption count, for step="n") and inside a <Linked> (where each
    * name is used, so a name only one part has is caught). Set around their children and restored after.
    */
-  let scope: { steps?: { count: number; line: number }; linked?: { uses: Map<string, { line: number; parts: number }>; line: number } } = {};
+  let scope: { steps?: { count: number; line: number }; linked?: { uses: Map<string, { line: number; parts: number }>; line: number }; inChoice?: boolean } = {};
   const useName = (name: string, line: number) => {
     const uses = scope.linked!.uses;
     const u = uses.get(name);
@@ -657,6 +682,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
     else if (raw.type === 'more') err(raw.line, '<More> goes inside a Card or an Item, once.');
     else if (raw.type === 'bar') err(raw.line, '<Bar> goes inside <Bars>.');
     else if (raw.type === 'step') err(raw.line, '<Step> is a caption: it goes directly inside <Steps>.');
+    else if (raw.type === 'choice') err(raw.line, '<Choice> goes directly inside <Ask>.');
     else err(raw.line, `<${ELEMENTS[raw.type]}> can't go in a <${where}>.`);
   };
 
@@ -802,6 +828,21 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
     return undefined;
   };
 
+  const questionKeys = new Set<string>();
+  const keyOf = (raw: Raw, used: Set<string>): string | undefined => {
+    const key = str(raw, 'key');
+    if (!key || !ASK_KEY.test(key)) {
+      err(raw.line, `<${tagOf(raw)}> needs a short key (letters, digits, hyphens, underscores or dots).`);
+      return;
+    }
+    if (used.has(key)) {
+      err(raw.line, `Duplicate <${tagOf(raw)}> key "${key}".`);
+      return;
+    }
+    used.add(key);
+    return key;
+  };
+
   // `incoming`: an arrow leads into this element (it follows a sibling in an arrowed parent, or sits in a branch Row).
   const convert = (raw: Raw, depth: number, incoming: boolean): VisualNode | null => {
     if (raw.type === 'code') return convertCode(raw, incoming);
@@ -813,6 +854,47 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
     const texts = textsOf(raw);
 
     switch (raw.type) {
+      case 'ask': {
+        if (scope.inChoice) {
+          err(raw.line, '<Ask> cannot go inside a <Choice>.');
+          return null;
+        }
+        const key = keyOf(raw, questionKeys);
+        const title = str(raw, 'title', VISUAL_LIMITS.title);
+        if (!title) err(raw.line, '<Ask> needs a title="…".');
+        for (const t of texts) err(t.line, 'Put the question in the <Ask> title and the option text in <Choice>.');
+        const children: VisualChoice[] = [];
+        const choiceKeys = new Set<string>();
+        const outer = scope;
+        scope = { ...scope, inChoice: true };
+        for (const c of elements) {
+          if (c.type !== 'choice') {
+            misplaced(c, 'Ask');
+            continue;
+          }
+          counted(c);
+          checkAttrs(c);
+          const choiceKey = keyOf(c, choiceKeys);
+          const choiceTitle = str(c, 'title', VISUAL_LIMITS.title);
+          if (!choiceTitle) err(c.line, '<Choice> needs a title="…".');
+          const content: VisualNode[] = [];
+          for (const part of elementsOf(c)) {
+            if (!BLOCKS.has(part.type)) misplaced(part, 'Choice');
+            else {
+              const node = convert(part, depth + 2, false);
+              if (node) content.push(node);
+            }
+          }
+          if (choiceKey && choiceTitle) children.push({ type: 'choice', key: choiceKey, title: choiceTitle, text: bodyOf(c, 'a <Choice>', VISUAL_LIMITS.text), children: content, line: c.line });
+        }
+        scope = outer;
+        if (!children.length) err(raw.line, '<Ask> needs at least one <Choice>.');
+        const recommend = str(raw, 'recommend');
+        const hasRecommended = children.some((c) => c.key === recommend);
+        if (raw.attrs.has('recommend') && !hasRecommended) flaw(raw.line, 'recommend must name a <Choice> key in this <Ask>.');
+        const multiple = flag(raw, 'multiple');
+        return key && title && children.length ? { type: 'ask', key, title, multiple, recommend: hasRecommended ? recommend : undefined, children, line: raw.line } : null;
+      }
       case 'card': {
         const given = raw.attrs.get('title')?.value;
         const title = raw.unknown ? (typeof given === 'string' && given.trim() ? given.trim().slice(0, VISUAL_LIMITS.title) : raw.unknown) : str(raw, 'title', VISUAL_LIMITS.title);
@@ -992,12 +1074,10 @@ function elementType(name: string): ElementType | null {
 }
 
 /** Every node, items and the code in More included, depth first. */
-export function walkVisual(nodes: VisualNode[], fn: (n: VisualNode | VisualItem) => void): void {
-  const visit = (n: VisualNode | VisualItem) => {
+export function walkVisual(nodes: VisualNode[], fn: (n: VisualNode | VisualItem | VisualChoice) => void): void {
+  const visit = (n: VisualNode | VisualItem | VisualChoice) => {
     fn(n);
-    if (n.type === 'row' || n.type === 'column' || n.type === 'card' || n.type === 'tree' || n.type === 'timeline' || n.type === 'item' || n.type === 'steps' || n.type === 'linked') {
-      (n.children as (VisualNode | VisualItem)[]).forEach(visit);
-    }
+    if ('children' in n) n.children.forEach(visit);
     if ((n.type === 'card' || n.type === 'item') && n.more) for (const p of n.more.parts) if (p.type === 'code') visit(p);
   };
   nodes.forEach(visit);
@@ -1011,9 +1091,10 @@ export function formatIssues(issues: VisualIssue[]): string {
  * The generated parts of the components reference (`guide/components.md` fills them in): one line per element
  * with its attributes, the tones, the icons and the limits, all from the definitions the parser uses.
  */
-export function describeVisualElements(): { elements: string; tones: string; icons: string; limits: string } {
-  const elements = Object.values(VISUAL_ELEMENTS)
-    .map((e) => {
+export function describeVisualElements(allowAsk = true): { elements: string; tones: string; icons: string; limits: string } {
+  const elements = Object.entries(VISUAL_ELEMENTS)
+    .filter(([key]) => allowAsk || (key !== 'ask' && key !== 'choice'))
+    .map(([, e]) => {
       const attrs = Object.entries(e.attrs as Record<string, string>).map(([name, what]) => `  - \`${name}\`: ${what}`);
       return [`- **\`<${e.tag}>\`** ${e.summary}`, ...(attrs.length ? attrs : ['  - No attributes.'])].join('\n');
     })

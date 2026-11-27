@@ -26,7 +26,7 @@ The question itself, once. When the user has answered, don't ask again: say in o
 
 ## In a reply
 
-The options side by side, each a Card with its points as rows in the same order; the recommended one has `tone="accent"` and a badge. Then the reasons, the case against and the assumptions as short text, and the question last. In a chat, `ask_user` gives the user buttons for it.
+Show the options side by side when their trade-offs compare at a glance. Use the same points in the same order. Put the reasons, the case against and the assumptions where the reader needs them, then place the question beside the comparison.
 
 ```visual id=options
 <Row>
@@ -52,6 +52,8 @@ When the options differ in where something travels, one small flow per option, w
   <Card title="Auth" arrow="on a miss" />
 </Row>
 ```
+
+{{replyQuestions}}
 
 ## On a page
 

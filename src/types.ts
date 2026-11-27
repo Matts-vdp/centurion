@@ -294,7 +294,7 @@ export type Plan = {
 
 // ---------- question sets (docs/ui-design.md, section 9) ----------
 
-export type QuestionOption = { label: string; detail?: string; suggested?: boolean };
+export type QuestionOption = { label: string; detail?: string; suggested?: boolean; key?: string };
 
 export type Answer = { choices: string[]; text: string; at: string };
 
@@ -341,6 +341,8 @@ export type QuestionSet = {
    */
   status: 'open' | 'answered' | 'chat' | 'dropped';
   toolUseId?: string;
+  /** Inline questions belong to the reply to this prompt. */
+  promptUuid?: string;
   createdAt: string;
   updatedAt: string;
 };

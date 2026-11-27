@@ -24,6 +24,7 @@ import {
   checkUniqueIds,
   currentVersion,
   expertTracks,
+  inlineQuestions,
   startMessage,
   toQuestions,
   toTracks,
@@ -40,6 +41,7 @@ import { allFiles, isInside } from './files.js';
 import { StateStore, type State } from './state.js';
 import { checkReplyVisuals, createDisplayTools } from './display.js';
 import { STOP_HOOK_FEEDBACK } from './visualblocks.js';
+import type { VisualAsk } from './visual.js';
 import type { GuidePart } from './guide.js';
 import { PageHost } from './pages.js';
 import { createManagerTools } from './tools.js';
@@ -871,12 +873,7 @@ export class Manager extends EventEmitter<ManagerEvents> {
   private askPermission(agentId: string, ...[toolName, input, opts]: Parameters<CanUseTool>): Promise<PermissionResult> {
     // Claude's own ask-the-user tool has no surface here: questions go through ask_user or the reply.
     if (toolName === 'AskUserQuestion') {
-      const rec = this.runtimes.get(agentId)?.rec;
-      const how =
-        rec?.kind === 'orchestrator'
-          ? 'Use the ask_user tool from the manager instead.'
-          : 'Ask your question in your reply instead; your orchestrator reads it.';
-      return Promise.resolve({ behavior: 'deny', message: `AskUserQuestion is not available in this manager. ${how}` });
+      return Promise.resolve({ behavior: 'deny', message: 'AskUserQuestion is not available in this manager. Use the ask_user tool from the manager instead.' });
     }
     if (toolName === 'ExitPlanMode') return Promise.resolve({ behavior: 'allow', updatedInput: input });
     const scheduled = this.linkedRun(this.runtimes.get(agentId)?.rec.current?.schedule);
@@ -1103,27 +1100,26 @@ export class Manager extends EventEmitter<ManagerEvents> {
 
   // ---------- question sets ----------
 
-  /** ask_user: questions for the user, plus what the orchestrator answered or routed itself. */
-  askUser(orchestratorId: string, input: AskInput, toolUseId?: string): QuestionSet {
-    const orch = this.get(orchestratorId);
-    if (orch.kind !== 'orchestrator') throw new Error('Only orchestrators can ask the user');
+  /** The shared question set for ask_user and a checked chat reply. */
+  askUser(agentId: string, input: AskInput, source: { toolUseId?: string; promptUuid?: string } = {}): QuestionSet {
+    this.get(agentId);
     const resolved = input.resolved ?? [];
     const routed = input.routed ?? [];
     checkUniqueIds([...input.questions.map((q) => q.id), ...resolved.map((q) => q.id), ...routed.map((q) => q.id)], 'question');
     if (input.questions.length === 0) throw new Error('Ask at least one question');
     for (const q of routed) {
-      if (this.runtimes.get(q.expertId)?.rec.parentId !== orchestratorId) throw new Error(`Question "${q.id}": expert ${q.expertId} is not one of yours`);
+      if (this.runtimes.get(q.expertId)?.rec.parentId !== agentId) throw new Error(`Question "${q.id}": expert ${q.expertId} is not one of yours`);
     }
     const now = new Date().toISOString();
     const set: QuestionSet = {
       id: newId('qs'),
-      orchestratorId,
+      orchestratorId: agentId,
       title: input.title,
       questions: toQuestions(input.questions),
       resolved,
       routed,
       status: 'open',
-      ...(toolUseId ? { toolUseId } : {}),
+      ...source,
       createdAt: now,
       updatedAt: now,
     };
@@ -1135,6 +1131,7 @@ export class Manager extends EventEmitter<ManagerEvents> {
   /** Send: only the answers and corrections, as one message to the orchestrator. */
   answerQuestions(setId: string, answers: AnswerInput[], corrections: CorrectionInput[]): QuestionSet {
     const set = this.questionSet(setId);
+    if (set.status === 'dropped') throw new Error('This question set was rewound away');
     if (answers.length === 0 && corrections.length === 0) throw new Error('Nothing to send');
     const text = applyAnswers(set, answers, corrections);
     this.sendMessage(set.orchestratorId, text, 'user', false);
@@ -1326,14 +1323,17 @@ export class Manager extends EventEmitter<ManagerEvents> {
         },
         content: (_r, message) => this.messageContent(message),
         onDeliver: (r, message, content) => this.onDeliver(r, message, content),
-        onTurnEnd: (r, handled, reply) => this.onTurnEnd(r, handled, reply),
-        checkVisuals: (r, texts) => checkReplyVisuals(this, r.id, texts),
+        onTurnEnd: (r, handled, reply, asks) => this.onTurnEnd(r, handled, reply, asks),
+        checkVisuals: (r, texts, corrections) => checkReplyVisuals(this, r.id, texts, corrections),
         onChange: (r) => this.changed(r),
       }, this.config.idleMinutes * 60_000),
     );
   }
 
-  private onTurnEnd(rec: AgentRecord, handled: QueuedMessage, reply: Reply): void {
+  private onTurnEnd(rec: AgentRecord, handled: QueuedMessage, reply: Reply, asks: VisualAsk[]): void {
+    if (rec.kind === 'orchestrator' && handled.uuid && asks.length) {
+      this.askUser(rec.id, inlineQuestions(asks), { promptUuid: handled.uuid });
+    }
     const scheduled = this.linkedRun(handled.schedule);
     if (scheduled) {
       reply.scheduled = true;
@@ -1441,13 +1441,10 @@ export class Manager extends EventEmitter<ManagerEvents> {
     // Idle compaction would rewrite the conversation that keep-warm keeps cached (applies from the next process).
     if (keepWarmActive(rec)) options.settings = { idleCompaction: false };
 
-    // Every agent gets the display tools (pages, the visual guide); chats also get the manager tools.
-    options.mcpServers = { display: createDisplayTools(this, rec.id) };
-    options.allowedTools = ['mcp__display'];
-    if (rec.kind === 'orchestrator') {
-      options.mcpServers.centurion = createManagerTools(this, rec.id);
-      options.allowedTools.push('mcp__centurion');
-    } else if (rec.parentId) {
+    // Experts get only ask_user from the manager tools.
+    options.mcpServers = { display: createDisplayTools(this, rec.id), centurion: createManagerTools(this, rec.id, rec.kind) };
+    options.allowedTools = ['mcp__display', 'mcp__centurion'];
+    if (rec.kind === 'expert' && rec.parentId) {
       // Experts read prompt files from and write findings to the orchestrator's folder, or their task's folder
       // when they have one. Other paths aren't blocked; the permission mode decides about them as usual.
       const parent = this.get(rec.parentId);

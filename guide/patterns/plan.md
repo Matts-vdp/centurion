@@ -60,6 +60,8 @@ Before and after side by side, when the structure changes:
 </Row>
 ```
 
+{{replyQuestions}}
+
 ## On a page
 
 Steps as an `ol`, risks in a `dl.c-risks`, open questions as `<c-decision>` blocks, implementation notes in a closed `<details>` under their step.

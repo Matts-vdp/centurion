@@ -36,7 +36,7 @@ import { DelegationView } from './Delegation';
 import { AgentMark } from './Mark';
 import { MermaidBlock } from './Mermaid';
 import { PlanView } from './Plan';
-import { QuestionSetView } from './Questions';
+import { InlineQuestionSend, QuestionSetView } from './Questions';
 import { VisualView, type VisualCtx } from './Visual';
 import { clock, duration, money } from './status';
 import { composerFill, pendingPermissions, permissionFor, store, transcriptPin, useManager, viewPrefs } from './store';
@@ -62,7 +62,15 @@ export function Transcript({ transcript, loading, loadError, agent, agents, focu
   const stick = useRef(true);
   const running = agent.status === 'running';
   const verbose = viewPrefs.use().verbose === true;
-  const blocks = useMemo(() => toBlocks(transcript.items, agent.replies, running), [transcript, agent.replies, running]);
+  const { questionSets } = useManager();
+  const inlineSets = useMemo(() => {
+    const sets = new Map<string, string>();
+    for (const set of questionSets.values()) {
+      if (set.orchestratorId === agent.id && set.promptUuid && set.status !== 'dropped') sets.set(set.promptUuid, set.id);
+    }
+    return sets;
+  }, [agent.id, questionSets]);
+  const blocks = useMemo(() => toBlocks(transcript.items, agent.replies, running, inlineSets), [transcript, agent.replies, running, inlineSets]);
 
   // Ctrl+O toggles verbose mode: every work log open, with inputs and outputs.
   useEffect(() => {
@@ -147,7 +155,7 @@ export function Transcript({ transcript, loading, loadError, agent, agents, focu
 
   // Stable, so replies' Markdown (memoized) doesn't redraw on every clock tick.
   const visual = useMemo<VisualCtx>(() => ({ agent, agents, onSelect }), [agent, agents, onSelect]);
-  const ctx: Ctx = { agent, agents, onSelect, now, verbose, latest, run, subs: transcript.subs, asks: asks.length, visual };
+  const ctx: Ctx = { agent, agents, onSelect, now, verbose, latest, run, subs: transcript.subs, asks: asks.length, visual, inlineSets, questionSets };
   // message key → how many messages come after it (the turns a rewind there drops besides its own).
   const messagesAfter = useMemo(() => {
     const keys = blocks.filter((b) => b.kind === 'message').map((b) => b.key);
@@ -212,6 +220,8 @@ type Ctx = {
   asks: number;
   /** For ```visual blocks in replies. */
   visual: VisualCtx;
+  inlineSets: ReadonlyMap<string, string>;
+  questionSets: ReturnType<typeof useManager>['questionSets'];
 };
 
 function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?: number }) {
@@ -221,7 +231,7 @@ function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?
     case 'prose':
       return (
         <div className="prose">
-          <Markdown text={block.text} visual={ctx.visual} live={block.live} />
+          <Markdown text={block.text} visual={ctx.visual} live={block.live} questionSetId={block.promptUuid ? ctx.inlineSets.get(block.promptUuid) : undefined} />
         </div>
       );
     case 'work':
@@ -244,6 +254,10 @@ function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?
       );
     case 'questions':
       return <QuestionSetView setId={block.setId} orchestrator={ctx.agent} agents={ctx.agents} now={ctx.now} onSelect={ctx.onSelect} run={ctx.run} />;
+    case 'inline-questions': {
+      const set = ctx.questionSets.get(block.setId);
+      return set ? <InlineQuestionSend set={set} run={ctx.run} /> : null;
+    }
     case 'schedule':
       return <ScheduleProposal id={block.taskId} ctx={ctx} />;
     case 'subagent':
@@ -450,7 +464,7 @@ function ImageStrip({ images }: { images: string[] }) {
  * Markdown as the app draws it. ```mermaid blocks become diagrams everywhere; ```visual blocks only where `visual`
  * is given (the transcript's replies: in the Files panel they stay code). `live`: the reply's turn still runs.
  */
-export const Markdown = memo(function Markdown({ text, visual, live = false }: { text: string; visual?: VisualCtx; live?: boolean }) {
+export const Markdown = memo(function Markdown({ text, visual, live = false, questionSetId }: { text: string; visual?: VisualCtx; live?: boolean; questionSetId?: string }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -461,7 +475,7 @@ export const Markdown = memo(function Markdown({ text, visual, live = false }: {
           const mermaid = fencedSource(node, 'mermaid');
           if (mermaid !== null) return <MermaidBlock code={mermaid} fallback={<CodeBlock>{children}</CodeBlock>} />;
           const markup = visual ? fencedSource(node, 'visual') : null;
-          if (markup !== null && visual) return <VisualView markup={markup} block live={live} {...visual} />;
+          if (markup !== null && visual) return <VisualView markup={markup} block live={live} questionSetId={questionSetId} {...visual} />;
           return <CodeBlock>{children}</CodeBlock>;
         },
         table: ({ node: _node, ...props }) => (

@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { commands, type AgentRecord, type AnswerPayload, type QuestionSet, type UserQuestion } from './api';
 import { expertStatus } from './Delegation';
 import { ChatIcon, CheckIcon, Chevron, OpenIcon } from './icons';
@@ -6,6 +6,7 @@ import { AgentMark } from './Mark';
 import { agentState, clock, folderName } from './status';
 import { lastSeen, store, useManager } from './store';
 import { continueList, indentList } from './listInput';
+import type { VisualEvent, VisualQuestionState } from '../../src/visualrender';
 
 type Props = {
   setId: string;
@@ -19,7 +20,88 @@ type Props = {
 type Draft = { choices: string[]; text: string };
 
 const emptyDraft: Draft = { choices: [], text: '' };
-const isReady = (d: Draft | undefined) => !!d && (d.choices.length > 0 || d.text.trim() !== '');
+const isReady = (d: Draft | undefined): d is Draft => !!d && (d.choices.length > 0 || d.text.trim() !== '');
+
+type InlineDraft = Draft & { editing?: QuestionSet['status'] };
+const inlineDrafts = new Map<string, Record<string, InlineDraft>>();
+const inlineListeners = new Set<() => void>();
+const noDrafts: Record<string, InlineDraft> = {};
+
+function readInline(id?: string): Record<string, InlineDraft> {
+  if (!id) return noDrafts;
+  if (!inlineDrafts.has(id)) inlineDrafts.set(id, readDrafts(id).drafts);
+  return inlineDrafts.get(id)!;
+}
+
+function saveInline(id: string, drafts: Record<string, InlineDraft>): void {
+  inlineDrafts.set(id, drafts);
+  writeDrafts(id, drafts, {});
+  for (const listener of inlineListeners) listener();
+}
+
+function subscribeInline(fn: () => void) {
+  inlineListeners.add(fn);
+  return () => inlineListeners.delete(fn);
+}
+
+export function useInlineDrafts(id?: string) {
+  return useSyncExternalStore(subscribeInline, () => readInline(id));
+}
+
+export function inlineQuestionState(set: QuestionSet | undefined, drafts: Record<string, InlineDraft>, key: string): VisualQuestionState | undefined {
+  const q = set?.questions.find((q) => q.id === key);
+  if (!set || !q || set.status === 'dropped') return;
+  const draft = Object.hasOwn(drafts, key) ? drafts[key] : undefined;
+  if (draft?.editing === set.status) return { ...draft, mode: 'open' };
+  if (q.answer) return { ...q.answer, mode: 'answered' };
+  if (set.status === 'chat') return { ...emptyDraft, mode: 'chat' };
+  return { ...(draft ?? emptyDraft), mode: 'open' };
+}
+
+export function editInlineQuestion(set: QuestionSet, event: Extract<VisualEvent, { type: 'answer' | 'edit-answer' }>): void {
+  const drafts = readInline(set.id);
+  const current = inlineQuestionState(set, drafts, event.key);
+  if (!current) return;
+  if (event.type === 'edit-answer') {
+    const saved = Object.hasOwn(drafts, event.key) ? drafts[event.key] : current;
+    saveInline(set.id, { ...drafts, [event.key]: { choices: saved.choices, text: saved.text, editing: set.status } });
+  } else if (current.mode === 'open') {
+    saveInline(set.id, { ...drafts, [event.key]: { choices: event.choices, text: event.text, editing: drafts[event.key]?.editing } });
+  }
+}
+
+/** One Send action for all the questions placed through a reply. */
+export function InlineQuestionSend({ set, run }: { set: QuestionSet; run: Props['run'] }) {
+  const drafts = useInlineDrafts(set.id);
+  const [busy, setBusy] = useState(false);
+  const questions = set.questions.filter((q) => inlineQuestionState(set, drafts, q.id)?.mode === 'open');
+  const answers = questions.flatMap((q): AnswerPayload[] => {
+    const d = Object.hasOwn(drafts, q.id) ? drafts[q.id] : undefined;
+    return isReady(d) ? [{ questionId: q.id, choices: d.choices, text: d.text.trim() }] : [];
+  });
+  if (!questions.length) return null;
+
+  const send = async () => {
+    setBusy(true);
+    await run(async () => {
+      const updated = await commands.answerQuestions(set.id, answers, []);
+      const next = { ...readInline(set.id) };
+      for (const a of answers) if (next[a.questionId] === drafts[a.questionId]) delete next[a.questionId];
+      saveInline(set.id, next);
+      store.upsertQuestions(updated);
+    });
+    setBusy(false);
+  };
+
+  return (
+    <div className="plan-foot inline-question-send">
+      <span className="plan-foot-text">{answers.length} of {questions.length} ready</span>
+      <button type="button" className="button primary" disabled={!answers.length || busy} onClick={() => void send()}>
+        {answers.length ? `Send ${answers.length} answer${answers.length === 1 ? '' : 's'}` : 'Send answers'}
+      </button>
+    </div>
+  );
+}
 
 /**
  * A question set (docs/ui-design.md, section 9): every question visible in one object, answered with

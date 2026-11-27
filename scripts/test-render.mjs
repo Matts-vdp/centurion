@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseHTML } from 'linkedom';
 
-const { renderVisual, codeHtml, defaultLinkInfo } = await import('../src/visualrender.ts');
+const { renderVisual, codeHtml, defaultLinkInfo, syncVisualQuestions } = await import('../src/visualrender.ts');
 const { VISUAL_ICONS } = await import('../src/visual.ts');
 const { VISUAL_ICON_SVG } = await import('../src/visualicons.ts');
 
@@ -17,6 +17,44 @@ const draw = (markup, options = {}) => {
 };
 const click = (el, window) => el.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true }));
 const classes = (fig, sel) => [...fig.querySelectorAll(sel)].map((n) => n.className);
+
+test('inline choices start clear, emit drafts and reflect saved answers in place', () => {
+  const events = [];
+  let state = { mode: 'open', choices: [], text: '' };
+  const { fig, window } = draw('<Ask key="q" title="Which?" recommend="one" multiple><Choice key="one" title="First">Details</Choice><Choice key="two" title="Second" /></Ask>', {
+    host: { question: () => state, onEvent: (e) => events.push(e) },
+  });
+  const [first, second] = fig.querySelectorAll('input[type="checkbox"]');
+  assert.equal(first.checked, false);
+  assert.equal(second.checked, false);
+  assert.equal(first.closest('.v-choice').querySelector('.v-choice-recommend').textContent, 'Recommended');
+  second.checked = true;
+  second.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.deepEqual(events, [{ type: 'answer', key: 'q', choices: ['two'], text: '' }]);
+  state = { mode: 'answered', choices: ['two'], text: '' };
+  syncVisualQuestions(fig);
+  assert.equal(fig.querySelector('.v-choices').hidden, true);
+  assert.equal(fig.querySelector('.v-answer-summary').textContent, 'Second');
+  click(fig.querySelector('.v-answer-edit'), window);
+  assert.deepEqual(events[1], { type: 'edit-answer', key: 'q' });
+});
+
+test('unlinked cards and items emit chips without taking over linked clicks or folds', () => {
+  const events = [];
+  const { fig, window } = draw('<Card title="Outer"><Card title="Inner"><More>Details</More></Card></Card><Tree><Item title="Tree leaf" /><Item title="Linked leaf" link="file:leaf.ts" /></Tree><Timeline><Item title="When" /></Timeline>', {
+    host: { cardChips: true, onEvent: (e) => events.push(e) },
+  });
+  const inner = fig.querySelector('.v-item');
+  click(inner, window);
+  click(inner.querySelector('.v-chip-fold'), window);
+  assert.ok(inner.querySelector('.v-more'));
+  click(fig.querySelector('.v-tree-title'), window);
+  click(fig.querySelector('.v-tl-item .v-title'), window);
+  click(fig.querySelectorAll('.v-tree-row')[1], window);
+  assert.deepEqual(events, [
+    { type: 'chip', title: 'Inner' }, { type: 'chip', title: 'Tree leaf' }, { type: 'chip', title: 'When' }, { type: 'link', link: 'file:leaf.ts' },
+  ]);
+});
 
 test('every icon the markup may name has its SVG', () => {
   for (const name of VISUAL_ICONS) assert.ok(VISUAL_ICON_SVG[name], name);

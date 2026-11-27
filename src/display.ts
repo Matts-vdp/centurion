@@ -9,7 +9,7 @@ import { exportPage, exportTarget, MAX_PAGE_BYTES, recordVersion, servePage, typ
 import { resolveInside } from './files.js';
 import type { Manager } from './manager.js';
 import type { AgentRecord } from './types.js';
-import { parseVisual, splitFileLink, walkVisual, type VisualCode, type VisualIssue, type VisualNode } from './visual.js';
+import { parseVisual, splitFileLink, walkVisual, type VisualAsk, type VisualCode, type VisualIssue, type VisualNode } from './visual.js';
 import { findVisualBlocks, resolveTurn } from './visualblocks.js';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
@@ -190,30 +190,41 @@ function layoutText(report: LayoutReport | null, nobody: boolean): string {
 /**
  * The Stop hook's check of a turn's visual blocks (docs/visual-blocks-plan.md 3.2): every block in the turn's
  * assistant texts, parsed strictly, then its links, files, images and `Code` excerpts checked as for a page.
- * Returns the reason to send back, or null when every block is fine (parse warnings alone don't block).
+ * Returns the reason to send back or the validated inline questions (parse warnings alone don't block).
  */
-export async function checkReplyVisuals(manager: Manager, agentId: string, texts: string[]): Promise<string | null> {
-  const { blocks } = resolveTurn(texts.map((text) => ({ text })), new Set());
-  if (!blocks.length) return null;
+export async function checkReplyVisuals(manager: Manager, agentId: string, texts: string[], corrections: ReadonlySet<number> = new Set()): Promise<{ reason: string | null; asks: VisualAsk[] }> {
+  const { blocks } = resolveTurn(texts.map((text) => ({ text })), corrections);
+  if (!blocks.length) return { reason: null, asks: [] };
+  const allowAsk = manager.get(agentId).kind !== 'expert';
   const reports: string[] = [];
+  const asks = new Map<string, VisualAsk>();
   const ids = new Map<string, number>();
-  for (const t of texts) for (const b of findVisualBlocks(t)) if (b.id) ids.set(b.id, (ids.get(b.id) ?? 0) + 1);
+  for (const [i, t] of texts.entries()) {
+    if (corrections.has(i)) continue;
+    for (const b of findVisualBlocks(t)) if (b.id) ids.set(b.id, (ids.get(b.id) ?? 0) + 1);
+  }
   const twice = [...ids].filter(([, n]) => n > 1).map(([id]) => id);
   for (const b of blocks) {
-    const parsed = parseVisual(b.source);
+    const parsed = parseVisual(b.source, { allowAsk });
     const issues: VisualIssue[] = [...parsed.errors];
     if (!issues.length) {
       const checked = await checkReferences(manager, agentId, parsed.nodes);
       issues.push(...checked.errors, ...checked.warnings);
+      walkVisual(parsed.nodes, (node) => {
+        if (node.type !== 'ask') return;
+        if (asks.has(node.key)) issues.push({ line: node.line, message: `Duplicate <Ask> key "${node.key}" in this reply.` });
+        else asks.set(node.key, node);
+      });
     }
     if (!issues.length) continue;
     const name = b.id ? `\`\`\`visual id=${b.id}` : `visual ${b.key} (it has no id: write its fix as \`\`\`visual id=${b.key})`;
     reports.push(`${name}:\n${issues.sort((x, y) => x.line - y.line).map((i) => `- line ${i.line}: ${i.message}`).join('\n')}`);
   }
   if (twice.length) reports.push(`id ${twice.map((id) => `"${id}"`).join(', ')} is used by more than one visual in this reply; a later block replaces the earlier one. Give each visual its own id.`);
-  if (!reports.length) return null;
+  if (!reports.length) return { reason: null, asks: [...asks.values()] };
   const guide = guideCalled(manager, agentId) ? '' : '\n\nYou have not called visual_guide in this conversation: call it first, it has the markup.';
-  return `Some visuals in your reply can't be drawn as written (line numbers count from the line after the opening fence):\n\n${reports.join('\n\n')}\n\nReply with only the corrected blocks, each with the same id, and no other text: they replace the broken ones in place, and the rest of your reply stays as it is.${guide}`;
+  const reason = `Some visuals in your reply can't be drawn as written (line numbers count from the line after the opening fence):\n\n${reports.join('\n\n')}\n\nReply with only the corrected blocks, each with the same id, and no other text: they replace the broken ones in place, and the rest of your reply stays as it is.${guide}`;
+  return { reason, asks: [] };
 }
 
 /** Whether this agent's conversation got the guide (`visual_guide`) already. */
@@ -228,7 +239,7 @@ export function guideCalled(manager: Manager, agentId: string): boolean {
  */
 async function visualGuide(manager: Manager, agentId: string, req: GuideRequest): Promise<string> {
   const { prompts, chat } = manager.pageFoldersOf(agentId);
-  const session = manager.get(agentId).sessionId;
+  const { sessionId: session, kind } = manager.get(agentId);
   const record = manager.guideSent.get(agentId);
   const sent = session && record?.session === session ? record.parts : new Set<GuidePart>();
   let saved = '';
@@ -238,7 +249,7 @@ async function visualGuide(manager: Manager, agentId: string, req: GuideRequest)
       ? `# Saved components\n\nIn .centurion/pages/kit/ of the chat's folder. Reuse them when they fit (copy their markup, styles and script into the page):\n${kit.map((s) => `- ${s.file}${s.summary ? `: ${s.summary}` : ''}`).join('\n')}`
       : '# Saved components\n\nNone yet in .centurion/pages/kit/.';
   }
-  const out = await assembleGuide(req, sent, guideReader([path.join(prompts, 'guide'), guideDir]), saved);
+  const out = await assembleGuide(req, sent, guideReader([path.join(prompts, 'guide'), guideDir]), saved, kind === 'orchestrator');
   if (session) manager.guideSent.set(agentId, { session, parts: new Set([...sent, ...out.sent]) });
   return out.text;
 }

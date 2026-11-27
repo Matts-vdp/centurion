@@ -81,6 +81,16 @@ test('the shared parts go out once per conversation', async () => {
   assert.ok(!/earlier visual_guide call/.test(full.text));
 });
 
+test('chats get inline questions and experts get the ask_user guidance', async () => {
+  const req = { task: 'pick a cache', pattern: 'decision' };
+  const chat = await assembleGuide(req, none, read);
+  assert.match(chat.text, /Prefer inline `Ask`/);
+  assert.match(chat.text, /<Choice key="memory"/);
+  const expert = await assembleGuide(req, none, read, '', false);
+  assert.match(expert.text, /Use `ask_user`/);
+  assert.doesNotMatch(expert.text, /<Ask\b|<Choice\b|## Inline questions/);
+});
+
 test('a page gets the design and page parts, the skeleton and the saved components', async () => {
   const out = await assembleGuide({ task: 'a review', pattern: 'review', target: 'page' }, new Set(['writing']), read, '# Saved components\n\nNone yet.');
   assert.deepEqual(out.sent, ['html', 'page']);

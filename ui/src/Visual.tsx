@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { AgentRecord } from './api';
 import { baseName, fileLinks, filesApi, joinPath, locate, type Root } from './fileStore';
 import { highlight, language, languageOf } from './highlight';
+import { pageInputs } from './pageStore';
+import { editInlineQuestion, inlineQuestionState, useInlineDrafts } from './Questions';
+import { useManager } from './store';
 import { splitFileLink } from '../../src/visual';
-import { defaultLinkInfo, renderVisual, type VisualHost, type VisualLinkInfo } from '../../src/visualrender';
+import { defaultLinkInfo, renderVisual, syncVisualQuestions, type VisualHost, type VisualLinkInfo } from '../../src/visualrender';
 
 /** What a visual needs from the transcript: links to experts and files. */
 export type VisualCtx = {
@@ -22,12 +25,25 @@ export type VisualCtx = {
  * shows "Drawing…", since the Stop hook's fix may still replace it; after the turn it draws what it can, with a
  * note and the source a click away. Without `block` (an old show_visual call) a broken visual shows its source.
  */
-export function VisualView({ title, markup, block = false, live = false, ...ctx }: { title?: string; markup: string; block?: boolean; live?: boolean } & VisualCtx) {
+export function VisualView({ title, markup, block = false, live = false, questionSetId, ...ctx }: { title?: string; markup: string; block?: boolean; live?: boolean; questionSetId?: string } & VisualCtx) {
   const ref = useRef<HTMLDivElement>(null);
+  const { questionSets } = useManager();
+  const set = questionSetId ? questionSets.get(questionSetId) : undefined;
+  const drafts = useInlineDrafts(questionSetId);
+  const questionHost = useRef<Pick<VisualHost, 'question' | 'onEvent'>>({});
+  questionHost.current = {
+    question: (key) => inlineQuestionState(set, drafts, key),
+    onEvent: (event) => {
+      if (set && (event.type === 'answer' || event.type === 'edit-answer')) editInlineQuestion(set, event);
+    },
+  };
   // The host reads the latest agents through a ref, so a new agents map doesn't redraw (and fold up) the visual.
   const now = useRef(ctx);
   now.current = ctx;
-  const host = useMemo(() => transcriptHost(() => now.current), []);
+  const host = useMemo(() => ({
+    ...transcriptHost(() => now.current, (event) => questionHost.current.onEvent?.(event)),
+    question: (key: string) => questionHost.current.question?.(key),
+  }), []);
   const agentId = ctx.agent.id;
   // Expert links read the agent list when drawn: redraw when the chat's experts change.
   const experts = useMemo(() => {
@@ -39,17 +55,22 @@ export function VisualView({ title, markup, block = false, live = false, ...ctx 
     if (!el) return;
     el.replaceChildren(renderVisual(markup, { title, block, live, host }));
   }, [markup, title, block, live, host, agentId, experts]);
+  useEffect(() => {
+    const figure = ref.current?.firstElementChild;
+    if (figure instanceof HTMLElement) syncVisualQuestions(figure);
+  }, [set, drafts]);
   return <div className="visual-mount" ref={ref} />;
 }
 
 /** The renderer's host in the transcript. */
-function transcriptHost(ctx: () => VisualCtx): VisualHost {
+function transcriptHost(ctx: () => VisualCtx, questionEvent: NonNullable<VisualHost['onEvent']>): VisualHost {
   const absolute = (p: string) => (/^([a-zA-Z]:[\\/]|[\\/])/.test(p) ? p : joinPath(ctx().agent.cwd, p));
   const file = (link: string) => {
     const { path, line } = splitFileLink(link);
     return { full: absolute(path), name: baseName(path.replace(/\\/g, '/')), line };
   };
   return {
+    cardChips: true,
     describeLink(link): VisualLinkInfo | null {
       if (link.startsWith('expert:')) {
         const target = findAgent(link.slice(7).trim(), ctx());
@@ -62,7 +83,11 @@ function transcriptHost(ctx: () => VisualCtx): VisualHost {
       return defaultLinkInfo(link);
     },
     onEvent(event) {
-      if (event.type !== 'link') return false;
+      if (event.type === 'chip') {
+        pageInputs.addTopic(ctx().agent.id, event.title);
+        return true;
+      }
+      if (event.type !== 'link') return questionEvent(event);
       const { link } = event;
       if (link.startsWith('expert:')) {
         const target = findAgent(link.slice(7).trim(), ctx());

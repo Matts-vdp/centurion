@@ -1,6 +1,7 @@
 // Pure helpers for track plans and question sets: validation and the messages the user's decisions
 // turn into. The Manager owns the state and calls these.
-import type { Answer, EffortLevel, LaterRound, Plan, QuestionSet, Track, TrackTarget, UserQuestion } from './types.js';
+import type { Answer, EffortLevel, LaterRound, Plan, QuestionOption, QuestionSet, Track, TrackTarget, UserQuestion } from './types.js';
+import type { VisualAsk } from './visual.js';
 
 export type ProposeInput = {
   round: number;
@@ -17,7 +18,7 @@ export type AskInput = {
     question: string;
     context?: string;
     kind?: 'single' | 'multi' | 'text';
-    options?: { label: string; detail?: string; suggested?: boolean }[];
+    options?: QuestionOption[];
   }[];
   resolved?: { id: string; from?: string; question: string; answer: string; source?: string }[];
   routed?: { id: string; from?: string; question: string; expertId: string }[];
@@ -88,6 +89,18 @@ export function toQuestions(input: AskInput['questions']): UserQuestion[] {
   });
 }
 
+export function inlineQuestions(asks: VisualAsk[]): AskInput {
+  return {
+    title: asks.length === 1 ? asks[0].title : 'Questions from this reply',
+    questions: asks.map((ask) => ({
+      id: ask.key,
+      question: ask.title,
+      kind: ask.multiple ? 'multi' : 'single',
+      options: ask.children.map((choice) => ({ key: choice.key, label: choice.title, detail: choice.text, suggested: choice.key === ask.recommend })),
+    })),
+  };
+}
+
 export type AnswerInput = { questionId: string; choices?: string[]; text?: string };
 export type CorrectionInput = { questionId: string; text: string };
 
@@ -95,25 +108,33 @@ export type CorrectionInput = { questionId: string; text: string };
 export function applyAnswers(set: QuestionSet, answers: AnswerInput[], corrections: CorrectionInput[]): string {
   const at = new Date().toISOString();
   const lines = [`Answers to "${set.title}" (question set ${set.id}):`];
-  for (const a of answers) {
+  const prepared = answers.map((a) => {
     const q = set.questions.find((x) => x.id === a.questionId);
     if (!q) throw new Error(`Unknown question "${a.questionId}"`);
-    const choices = (a.choices ?? []).filter((c) => q.options.some((o) => o.label === c));
+    const options = [...new Set(a.choices ?? [])].flatMap((c) => q.options.find((o) => (o.key ?? o.label) === c) ?? []);
+    const choices = options.map((o) => o.key ?? o.label);
     const text = (a.text ?? '').trim();
     if (choices.length === 0 && !text) throw new Error(`The answer to "${a.questionId}" is empty`);
     if (q.kind === 'single' && choices.length > 1) throw new Error(`"${a.questionId}" takes one choice`);
+    return { q, options, choices, text };
+  });
+  const corrected = corrections.map((c) => {
+    const r = set.resolved.find((x) => x.id === c.questionId);
+    if (!r) throw new Error(`Unknown answered question "${c.questionId}"`);
+    if (!c.text.trim()) throw new Error(`The correction to "${c.questionId}" is empty`);
+    return { r, text: c.text.trim() };
+  });
+  for (const { q, options, choices, text } of prepared) {
     const changed = q.answer !== undefined;
     q.answer = { choices, text, at } satisfies Answer;
-    lines.push(`- ${q.id}${changed ? ' (changed)' : ''}: ${q.question}`, `  Answer: ${[...choices, text].filter(Boolean).join('; ')}`);
+    const labels = options.map((o) => o.key ? `${o.label} (choice key "${o.key}")` : o.label);
+    lines.push(`- ${q.id}${changed ? ' (changed)' : ''}: ${q.question}`, `  Answer: ${[...labels, text].filter(Boolean).join('; ')}`);
   }
-  if (corrections.length) {
+  if (corrected.length) {
     lines.push('', 'Corrections to your answers:');
-    for (const c of corrections) {
-      const r = set.resolved.find((x) => x.id === c.questionId);
-      if (!r) throw new Error(`Unknown answered question "${c.questionId}"`);
-      if (!c.text.trim()) throw new Error(`The correction to "${c.questionId}" is empty`);
-      r.correction = { text: c.text.trim(), at };
-      lines.push(`- ${r.id}: ${r.question}`, `  You answered: ${r.answer}`, `  Correction: ${c.text.trim()}`);
+    for (const { r, text } of corrected) {
+      r.correction = { text, at };
+      lines.push(`- ${r.id}: ${r.question}`, `  You answered: ${r.answer}`, `  Correction: ${text}`);
     }
   }
   const open = set.questions.filter((q) => !q.answer).length;

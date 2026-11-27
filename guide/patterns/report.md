@@ -38,6 +38,8 @@ The three state lines as text, then one row per track:
 
 When the story is the timing, a Timeline of what started and ended when.
 
+{{replyQuestions}}
+
 ## On a page
 
 Rows as a grid with `span.c-state` for the state and `data-repo` on repo names; the next steps as an `ol`, a choice among them a `<c-decision>`.

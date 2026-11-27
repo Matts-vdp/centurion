@@ -32,9 +32,10 @@ export function patternFor(text: string, target: GuideTarget): string {
 }
 
 /** The components reference with its generated parts filled in from `src/visual.ts`. */
-export function fillComponents(template: string): string {
-  const values: Record<string, string> = describeVisualElements();
-  return template.replace(/\{\{(\w+)\}\}/g, (all, key: string) => values[key] ?? all);
+export function fillComponents(template: string, allowAsk = true): string {
+  const values: Record<string, string> = describeVisualElements(allowAsk);
+  const sections = allowAsk ? template : template.split(/^(?=## )/m).filter((s) => s.split(/\r?\n/, 1)[0] !== '## Inline questions').join('');
+  return sections.replace(/\{\{(\w+)\}\}/g, (all, key: string) => values[key] ?? all).trim();
 }
 
 /**
@@ -53,13 +54,16 @@ const PART_NAMES: Record<GuidePart, string> = { writing: 'the writing rules', co
  * The guide for one call. `sent`: the shared parts this conversation already got; they are left out unless
  * `full`. Returns the text and the parts it sent.
  */
-export async function assembleGuide(req: GuideRequest, sent: ReadonlySet<GuidePart>, read: GuideReader, saved = ''): Promise<{ text: string; sent: GuidePart[] }> {
+export async function assembleGuide(req: GuideRequest, sent: ReadonlySet<GuidePart>, read: GuideReader, saved = '', allowAsk = true): Promise<{ text: string; sent: GuidePart[] }> {
   const target = req.target ?? 'reply';
   const wanted = partsFor(req);
   const fresh = wanted.filter((p) => req.full || !sent.has(p));
   const earlier = wanted.filter((p) => !fresh.includes(p));
-  const bodies = await Promise.all(fresh.map(async (p) => (p === 'components' ? fillComponents(await read('components')) : read(p))));
-  const pattern = req.pattern ? patternFor(await read(`patterns/${req.pattern}`), target) : '';
+  const bodies = await Promise.all(fresh.map(async (p) => (p === 'components' ? fillComponents(await read('components'), allowAsk) : read(p))));
+  const replyQuestions = allowAsk
+    ? 'Prefer inline `Ask` with `Choice` options when the question belongs to a visual or paragraph. Use `ask_user` for standalone questions or triage.'
+    : 'Use `ask_user` when you need the user to answer a question directly.';
+  const pattern = req.pattern ? patternFor(await read(`patterns/${req.pattern}`), target).replaceAll('{{replyQuestions}}', replyQuestions) : '';
 
   const intro =
     target === 'page'

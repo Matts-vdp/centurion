@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 const { parseVisual } = await import('../src/visual.ts');
 const { blockId, findVisualBlocks, resolveTurn } = await import('../src/visualblocks.ts');
 const { checkReplyVisuals } = await import('../src/display.ts');
+const { Manager } = await import('../src/manager.ts');
+const { managerTools } = await import('../src/tools.ts');
 
 const strict = (m) => parseVisual(m).errors.map((e) => e.message);
 const lenient = (m) => parseVisual(m, { lenient: true });
@@ -150,31 +152,112 @@ mkdirSync(path.join(dir, 'src'));
 writeFileSync(path.join(dir, 'src', 'a.ts'), 'one\ntwo\nthree\n');
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-const manager = (guide) => {
-  const rec = { id: 'a', name: 'chat', cwd: dir, parentId: null, sessionId: 's1' };
+const manager = (guide, kind = 'orchestrator') => {
+  const rec = { id: 'a', name: 'chat', kind, cwd: dir, parentId: null, sessionId: 's1' };
   const guideSent = new Map(guide ? [['a', { session: 's1', parts: new Set(['writing']) }]] : []);
   return { get: () => rec, childrenOf: () => [], guideSent };
 };
 
 test('a turn without visual blocks, or with correct ones, passes', async () => {
-  assert.equal(await checkReplyVisuals(manager(true), 'a', ['Just text.', '```ts\nx\n```']), null);
+  assert.deepEqual(await checkReplyVisuals(manager(true), 'a', ['Just text.', '```ts\nx\n```']), { reason: null, asks: [] });
   const ok = fence('code', '<Code file="src/a.ts" line="2" mark="2">\ntwo\nthree\n</Code>');
-  assert.equal(await checkReplyVisuals(manager(true), 'a', [`Text\n${ok}`]), null);
+  assert.deepEqual(await checkReplyVisuals(manager(true), 'a', [`Text\n${ok}`]), { reason: null, asks: [] });
 });
 
 test('errors name the block, its lines and the way to fix it', async () => {
-  const reason = await checkReplyVisuals(manager(false), 'a', [`A\n${fence('flow', '<Card title="A">\n  <Card titel="B" />\n</Card>')}`, fence(null, '<Card title="C" link="file:src/missing.ts" />')]);
+  const { reason } = await checkReplyVisuals(manager(false), 'a', [`A\n${fence('flow', '<Card title="A">\n  <Card titel="B" />\n</Card>')}`, fence(null, '<Card title="C" link="file:src/missing.ts" />')]);
   assert.match(reason, /```visual id=flow:\n- line 2: <Card> has no attribute titel/);
   assert.match(reason, /visual 2 \(it has no id: write its fix as ```visual id=2\):\n- line 1: file:src\/missing\.ts: no such file/);
   assert.match(reason, /Reply with only the corrected blocks, each with the same id, and no other text/);
   assert.match(reason, /call it first/, 'visual_guide was not called');
-  const withGuide = await checkReplyVisuals(manager(true), 'a', [fence('f', '<Card titel="B" />')]);
+  const { reason: withGuide } = await checkReplyVisuals(manager(true), 'a', [fence('f', '<Card titel="B" />')]);
   assert.doesNotMatch(withGuide, /visual_guide/);
 });
 
 test('code excerpts are compared with their file, and ids must differ', async () => {
-  const reason = await checkReplyVisuals(manager(true), 'a', [fence('c', '<Code file="src/a.ts" line="1">\none\nTWO\n</Code>')]);
+  const { reason } = await checkReplyVisuals(manager(true), 'a', [fence('c', '<Code file="src/a.ts" line="1">\none\nTWO\n</Code>')]);
   assert.match(reason, /doesn't match src\/a\.ts at line 2/);
-  const twice = await checkReplyVisuals(manager(true), 'a', [fence('d', '<Card title="A" />'), fence('d', '<Card title="B" />')]);
+  const { reason: twice } = await checkReplyVisuals(manager(true), 'a', [fence('d', '<Card title="A" />'), fence('d', '<Card title="B" />')]);
   assert.match(twice, /id "d" is used by more than one visual/);
+});
+
+const ask = `<Ask key="where" title="Where should it run?" recommend="local">
+  <Choice key="local" title="Locally">Easy to start.<Card title="No extra service" /></Choice>
+  <Choice key="hosted" title="Hosted" />
+</Ask>`;
+const extraAsk = '<Ask key="checks" title="Which checks should run?" multiple><Choice key="lint" title="Lint" /><Choice key="types" title="Typecheck" /></Ask>';
+
+test('Ask parses option keys, details and recommendation, and checks their structure', () => {
+  const parsed = parseVisual(ask);
+  assert.deepEqual(parsed.errors, []);
+  const [q] = parsed.nodes;
+  assert.deepEqual([q.type, q.key, q.recommend, q.multiple], ['ask', 'where', 'local', false]);
+  assert.equal(q.children[0].text, 'Easy to start.');
+  assert.equal(q.children[0].children[0].type, 'card');
+  assert.equal(parseVisual(extraAsk).nodes[0].multiple, true);
+  assert.match(strict(ask.replace('recommend="local"', 'recommend="unknown"')).join(), /recommend must name/);
+  assert.match(strict(ask.replace('key="hosted"', 'key="local"')).join(), /Duplicate <Choice> key/);
+  assert.match(strict(ask.replace('key="where"', '')).join(), /needs a short key/);
+  assert.match(strict(ask.replace('title="Hosted"', '')).join(), /<Choice> needs a title/);
+  assert.match(strict('<Choice key="a" title="A" />').join(), /directly inside <Ask>/);
+  assert.match(strict('<Ask key="q" title="Empty" />').join(), /needs at least one <Choice>/);
+  assert.match(strict(ask.replace('<Card title="No extra service" />', extraAsk)).join(), /cannot go inside a <Choice>/);
+});
+
+test('reply checks reject duplicate Ask keys and tell experts to use ask_user', async () => {
+  const first = fence('where', ask);
+  const duplicate = await checkReplyVisuals(manager(true), 'a', [first, fence('copy', ask)]);
+  assert.match(duplicate.reason, /Duplicate <Ask> key "where" in this reply/);
+  assert.deepEqual(duplicate.asks, []);
+  const expert = await checkReplyVisuals(manager(true, 'expert'), 'a', [first]);
+  assert.match(expert.reason, /id=where:\n- line 1: .*Use ask_user/);
+  assert.deepEqual(expert.asks, []);
+  assert.deepEqual(managerTools(manager(true, 'expert'), 'a', 'expert').map((t) => t.name), ['ask_user']);
+  const badReference = fence('ref', ask.replace('<Card title="No extra service" />', '<Card title="Missing" link="file:missing.ts" />'));
+  assert.match((await checkReplyVisuals(manager(true), 'a', [badReference])).reason, /missing\.ts: no such file/);
+});
+
+test('a successful turn opens one persisted question set from its checked reply and sends only its answers', async () => {
+  const stateFile = path.join(dir, 'question-state.json');
+  const manager = new Manager({ stateFile, orchestratorFolder: dir, schedules: false, idleMinutes: 0 });
+  try {
+    const chat = manager.createOrchestrator({ name: 'Tests' });
+    const runtime = manager.runtimes.get(chat.id);
+    runtime.pump = () => {}; // The saved assistant text stands in for an SDK turn.
+    const handled = { id: 'msg-1', uuid: '3ac1b995-700c-4c85-97f2-54ec80276da1', text: 'Explain', source: 'user', notify: false };
+    chat.current = handled;
+    const events = [];
+    manager.on('questions', (set) => events.push({ id: set.id, status: set.status }));
+    const fixed = fence('where', ask);
+    runtime.turnTexts = [{ text: fence('earlier', extraAsk) }];
+    const blocked = await runtime.onStop({ hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: fixed.replace('recommend="local"', 'recommend="bad"') });
+    assert.equal(blocked.decision, 'block');
+    assert.deepEqual(manager.listQuestionSets(), []);
+    const accepted = await runtime.onStop({ hook_event_name: 'Stop', stop_hook_active: true, last_assistant_message: fixed });
+    assert.deepEqual(accepted, {});
+    runtime.finishTurn({ subtype: 'success', result: fixed, usage: {} });
+    const [set] = manager.listQuestionSets();
+    assert.equal(manager.listQuestionSets().length, 1);
+    assert.equal(set.promptUuid, handled.uuid);
+    assert.deepEqual(set.questions.map((q) => [q.id, q.kind, q.answer]), [['checks', 'multi', undefined], ['where', 'single', undefined]]);
+    assert.deepEqual(set.questions[1].options.map((o) => [o.key, o.suggested]), [['local', true], ['hosted', false]]);
+    assert.deepEqual(events, [{ id: set.id, status: 'open' }]);
+    manager.setAsideQuestions(chat.id);
+    assert.equal(set.status, 'chat');
+    assert.throws(() => manager.answerQuestions(set.id, [{ questionId: 'checks', choices: ['lint'] }, { questionId: 'unknown', text: 'invalid' }], []), /Unknown question/);
+    assert.equal(set.questions[0].answer, undefined);
+    manager.answerQuestions(set.id, [{ questionId: 'where', choices: ['hosted'] }], []);
+    assert.equal(set.status, 'open');
+    assert.equal(chat.queue.length, 1);
+    assert.match(chat.queue[0].text, /where: Where should it run\?\n  Answer: Hosted \(choice key "hosted"\)/);
+    assert.doesNotMatch(chat.queue[0].text, /\bExplain\b/);
+    manager.answerQuestions(set.id, [{ questionId: 'checks', choices: ['lint', 'types'] }], []);
+    assert.equal(set.status, 'answered');
+    assert.deepEqual(events.map((e) => e.status), ['open', 'chat', 'open', 'answered']);
+  } finally {
+    manager.shutdown();
+  }
+  const { questionSets } = JSON.parse(readFileSync(stateFile, 'utf8'));
+  assert.equal(questionSets[0].promptUuid, '3ac1b995-700c-4c85-97f2-54ec80276da1');
+  assert.deepEqual(questionSets[0].questions[0].answer.choices, ['lint', 'types']);
 });

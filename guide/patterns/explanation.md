@@ -57,6 +57,8 @@ Findings with how each was checked; the evidence folds open:
 
 Numbers to scale when a number is the point: `Bars`, with the wrong one `tone="bad"`. A sequence between more than three parties, or with loops, is a ```mermaid sequence diagram.
 
+{{replyQuestions}}
+
 ## On a page
 
 The mechanism drawn or stepped through (`<c-steps>`), the code with `<c-code>`, findings in a `dl.c-facts`.

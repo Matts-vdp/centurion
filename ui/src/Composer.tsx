@@ -10,7 +10,7 @@ import { continueList, indentList } from './listInput';
 import { btwQuestion, sideChats } from './sideChatStore';
 import { baseName, dirName, filterPaths, filesApi, type Root } from './fileStore';
 import { promptHistory, type Recalled } from './promptHistory';
-import { chipLabel, formatPageInput, pageInputs, pageLinks, pageName, usePageChips, type PageInput } from './pageStore';
+import { chipLabel, formatPageInput, pageInputs, pageLinks, pageName, usePageChips, useVisualChips, type PageInput } from './pageStore';
 
 type Props = {
   agent: AgentRecord;
@@ -30,6 +30,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
   const running = agent.status === 'running';
   // Notes and answers from pages, sent with the next message (Enter) or alone (Send answers).
   const chips = usePageChips(agent.id);
+  const topics = useVisualChips(agent.id);
 
   // Speech to text (browser speech recognition, English): each final phrase goes in at the caret.
   const [dictating, setDictating] = useState<{ listening: boolean; error: string | null }>({ listening: false, error: null });
@@ -61,7 +62,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
   }, [agent.id]);
   const { plans, questionSets } = useManager();
   // A plan or a question set waits for the user: the composer says it never carries their state.
-  const pending = agent.kind === 'orchestrator' ? pendingFor(agent.id, { plans, questionSets }) : { plan: null, questions: 0 };
+  const pending = pendingFor(agent.id, { plans, questionSets });
   const decision = pending.plan
     ? { placeholder: 'Answer, add context, or ask for a different plan', hint: 'Enter sends just your message, never the checkboxes' }
     : pending.questions
@@ -179,7 +180,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     const typed = text.trim();
     const attached = images.list;
     const pages = chips;
-    if ((!typed && attached.length === 0 && pages.length === 0) || sending || images.busy) return;
+    if ((!typed && attached.length === 0 && pages.length === 0 && topics.length === 0) || sending || images.busy) return;
     const value = typed;
     // `/btw <question>` asks on the side: the agent never sees it.
     const side = attached.length === 0 && value ? btwQuestion(value) : null;
@@ -193,9 +194,10 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     // Your own message should be in view when it lands, even if you had scrolled up.
     transcriptPin.set({ agentId: agent.id, at: Date.now() });
     await run(async () => {
-      const message = [value, ...pages.map((p) => formatPageInput(p, agent.cwd))].filter(Boolean).join('\n\n');
+      const message = [value, topics.map((title) => `about: ${title}`).join('\n'), ...pages.map((p) => formatPageInput(p, agent.cwd))].filter(Boolean).join('\n\n');
       await commands.send(agent.id, message, attached.map(({ mediaType, data }) => ({ mediaType, data })));
       for (const p of pages) pageInputs.clear(agent.id, p.path);
+      if (topics.length) pageInputs.removeTopics(agent.id, topics);
       if (value) promptHistory.add(agent.id, value);
       setHistory(null);
       // Keep anything typed or attached while the request was in flight.
@@ -247,7 +249,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
           {agent.notificationsPaused && <Paused agent={agent} run={run} />}
           {deliverable(agent).length > 0 && <Queue agent={agent} run={run} />}
           <div className="composer-body">
-            {chips.length > 0 && <PageChips chips={chips} agentId={agent.id} sending={sending} onSend={() => void sendAnswers()} />}
+            {(chips.length > 0 || topics.length > 0) && <ComposerChips chips={chips} topics={topics} agentId={agent.id} sending={sending} onSend={() => void sendAnswers()} />}
             {images.list.length > 0 && (
               <div className="attachments" aria-label="Images to send">
                 {images.list.map((a) => (
@@ -385,7 +387,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
               )}
               <button
                 className="round-button send"
-                disabled={(!text.trim() && images.list.length === 0 && chips.length === 0) || sending || images.busy}
+                disabled={(!text.trim() && images.list.length === 0 && chips.length === 0 && topics.length === 0) || sending || images.busy}
                 aria-label={running ? 'Queue' : 'Send'}
                 title={running ? 'Queue (Enter)' : 'Send (Enter)'}
                 onClick={() => void send()}
@@ -403,9 +405,17 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
 // ---------- page chips ----------
 
 /** What pages collected for the next message: one chip per page, removable, and Send answers for them alone. */
-function PageChips({ chips, agentId, sending, onSend }: { chips: PageInput[]; agentId: string; sending: boolean; onSend: () => void }) {
+function ComposerChips({ chips, topics, agentId, sending, onSend }: { chips: PageInput[]; topics: string[]; agentId: string; sending: boolean; onSend: () => void }) {
   return (
-    <div className="page-chips" aria-label="Notes and answers from pages">
+    <div className="page-chips" aria-label="Composer context">
+      {topics.map((title) => (
+        <span key={`about:${title}`} className="page-chip">
+          <span className="page-chip-open visual-topic-label" title={title}>about: {title}</span>
+          <button type="button" className="icon-button" aria-label={`Remove about: ${title}`} onClick={() => pageInputs.removeTopics(agentId, [title])}>
+            <CloseIcon size={12} />
+          </button>
+        </span>
+      ))}
       {chips.map((c) => (
         <span key={c.path} className="page-chip">
           <button className="page-chip-open" title={`Open ${c.path}\nEnter sends these with your message`} onClick={() => pageLinks.open({ agentId, path: c.path, title: c.title })}>
@@ -416,9 +426,9 @@ function PageChips({ chips, agentId, sending, onSend }: { chips: PageInput[]; ag
           </button>
         </span>
       ))}
-      <button className="button send-answers" disabled={sending} title="Send the notes and answers on their own" onClick={onSend}>
+      {chips.length > 0 && <button className="button send-answers" disabled={sending} title="Send the notes and answers on their own" onClick={onSend}>
         Send answers
-      </button>
+      </button>}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk';
 import { EFFORT_LEVELS, isHeld, type AgentRecord, type ContextUsage, type EffortLevel, type QueuedMessage, type Reply } from './types.js';
 import { findVisualBlocks, resolveTurn, type TurnText } from './visualblocks.js';
+import type { VisualAsk } from './visual.js';
 
 const MAX_REPLIES = 20;
 
@@ -111,13 +112,13 @@ export type RuntimeHooks = {
   /** A queued message was handed to the agent and its turn starts now. */
   onDeliver(rec: AgentRecord, message: QueuedMessage, content: SDKUserMessage['message']['content']): void;
   /** Called once per handled queue message, also when the turn failed or was stopped. */
-  onTurnEnd(rec: AgentRecord, handled: QueuedMessage, reply: Reply): void;
+  onTurnEnd(rec: AgentRecord, handled: QueuedMessage, reply: Reply, asks: VisualAsk[]): void;
   onChange(rec: AgentRecord): void;
   /**
    * The Stop hook's check of the turn's visual blocks (all of the turn's assistant texts, in order): the reason to
-   * send back, or null to let the turn end. Without it, no hook is installed.
+   * send back or the validated inline questions. Without it, no hook is installed.
    */
-  checkVisuals?(rec: AgentRecord, texts: string[]): Promise<string | null>;
+  checkVisuals?(rec: AgentRecord, texts: string[], corrections: ReadonlySet<number>): Promise<{ reason: string | null; asks: VisualAsk[] }>;
 };
 
 /**
@@ -155,6 +156,7 @@ export class AgentRuntime {
   private afterTool = false;
   /** The Stop hook sent the turn's visual errors back: texts from this index on are the corrections. */
   private correctionFrom: number | null = null;
+  private checkedAsks: VisualAsk[] = [];
 
   constructor(
     public readonly rec: AgentRecord,
@@ -193,6 +195,7 @@ export class AgentRuntime {
     this.turnTexts = [];
     this.afterTool = false;
     this.correctionFrom = null;
+    this.checkedAsks = [];
     this.rec.current = next;
     this.rec.turnStartedAt = new Date().toISOString();
     this.rec.status = 'running';
@@ -395,22 +398,32 @@ export class AgentRuntime {
    * only the corrected blocks in the same turn (one `result`). A stop after that (`stop_hook_active`) is let through.
    */
   private readonly onStop: HookCallback = async (input) => {
-    if (input.hook_event_name !== 'Stop' || input.stop_hook_active || !this.hooks.checkVisuals) return {};
+    if (input.hook_event_name !== 'Stop' || !this.hooks.checkVisuals || !this.rec.current) return {};
     // The stream may not have delivered the last message yet; the hook's input has its text.
     const last = input.last_assistant_message?.trim() ? input.last_assistant_message : null;
     if (last && !this.turnTexts.some((t) => t.text === last)) this.turnTexts.push({ text: last, afterTool: this.afterTool, fromHook: true });
     const texts = this.turnTexts.map((t) => t.text);
     if (!texts.some((t) => findVisualBlocks(t).length)) return {};
     let reason: string | null = null;
+    const handled = this.rec.current;
+    this.checkedAsks = [];
     try {
-      reason = await this.hooks.checkVisuals(this.rec, texts);
+      const checked = await this.hooks.checkVisuals(this.rec, texts, this.corrections());
+      if (this.rec.current !== handled) return {};
+      reason = checked.reason;
+      this.checkedAsks = checked.asks;
     } catch (err) {
       process.stderr.write(`[${this.rec.id}] visual check failed: ${err instanceof Error ? err.message : String(err)}\n`);
     }
-    if (!reason) return {};
+    if (!reason || input.stop_hook_active) return {};
     this.correctionFrom = this.turnTexts.length;
     return { decision: 'block', reason };
   };
+
+  private corrections(): ReadonlySet<number> {
+    const from = this.correctionFrom ?? this.turnTexts.length;
+    return new Set(this.turnTexts.slice(from).map((_, i) => from + i));
+  }
 
   /**
    * The turn's reply as recorded: `result.result` is the last assistant text, which after a correction is only the
@@ -419,8 +432,7 @@ export class AgentRuntime {
   private recordedText(result: string): string {
     const from = this.correctionFrom;
     if (from === null || from === 0) return result;
-    const corrections = new Set(this.turnTexts.map((_, i) => i).filter((i) => i >= from));
-    const resolved = resolveTurn(this.turnTexts, corrections).texts;
+    const resolved = resolveTurn(this.turnTexts, this.corrections()).texts;
     return resolved[from - 1] ?? result;
   }
 
@@ -499,7 +511,9 @@ export class AgentRuntime {
     this.rec.lastActivityAt = reply.at;
     this.rec.replies.push(reply);
     if (this.rec.replies.length > MAX_REPLIES) this.rec.replies.splice(0, this.rec.replies.length - MAX_REPLIES);
-    if (handled) this.hooks.onTurnEnd(this.rec, handled, reply);
+    const asks = reply.isError || reply.interrupted ? [] : this.checkedAsks;
+    this.checkedAsks = [];
+    if (handled) this.hooks.onTurnEnd(this.rec, handled, reply, asks);
     this.changed();
   }
 

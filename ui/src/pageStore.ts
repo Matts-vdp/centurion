@@ -133,6 +133,7 @@ export type PageQuestion = { key: string; question: string };
 export type PageInput = { path: string; title: string | null; version: number | null; notes: PageNote[]; answers: PageAnswer[]; sent: Record<string, string>; questions?: PageQuestion[] };
 
 const INPUT_KEY = (agentId: string) => `centurion-page-input:${agentId}`;
+const TOPIC_KEY = (agentId: string) => `centurion-visual-topics:${agentId}`;
 const EMPTY: PageInput[] = [];
 
 /** Answers that changed since they last went out. */
@@ -152,6 +153,7 @@ export function hasInput(input: PageInput): boolean {
 
 class PageInputStore {
   private readonly cache = new Map<string, PageInput[]>();
+  private readonly topics = new Map<string, string[]>();
   private readonly listeners = new Set<() => void>();
   private readonly resets = new Set<(agentId: string, path: string) => void>();
 
@@ -159,6 +161,26 @@ class PageInputStore {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   };
+
+  getTopics(agentId: string): string[] {
+    if (!this.topics.has(agentId)) this.topics.set(agentId, readJson<string[]>(TOPIC_KEY(agentId), []));
+    return this.topics.get(agentId)!;
+  }
+
+  addTopic(agentId: string, title: string): void {
+    const topics = this.getTopics(agentId);
+    if (!topics.includes(title)) this.saveTopics(agentId, [...topics, title]);
+  }
+
+  removeTopics(agentId: string, titles: string[]): void {
+    this.saveTopics(agentId, this.getTopics(agentId).filter((title) => !titles.includes(title)));
+  }
+
+  private saveTopics(agentId: string, topics: string[]): void {
+    this.topics.set(agentId, topics);
+    writeJson(TOPIC_KEY(agentId), topics);
+    for (const fn of this.listeners) fn();
+  }
 
   get(agentId: string): PageInput[] {
     let list = this.cache.get(agentId);
@@ -213,6 +235,10 @@ export const pageInputs = new PageInputStore();
 export function usePageChips(agentId: string): PageInput[] {
   const list = useSyncExternalStore(pageInputs.subscribe, () => pageInputs.get(agentId));
   return list.filter(hasInput);
+}
+
+export function useVisualChips(agentId: string): string[] {
+  return useSyncExternalStore(pageInputs.subscribe, () => pageInputs.getTopics(agentId));
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

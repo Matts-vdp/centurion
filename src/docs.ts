@@ -89,7 +89,7 @@ export function describeTools(): ToolDoc[] {
   return servers.flatMap(({ server, givenTo, tools }) =>
     tools.map((t) => ({
       server,
-      givenTo,
+      givenTo: t.name === 'ask_user' ? 'every agent' : givenTo,
       name: t.name,
       fullName: `mcp__${server}__${t.name}`,
       description: t.description,

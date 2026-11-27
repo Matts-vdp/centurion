@@ -52,6 +52,8 @@ Minor points as one compact list of rows:
 </Card>
 ```
 
+{{replyQuestions}}
+
 ## On a page
 
 One `<article>` per finding with an `h3` that carries its ID, the code with `<c-code>` and the line marked, a `<c-decision>` where there is a real choice.

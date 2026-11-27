@@ -62,17 +62,15 @@ export function agentState(
     const t = started ? ` · ${duration(now - started)}` : '';
     return make('running', `Working${t}`, `Working${t}`);
   }
-  if (a.kind === 'orchestrator') {
-    const { plan, questions } = pendingFor(a.id);
-    if (plan) {
-      const v = plan.versions.at(-1)!;
-      const n = v.tracks.length;
-      return make('needs', `Plan ready · round ${plan.round}, ${n} track${n === 1 ? '' : 's'}`, `Plan ready for you · round ${plan.round}: ${v.title}`);
-    }
-    if (questions) {
-      const line = `${questions} question${questions === 1 ? '' : 's'} for you`;
-      return make('needs', line, `${line} · answer them in the question set`);
-    }
+  const { plan, questions } = pendingFor(a.id);
+  if (plan) {
+    const v = plan.versions.at(-1)!;
+    const n = v.tracks.length;
+    return make('needs', `Plan ready · round ${plan.round}, ${n} track${n === 1 ? '' : 's'}`, `Plan ready for you · round ${plan.round}: ${v.title}`);
+  }
+  if (questions) {
+    const line = `${questions} question${questions === 1 ? '' : 's'} for you`;
+    return make('needs', line, `${line} · answer them in the transcript`);
   }
   if (a.status === 'error') {
     const err = firstLine(a.lastError ?? '');

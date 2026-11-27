@@ -11,13 +11,14 @@ export type Step = ToolItem | ThinkingItem;
 export type RenderBlock =
   | { kind: 'message'; key: string; item: PromptItem }
   /** Reply text. `live`: its turn still runs. Its ```visual blocks are at their latest version (`resolveTurn`). */
-  | { kind: 'prose'; key: string; text: string; live: boolean }
+  | { kind: 'prose'; key: string; text: string; live: boolean; promptUuid?: string }
   | { kind: 'work'; key: string; steps: Step[]; live: boolean }
   | { kind: 'event'; key: string; text: string; level: 'info' | 'error'; at?: number; notification?: Notification }
   | { kind: 'footer'; key: string; reply: Reply; tools: number; durationMs?: number }
   | Delegation
   | { kind: 'plan'; key: string; planId: string; version: number }
   | { kind: 'questions'; key: string; setId: string }
+  | { kind: 'inline-questions'; key: string; setId: string }
   | { kind: 'schedule'; key: string; taskId: string }
   /** A show_visual call the tool accepted (old transcripts; visuals are now blocks in the reply): drawn in place of its step. */
   | { kind: 'visual'; key: string; title?: string; markup: string }
@@ -60,7 +61,7 @@ export type Delegation = {
   startsTrack: boolean;
 };
 
-export function toBlocks(items: Item[], replies: Reply[], running: boolean): RenderBlock[] {
+export function toBlocks(items: Item[], replies: Reply[], running: boolean, inlineSets: ReadonlyMap<string, string> = new Map()): RenderBlock[] {
   const turns = splitTurns(items);
   assignReplies(turns, replies, running);
   const blocks: RenderBlock[] = [];
@@ -150,10 +151,12 @@ export function toBlocks(items: Item[], replies: Reply[], running: boolean): Ren
       const text = item.kind === 'text' ? texts.get(item.key) : undefined;
       if (text === null) continue;
       flush(false);
-      if (item.kind === 'text') blocks.push({ kind: 'prose', key: item.key, text: text ?? item.text, live: running && last });
+      if (item.kind === 'text') blocks.push({ kind: 'prose', key: item.key, text: text ?? item.text, live: running && last, promptUuid: turn.prompt?.uuid });
       else if (item.kind === 'note') blocks.push({ kind: 'event', key: item.key, text: item.text, level: item.level, at: item.at });
     }
     flush(running && last);
+    const setId = turn.prompt?.uuid ? inlineSets.get(turn.prompt.uuid) : undefined;
+    if (setId) blocks.push({ kind: 'inline-questions', key: `questions-${setId}`, setId });
     // A turn Claude Code started itself for a background task that showed nothing: no footer either.
     const silent = (turn.prompt?.source.kind === 'task' || turn.prompt?.source.kind === 'handback') && turn.items.length === 0;
     if (turn.reply && !silent) {

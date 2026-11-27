@@ -6,9 +6,9 @@
  *
  * What the renderer can't know comes from its host (`VisualHost`): how a link reads and where it goes, syntax
  * highlighting, a file's text (to highlight an excerpt with the lines above it) and an image's URL. What the reader
- * does leaves as events (`VisualEvent`): links now; chips and answers (step 5) will travel the same way.
+ * does leaves as events (`VisualEvent`): links, card chips and inline answers.
  */
-import { dedent, parseVisual, splitFileLink, type VisualBars, type VisualCard, type VisualCode, type VisualContainer, type VisualIcon, type VisualImage, type VisualItem, type VisualLinked, type VisualMore, type VisualNode, type VisualSteps, type VisualTimeline, type VisualTone, type VisualTree } from './visual.js';
+import { dedent, parseVisual, splitFileLink, type VisualAsk, type VisualBars, type VisualCard, type VisualCode, type VisualContainer, type VisualIcon, type VisualImage, type VisualItem, type VisualLinked, type VisualMore, type VisualNode, type VisualSteps, type VisualTimeline, type VisualTone, type VisualTree } from './visual.js';
 import { VISUAL_ICON_SVG } from './visualicons.js';
 
 /** How a link reads: the text of a quiet location chip, a tooltip, and for web links the address. */
@@ -19,18 +19,22 @@ export interface VisualLinkInfo {
   href?: string;
 }
 
-/**
- * Something the reader did that the host acts on. `link`: a click on a link (`expert:<name>`, `file:<path>[:<line>]`
- * or a web address). More kinds (a chip about a card, an answer) come with later steps, so a host ignores kinds it
- * doesn't know.
- */
-export type VisualEvent = { type: 'link'; link: string };
+export type VisualEvent =
+  | { type: 'link'; link: string }
+  | { type: 'chip'; title: string }
+  | { type: 'answer'; key: string; choices: string[]; text: string }
+  | { type: 'edit-answer'; key: string };
+
+export type VisualQuestionState = { mode: 'open' | 'answered' | 'chat'; choices: string[]; text: string };
 
 export interface VisualHost {
   /** How a link reads; null draws it as plain text (an expert that isn't there, a file the page can't open). */
   describeLink?(link: string): VisualLinkInfo | null;
   /** Handles an event. Return true when handled: a web link's own navigation is then cancelled. */
   onEvent?(event: VisualEvent): boolean | void;
+  cardChips?: boolean;
+  /** Current question state. An unregistered question is a read-only figure. */
+  question?(key: string): VisualQuestionState | undefined;
   /** Highlighted HTML for code in a language (`lang`, else the file's), or null for plain text. */
   highlight?(text: string, hint: { lang?: string; file?: string }): string | null;
   /** HTML for a Code element's lines, made ahead of time (a baked page); wins over highlighting. */
@@ -176,6 +180,8 @@ type Child = Node | string | null | undefined | false;
 
 /** Everything a drawing function needs: the document, the host and the link helpers. */
 class Ctx {
+  readonly questions: (() => void)[] = [];
+
   constructor(
     readonly doc: Document,
     readonly host: VisualHost,
@@ -282,7 +288,15 @@ export function renderVisual(markup: string, options: VisualOptions = {}): HTMLE
   });
   head.append(toggle);
   figure.append(body);
+  if (ctx.questions.length) questionUpdates.set(figure, ctx.questions);
   return figure;
+}
+
+const questionUpdates = new WeakMap<HTMLElement, (() => void)[]>();
+
+/** Sync after the host changes a draft or a set's status, keeping focus and the visual's folds. */
+export function syncVisualQuestions(figure: HTMLElement): void {
+  questionUpdates.get(figure)?.forEach((update) => update());
 }
 
 function drawNode(node: VisualNode, inCard: boolean, ctx: Ctx): HTMLElement {
@@ -306,6 +320,8 @@ function named(el: HTMLElement, name: string | undefined): void {
 
 function drawElement(node: VisualNode, inCard: boolean, ctx: Ctx): HTMLElement {
   switch (node.type) {
+    case 'ask':
+      return drawAsk(node, ctx);
     case 'steps':
       return drawSteps(node, inCard, ctx);
     case 'linked':
@@ -327,6 +343,63 @@ function drawElement(node: VisualNode, inCard: boolean, ctx: Ctx): HTMLElement {
     case 'code':
       return drawCode(node, ctx);
   }
+}
+
+let questionId = 0;
+
+function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
+  const id = `visual-question-${++questionId}`;
+  const title = ctx.h('div', { class: 'v-ask-title', id }, ...ctx.inline(ask.title));
+  const choices = ctx.h('div', { class: 'v-choices', role: ask.multiple ? 'group' : 'radiogroup', 'aria-labelledby': id });
+  const other = ctx.h('input', { type: 'text', class: 'v-answer-text', placeholder: 'Something else…', 'aria-label': `Other answer for ${ask.title}` });
+  const summary = ctx.h('span', { class: 'v-answer-summary' });
+  const edit = ctx.h('button', { type: 'button', class: 'v-answer-edit' });
+  const result = ctx.h('div', { class: 'v-answer-result', hidden: true }, summary, edit);
+  const el = ctx.h('section', { class: 'v-ask', 'aria-labelledby': id }, title, choices, other, result);
+  const options = ask.children.map((choice, i) => {
+    const input = ctx.h('input', { type: ask.multiple ? 'checkbox' : 'radio', name: id, value: choice.key });
+    const head = ctx.h('label', { class: 'v-choice-head' }, input,
+      ctx.h('span', { class: 'v-choice-letter', 'aria-hidden': 'true' }, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] ?? String(i + 1)),
+      ctx.h('span', { class: 'v-choice-title' }, ...ctx.inline(choice.title)),
+      choice.key === ask.recommend ? ctx.h('span', { class: 'v-choice-recommend' }, 'Recommended') : null);
+    const detail = choice.text || choice.children.length ? ctx.h('div', { class: 'v-choice-detail' },
+      choice.text ? ctx.h('p', { class: 'v-text' }, ...ctx.inline(choice.text)) : null,
+      ...choice.children.map((child) => drawNode(child, true, ctx))) : null;
+    const row = ctx.h('div', { class: 'v-choice' }, head, detail);
+    choices.append(row);
+    return { choice, input, row };
+  });
+  const update = () => {
+    const state = ctx.host.question?.(ask.key);
+    const folded = state?.mode === 'answered' || state?.mode === 'chat';
+    const focusChoice = state?.mode === 'open' && ctx.doc.activeElement === edit;
+    choices.hidden = folded;
+    other.hidden = folded || !state;
+    result.hidden = !folded;
+    for (const { choice, input, row } of options) {
+      input.checked = state?.choices.includes(choice.key) ?? false;
+      input.disabled = !state;
+      row.classList.toggle('selected', input.checked);
+    }
+    const text = state?.text ?? '';
+    if (other.value !== text) other.value = text;
+    if (folded) {
+      summary.textContent = state.mode === 'chat' ? 'Answered in the chat' : [...options.filter(({ input }) => input.checked).map(({ choice }) => choice.title), text].filter(Boolean).join(' · ');
+      edit.textContent = state.mode === 'chat' ? 'Answer here' : 'Change';
+    }
+    if (focusChoice) (options.find(({ input }) => input.checked) ?? options[0])?.input.focus();
+  };
+  const answer = () => {
+    const selected = options.filter(({ input }) => input.checked);
+    for (const { input, row } of options) row.classList.toggle('selected', input.checked);
+    ctx.host.onEvent?.({ type: 'answer', key: ask.key, choices: selected.map(({ choice }) => choice.key), text: other.value });
+  };
+  choices.addEventListener('change', answer);
+  other.addEventListener('input', answer);
+  edit.addEventListener('click', () => ctx.host.onEvent?.({ type: 'edit-answer', key: ask.key }));
+  ctx.questions.push(update);
+  update();
+  return el;
 }
 
 function drawColumn(column: VisualContainer, inCard: boolean, ctx: Ctx): HTMLElement {
@@ -368,21 +441,62 @@ function toneIcon(icon: VisualIcon | undefined, tone: VisualTone | undefined): s
   return icon ?? (tone ? (TONE_ICON[tone] ?? null) : null);
 }
 
+function chipTitle(item: VisualCard | VisualItem, ctx: Ctx): HTMLElement {
+  const text = item.type === 'item' ? ctx.inline(item.title) : [item.title];
+  if (!ctx.host.cardChips || item.link || !item.title) return ctx.h('span', { class: 'v-title' }, ...text);
+  const title = ctx.h('button', { type: 'button', class: 'v-title v-chip-title', title: `Add to composer: about: ${item.title}` }, ...text);
+  title.addEventListener('click', (e) => {
+    e.stopPropagation();
+    ctx.host.onEvent?.({ type: 'chip', title: item.title });
+  });
+  return title;
+}
+
+function chipFold(chevron: Element, label: string, ctx: Ctx): HTMLButtonElement {
+  return ctx.h('button', { type: 'button', class: 'v-chip-fold', 'aria-label': label }, chevron);
+}
+
+/** A fold beside a chip uses its own button; the rest of the surface can act on the chip. */
+function visualFold(control: HTMLElement, toggle: () => void, expanded: boolean): void {
+  if (control.tagName !== 'BUTTON') return pressable(control, toggle, expanded);
+  control.setAttribute('aria-expanded', String(expanded));
+  control.addEventListener('click', toggle);
+}
+
+/** The rest of a card or row takes the same action as its title, except for nested controls and folds. */
+function chipSurface(el: HTMLElement, item: VisualCard | VisualItem, ctx: Ctx): void {
+  if (!ctx.host.cardChips || item.link || !item.title) return;
+  el.classList.add('v-chip-surface');
+  el.addEventListener('click', (e) => {
+    const target = e.target as Element;
+    if (target.closest('a, button, input, label, [role="button"]')) return;
+    if (target.closest('.v-card, .v-item, .v-tree-row, .v-tl-item, .v-ask') !== el) return;
+    if (ctx.doc.getSelection?.()?.type === 'Range') return;
+    ctx.host.onEvent?.({ type: 'chip', title: item.title });
+  });
+}
+
 function drawCard(card: VisualCard, inCard: boolean, ctx: Ctx): HTMLElement {
   let open = false;
   const iconName = toneIcon(card.icon, card.tone);
   const meta = card.meta ?? card.progress?.label;
   const head = ctx.h('div', { class: `v-head${card.more ? ' expandable' : ''}` });
   if (iconName) head.append(ctx.icon(iconName, 16, 'v-icon'));
-  head.append(drawLinkedTitle(card, ctx));
+  const title = drawLinkedTitle(card, ctx);
+  head.append(title);
   if (card.repo) head.append(ctx.h('span', { class: 'v-repo repo-hue', 'data-hue': nameHue(card.repo) }, card.repo));
   let chevron: Element | null = null;
+  let fold: HTMLElement = head;
   if (meta || card.badge || card.more) {
     // Wraps as one piece under a long title, and stays on the right.
     const end = ctx.h('span', { class: 'v-head-end' });
     if (meta) end.append(ctx.h('span', { class: 'v-meta' }, meta));
     if (card.badge) end.append(ctx.h('span', { class: 'v-badge' }, card.badge));
-    if (card.more) end.append((chevron = ctx.chevron(false, 'v-chevron')));
+    if (card.more) {
+      chevron = ctx.chevron(false, 'v-chevron');
+      if (title.classList.contains('v-chip-title')) fold = chipFold(chevron, `Details for ${card.title}`, ctx);
+      end.append(fold === head ? chevron : fold);
+    }
     head.append(end);
   }
   // Inside a card, a one-line item stays a plain line; one with a body, children or a number is a sub-card on a tile.
@@ -391,6 +505,7 @@ function drawCard(card: VisualCard, inCard: boolean, ctx: Ctx): HTMLElement {
     class: `${inCard ? 'v-item' : 'v-card'}${tile ? ' v-tile' : ''}${card.tone ? ` tone-${card.tone}` : ''}${card.value !== undefined ? ' value' : ''}${iconName ? ' has-icon' : ''}`,
   });
   named(el, card.name);
+  chipSurface(el, card, ctx);
   if (card.value !== undefined) {
     el.append(ctx.h('div', { class: 'v-value-line' }, ctx.h('div', { class: 'v-value' }, card.value), card.change ? ctx.h('span', { class: 'v-change' }, card.change) : null));
   }
@@ -405,11 +520,11 @@ function drawCard(card: VisualCard, inCard: boolean, ctx: Ctx): HTMLElement {
   if (card.more) {
     const more = card.more;
     let details: HTMLElement | null = null;
-    pressable(
-      head,
+    visualFold(
+      fold,
       () => {
         open = !open;
-        head.setAttribute('aria-expanded', String(open));
+        fold.setAttribute('aria-expanded', String(open));
         chevron?.classList.toggle('open', open);
         if (open) el.append((details = drawMore(more, ctx)));
         else details?.remove();
@@ -427,9 +542,9 @@ function drawMore(more: VisualMore, ctx: Ctx): HTMLElement {
 
 /** A card's title, as a link when it has one the host can follow. */
 function drawLinkedTitle(card: VisualCard, ctx: Ctx): HTMLElement {
-  const label = ctx.h('span', { class: 'v-title' }, card.title);
   const info = ctx.link(card.link);
-  if (!info || !card.link) return label;
+  if (!info || !card.link) return chipTitle(card, ctx);
+  const label = ctx.h('span', { class: 'v-title' }, card.title);
   const link = card.link;
   if (info.href) {
     const a = ctx.h('a', { class: 'v-link', href: info.href, target: '_blank', rel: 'noreferrer', title: info.title }, label, ctx.icon('arrow-up-right', 12));
@@ -482,9 +597,16 @@ function drawTreeItem(item: VisualItem, depth: number, ctx: Ctx): HTMLElement {
   const row = ctx.h('div', { class: `v-tree-row${folds || opensLink ? ' pressable' : ''}`, title: opensLink ? info!.title : undefined });
   row.style.setProperty('--d', String(depth));
   const chevron = folds ? ctx.chevron(open && kids, 'v-tree-chevron') : null;
-  row.append(chevron ?? ctx.h('span', { class: 'v-tree-space' }));
+  const hasChip = ctx.host.cardChips && !item.link && !!item.title;
+  const fold = hasChip && chevron ? chipFold(chevron, `${kids ? 'Children of' : 'Details for'} ${item.title}`, ctx) : row;
+  row.append(fold === row ? (chevron ?? ctx.h('span', { class: 'v-tree-space' })) : fold);
   row.append(iconName ? ctx.icon(iconName, 15, 'v-icon') : ctx.h('span', { class: 'v-tree-noicon' }));
-  row.append(ctx.h('span', { class: 'v-tree-title' }, ...ctx.inline(item.title)));
+  if (hasChip) {
+    const title = chipTitle(item, ctx);
+    title.classList.add('v-tree-title');
+    row.append(title);
+    chipSurface(row, item, ctx);
+  } else row.append(ctx.h('span', { class: 'v-tree-title' }, ...ctx.inline(item.title)));
   const note = ctx.h('span', { class: 'v-tree-note', title: item.text });
   const drawNote = () => {
     const hidden = kids && !open ? countItems(item) : 0;
@@ -507,20 +629,20 @@ function drawTreeItem(item: VisualItem, depth: number, ctx: Ctx): HTMLElement {
   };
   if (kids && open) drawGroup();
   if (folds) {
-    pressable(
-      row,
+    visualFold(
+      fold,
       () => {
         if (kids) {
           open = !open;
           node.setAttribute('aria-expanded', String(open));
-          row.setAttribute('aria-expanded', String(open));
+          fold.setAttribute('aria-expanded', String(open));
           chevron?.classList.toggle('open', open);
           drawNote();
           if (open) drawGroup();
           else group?.remove();
         } else {
           moreOpen = !moreOpen;
-          row.setAttribute('aria-expanded', String(moreOpen));
+          fold.setAttribute('aria-expanded', String(moreOpen));
           chevron?.classList.toggle('open', moreOpen);
           if (moreOpen) {
             details = ctx.h('div', { class: 'v-tree-more' }, drawMore(item.more!, ctx));
@@ -549,20 +671,22 @@ function drawTimeline(timeline: VisualTimeline, ctx: Ctx): HTMLElement {
 function drawTimelineItem(item: VisualItem, later: boolean, ctx: Ctx): HTMLElement {
   let open = false;
   const info = ctx.link(item.link);
-  const head = ctx.h('div', { class: `v-tl-head${item.more ? ' expandable' : ''}` }, ctx.h('span', { class: 'v-title' }, ...ctx.inline(item.title)));
+  const title = chipTitle(item, ctx);
+  const head = ctx.h('div', { class: `v-tl-head${item.more ? ' expandable' : ''}` }, title);
   if (item.meta) head.append(ctx.h('span', { class: 'v-meta' }, item.meta));
   if (info && item.link) head.append(drawLinkChip(item.link, info, info.label, ctx));
   const chevron = item.more ? ctx.chevron(false, 'v-chevron') : null;
-  if (chevron) head.append(chevron);
+  const fold = chevron && title.classList.contains('v-chip-title') ? chipFold(chevron, `Details for ${item.title}`, ctx) : head;
+  if (chevron) head.append(fold === head ? chevron : fold);
   const body = ctx.h('div', { class: 'v-tl-body' }, head, item.text ? ctx.h('p', { class: 'v-text' }, ...ctx.inline(item.text)) : null);
   if (item.more) {
     const more = item.more;
     let details: HTMLElement | null = null;
-    pressable(
-      head,
+    visualFold(
+      fold,
       () => {
         open = !open;
-        head.setAttribute('aria-expanded', String(open));
+        fold.setAttribute('aria-expanded', String(open));
         chevron?.classList.toggle('open', open);
         if (open) body.append((details = drawMore(more, ctx)));
         else details?.remove();
@@ -578,6 +702,7 @@ function drawTimelineItem(item: VisualItem, later: boolean, ctx: Ctx): HTMLEleme
     body,
   );
   named(el, item.name);
+  chipSurface(el, item, ctx);
   return el;
 }
 

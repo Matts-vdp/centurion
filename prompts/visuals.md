@@ -6,5 +6,6 @@ A visual is a figure in your explanation, not a summary before it: a sentence th
 
 - **Visuals** in the reply: our markup (`Card`, `Row`, `Tree`, `Code`…) in a ```visual id=… block, drawn by the app where it stands. Mermaid in a ```mermaid block for bigger diagrams.
 - **Pages** (`show_page`): an HTML document beside the chat for a decision, plan, review or report the user works through.
+- **Questions**: in a top-level chat, prefer inline `Ask` when a question belongs to a visual or paragraph. `ask_user` is available to every agent and is the way experts ask the user directly.
 
 Before your first visual or page in this conversation, call `visual_guide`: it has the markup, the patterns and the writing rules.

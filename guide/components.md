@@ -134,3 +134,14 @@ What happens when, and a few numbers:
   <Bar label="After" value="340" tone="bad" />
 </Bars>
 ```
+
+## Inline questions
+
+In chats, put an `Ask` where the reader needs to decide. Keep the keys stable when correcting a block. The user can pick options or answer in their own words. **Send answers** sends the questions answered so far from that reply together.
+
+```visual id=cache-choice
+<Ask key="cache" title="Where should refreshed tokens be cached?" recommend="memory">
+  <Choice key="memory" title="In memory">A restart drops the tokens.</Choice>
+  <Choice key="redis" title="In Redis">The tokens survive a restart.</Choice>
+</Ask>
+```

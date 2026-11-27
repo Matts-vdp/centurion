@@ -2,7 +2,7 @@ import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@
 import { z } from 'zod';
 import { packageVersion } from './paths.js';
 import type { Manager } from './manager.js';
-import { EFFORT_LEVELS, type AgentRecord, type EffortLevel } from './types.js';
+import { EFFORT_LEVELS, type AgentKind, type AgentRecord, type EffortLevel } from './types.js';
 import { preset } from './cron.js';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
@@ -34,7 +34,7 @@ function summary(rec: AgentRecord) {
 }
 
 /** The tools an orchestrator uses to manage its experts (the `centurion` server's tools). */
-export function managerTools(manager: Manager, orchestratorId: string) {
+export function managerTools(manager: Manager, orchestratorId: string, kind: AgentKind = 'orchestrator') {
   const ownExpert = (id: string): AgentRecord => {
     const rec = manager.get(id);
     if (rec.parentId !== orchestratorId) throw new Error(`Expert ${id} does not belong to you`);
@@ -224,8 +224,7 @@ export function managerTools(manager: Manager, orchestratorId: string) {
       const set = manager.askUser(orchestratorId, args);
       return ok({
         questionSetId: set.id,
-        status:
-          'Shown to the user. Don\'t repeat the questions in your reply. Send the routed questions with message_expert (question_id), then end your turn.',
+        status: `Shown to the user. Don't repeat the questions in your reply. ${set.routed.length ? 'Send the routed questions with message_expert (question_id), then end your turn.' : 'End your turn.'}`,
       });
     }),
   ),
@@ -276,10 +275,10 @@ export function managerTools(manager: Manager, orchestratorId: string) {
       return ok(summary(manager.get(rec.id)));
     }),
   ),
-  ];
+  ].filter((t) => kind === 'orchestrator' || t.name === 'ask_user');
 }
 
 /** The `centurion` tool server for one orchestrator. */
-export function createManagerTools(manager: Manager, orchestratorId: string): McpSdkServerConfigWithInstance {
-  return createSdkMcpServer({ name: 'centurion', version: packageVersion, alwaysLoad: true, tools: managerTools(manager, orchestratorId) });
+export function createManagerTools(manager: Manager, orchestratorId: string, kind: AgentKind): McpSdkServerConfigWithInstance {
+  return createSdkMcpServer({ name: 'centurion', version: packageVersion, alwaysLoad: true, tools: managerTools(manager, orchestratorId, kind) });
 }
