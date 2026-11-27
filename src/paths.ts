@@ -26,8 +26,8 @@ export const uiDir = path.join(packageRoot, 'dist', 'ui');
 /** The agent guide's template (`centurion help --agent`). */
 export const guideFile = path.join(packageRoot, 'guide', 'agent.md');
 
-/** The page guide (`show_page`'s description, `page_guide`'s design rules, components and patterns). */
-export const pagesGuideDir = path.join(packageRoot, 'guide', 'pages');
+/** The guide `visual_guide` puts together (writing rules, components, patterns, HTML design, pages). */
+export const guideDir = path.join(packageRoot, 'guide');
 
 /** The folder in a managing repo that holds Centurion's config, prompts and state. */
 export const HOME_DIR = '.centurion';

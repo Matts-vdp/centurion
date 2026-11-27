@@ -130,35 +130,119 @@ export const VISUAL_LIMITS = {
   arrow: 30,
 };
 
-const ELEMENTS = {
-  row: 'Row',
-  column: 'Column',
-  card: 'Card',
-  tree: 'Tree',
-  timeline: 'Timeline',
-  item: 'Item',
-  more: 'More',
-  code: 'Code',
-  bars: 'Bars',
-  bar: 'Bar',
-  image: 'Image',
-} as const;
-type ElementType = keyof typeof ELEMENTS;
+/**
+ * The elements, their attributes and what each one means. The parser accepts exactly these attributes, and the
+ * components reference agents read (`describeVisualElements`, in `visual_guide`) is written from the same text,
+ * so the two can't drift.
+ */
+export const VISUAL_ELEMENTS = {
+  row: {
+    tag: 'Row',
+    summary: `Puts its children side by side (at most ${VISUAL_LIMITS.rowChildren}; they stack on narrow screens).`,
+    attrs: {
+      arrows: 'Flag: an arrow from each child to the next.',
+      arrow: 'Label of the arrow coming into this element.',
+    },
+  },
+  column: {
+    tag: 'Column',
+    summary: 'Stacks its children. A Row directly inside an arrowed Column is a branch: the arrow fans out to each of its children.',
+    attrs: {
+      arrows: 'Flag: an arrow from each child to the next.',
+      arrow: 'Label of the arrow coming into this element.',
+    },
+  },
+  card: {
+    tag: 'Card',
+    summary: `A box. Text inside the tag is its body (plain text, \`code\` allowed, under ${VISUAL_LIMITS.text} characters). Cards inside a card become its rows, without a box of their own: use that for lists, findings, pros and cons.`,
+    attrs: {
+      title: `Required, under ${VISUAL_LIMITS.title} characters.`,
+      icon: 'An icon from the list below.',
+      tone: 'Meaning, from the tones below.',
+      badge: `A short tag beside the title (under ${VISUAL_LIMITS.badge} characters), such as "Recommended".`,
+      value: 'A key number ("42", "1.2 s"); the title becomes its label.',
+      change: 'Next to value: "+3%", "-81%".',
+      meta: 'Quiet text on the right: a time, a size, file.ts:42.',
+      progress: 'A thin meter: "60" (percent) or "3/5".',
+      repo: "A repo name, drawn in that repo's hue.",
+      link: 'What a click opens (see links below).',
+      arrow: 'Label of the arrow coming into this element.',
+    },
+  },
+  tree: {
+    tag: 'Tree',
+    summary: 'Nested Items: folder layouts, call trees, component trees, the shape of a config. The user can fold items that have children.',
+    attrs: { arrow: 'Label of the arrow coming into this element.' },
+  },
+  timeline: {
+    tag: 'Timeline',
+    summary: `Items with when: what happened or what comes next (an incident, a run, the PRs of a plan). Items after the one with tone="running" show as still to come. Items don't nest here.`,
+    attrs: { arrow: 'Label of the arrow coming into this element.' },
+  },
+  item: {
+    tag: 'Item',
+    summary: 'A line in a Tree (nests) or a Timeline. Text inside it is a short note.',
+    attrs: {
+      title: `Required, under ${VISUAL_LIMITS.title} characters.`,
+      icon: 'An icon from the list below.',
+      tone: 'Meaning, from the tones below.',
+      note: 'The note, instead of text inside the tag.',
+      meta: 'Quiet text on the right.',
+      link: 'What a click opens (see links below).',
+      when: 'Timeline only: "10:42", "PR 1", "Day 2".',
+      collapsed: 'Flag, Tree only: starts folded.',
+    },
+  },
+  more: {
+    tag: 'More',
+    summary: `Inside a Card or an Item, once: details the user opens with a click (reasoning, evidence), so lists stay short. Text and Code only, under ${VISUAL_LIMITS.more} characters of text.`,
+    attrs: {},
+  },
+  code: {
+    tag: 'Code',
+    summary: `An excerpt of at most ${VISUAL_LIMITS.codeLines} lines, written as is (no escaping) up to </Code>. Copy the lines from the file: they are checked against it.`,
+    attrs: {
+      file: "The file it comes from, relative to your folder; the user can open it there. Leave it off for code that isn't in the repo.",
+      line: "The file's line number of the first line.",
+      mark: 'Lines to highlight ("42", "42-44", "40, 43"), in the same numbers as line.',
+      lang: 'The language, when there is no file; "diff" colours +/- lines.',
+      arrow: 'Label of the arrow coming into this element.',
+    },
+  },
+  bars: {
+    tag: 'Bars',
+    summary: `A few numbers compared, as Bar elements (at most ${VISUAL_LIMITS.bars}).`,
+    attrs: {
+      title: 'A few words above the bars.',
+      unit: 'The unit of every value ("ms", "MB").',
+      arrow: 'Label of the arrow coming into this element.',
+    },
+  },
+  bar: {
+    tag: 'Bar',
+    summary: 'One bar in Bars: <Bar label="…" value="420" />.',
+    attrs: {
+      label: 'Required: what the bar is.',
+      value: 'Required: a number of 0 or more, without the unit.',
+      tone: 'Meaning, from the tones below.',
+    },
+  },
+  image: {
+    tag: 'Image',
+    summary: 'An image from your folder, such as a screenshot you took: <Image src="file:shots/a.png" />.',
+    attrs: {
+      src: 'Required: file:<path> to a png, jpg, gif, webp or svg in your folder.',
+      caption: 'A line under the image.',
+      arrow: 'Label of the arrow coming into this element.',
+    },
+  },
+} satisfies Record<string, { tag: string; summary: string; attrs: Record<string, string> }>;
+
+type ElementType = keyof typeof VISUAL_ELEMENTS;
+const ELEMENTS = Object.fromEntries(Object.entries(VISUAL_ELEMENTS).map(([k, v]) => [k, v.tag])) as Record<ElementType, string>;
 const ELEMENT_LIST = 'Row, Column, Card, Tree, Timeline, Item, More, Code, Bars, Bar or Image';
 
-const ATTRS: Record<ElementType, string[]> = {
-  row: ['arrows', 'arrow'],
-  column: ['arrows', 'arrow'],
-  card: ['title', 'icon', 'tone', 'badge', 'value', 'change', 'meta', 'progress', 'repo', 'link', 'arrow'],
-  tree: ['arrow'],
-  timeline: ['arrow'],
-  item: ['title', 'icon', 'tone', 'note', 'meta', 'link', 'when', 'collapsed'],
-  more: [],
-  code: ['lang', 'file', 'line', 'mark', 'arrow'],
-  bars: ['title', 'unit', 'arrow'],
-  bar: ['label', 'value', 'tone'],
-  image: ['src', 'caption', 'arrow'],
-};
+const ATTRS = Object.fromEntries(Object.entries(VISUAL_ELEMENTS).map(([k, v]) => [k, Object.keys(v.attrs)])) as Record<ElementType, string[]>;
 /** Elements that are blocks: they go at the top, in a Row or Column, or in a Card. */
 const BLOCKS = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'bars', 'image', 'code']);
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
@@ -728,4 +812,24 @@ export function walkVisual(nodes: VisualNode[], fn: (n: VisualNode | VisualItem)
 
 export function formatIssues(issues: VisualIssue[]): string {
   return issues.map((i) => `line ${i.line}: ${i.message}`).join('\n');
+}
+
+/**
+ * The generated parts of the components reference (`guide/components.md` fills them in): one line per element
+ * with its attributes, the tones, the icons and the limits, all from the definitions the parser uses.
+ */
+export function describeVisualElements(): { elements: string; tones: string; icons: string; limits: string } {
+  const elements = Object.values(VISUAL_ELEMENTS)
+    .map((e) => {
+      const attrs = Object.entries(e.attrs as Record<string, string>).map(([name, what]) => `  - \`${name}\`: ${what}`);
+      return [`- **\`<${e.tag}>\`** ${e.summary}`, ...(attrs.length ? attrs : ['  - No attributes.'])].join('\n');
+    })
+    .join('\n');
+  const L = VISUAL_LIMITS;
+  return {
+    elements,
+    tones: VISUAL_TONES.map((t) => `\`${t}\``).join(', '),
+    icons: VISUAL_ICONS.join(', '),
+    limits: `${L.depth} levels of boxes, trees ${L.treeDepth} deep, ${L.elements} elements, titles under ${L.title} characters, arrow labels under ${L.arrow}, at most ${L.rowChildren} children in a Row, ${L.codeLines} lines of Code, ${L.bars} bars`,
+  };
 }

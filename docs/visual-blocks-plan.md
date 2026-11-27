@@ -4,7 +4,7 @@ Agents have two ways to show things: `show_visual` (a small visual in the transc
 
 This plan brings the two together. An explanation is prose with visual blocks where they help, written in the reply itself. A page is a document beside the chat, built from the same components. There is one set of components, one parser, one renderer, one guide, and one way for answers to get back to the agent. Two smaller features belong with it: Mermaid diagrams drawn in the app's own style (3.9), and saving a page as a standalone HTML file (3.10). Sections 1 and 2 give the reasons and the decisions, section 3 the design, section 4 the steps and their status.
 
-Status: steps 1 (the Stop hook works) and 10 (exporting a page) done; the other steps are todo.
+Status: steps 0 (folded into 2), 1 (the Stop hook works), 2 (`visual_guide`) and 10 (exporting a page) done; the other steps are todo.
 
 ## 1. Where we are
 
@@ -192,9 +192,9 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 
 | # | Step | Status |
 |---|---|---|
-| 0 | **Prompt fix:** rewrite the visual parts of `prompts/orchestrator.md`, `prompts/expert.md` and the `show_visual` description and result so visuals are figures in the explanation; measure how much of the ordering it fixes | todo |
+| 0 | **Prompt fix:** rewrite the visual parts of `prompts/orchestrator.md`, `prompts/expert.md` and the `show_visual` description and result so visuals are figures in the explanation; measure how much of the ordering it fixes | folded into 2 |
 | 1 | **Try the SDK Stop hook:** check that a hook callback can block the stop and pass a reason back, and what its input says on a retry. If it can't, the fallback is a `check_visual` tool the agent is told to call before finishing (weaker: it can skip it) | done: it works, findings at the end of 3.2 |
-| 2 | **Guidance as a tool:** `visual_guide`, the always-on part, `guide/` split as in 3.7, the component reference generated from `src/visual.ts`, `page_guide` folded in | todo |
+| 2 | **Guidance as a tool:** `visual_guide`, the always-on part, `guide/` split as in 3.7, the component reference generated from `src/visual.ts`, `page_guide` folded in | done: `src/guide.ts`, `prompts/visuals.md` for every agent, `VISUAL_ELEMENTS` as the one element list. Pages get the kit's components from `page.md` instead of the markup reference until step 8. Measured with Haiku on prompts that invite a visual: with the first wording neither got one (a table and lists instead), so the always-on part now says outright that a list or table of things that compare or connect is usually a visual; with it, the visual (a Mermaid flowchart) sat between the lead-in and the steps it explains, not first. Haiku skipped `visual_guide` when it reached for Mermaid |
 | 3 | **Fenced blocks in the reply** with the current React renderer: lenient and strict parsing, the Stop hook check, replacement by id, "Drawing…", the recorded reply (3.2), `show_visual` removed | todo |
 | 4 | **One renderer** (3.4), used by `Visual.tsx` and the kit's `<c-visual>` | todo |
 | 5 | **Answers:** inline `Ask` / `Choice` as the turn's question set, card chips | todo |

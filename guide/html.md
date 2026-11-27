@@ -1,26 +1,6 @@
-# Designing a page
+# Designing HTML
 
-The kit gives every page Centurion's colours, fonts, type scale and defaults for plain elements; the server adds its stylesheet and scripts (no `<link>` or `<script>` for them). Layout, components and visuals are yours, in the page's own `<style>`, built on the kit's tokens.
-
-## Reading order
-
-Readers scan: the first screen, then the first words of each block, down the left edge.
-- **Each paragraph, row and list item starts with its point.** Background comes after, if at all. Labels of fixed lists (Risks, Settled, Check by hand) are the one exception to headings as claims.
-- **Show the shape of a long page.** Past about two screens, the first screen lists what follows with `<c-contents>`.
-- **One idea per section,** in the order the reader needs them: what is true, why, what to do.
-- **Make the important thing the most visible** by size, weight and position, not colour or boxes. The rest steps back in `--text-2` and `--text-3`.
-
-## Writing
-
-Plain words, short sentences, active voice, sentence case everywhere. Numbers instead of adjectives ("3 of 12 calls", not "several"). Name each thing one way throughout. No filler ("it's worth noting", "in order to") or stacked hedges. Link files instead of describing where they are: `<a href="file:src/auth.ts:40">` (relative to your folder, the line optional) opens the Files panel there, and `<a href="expert:auth-fix">` opens an expert of this chat; `show_page` checks that both exist.
-
-## Making disagreement easy
-
-A well-made page persuades whether it is right or not, so make its weak points easy to find and answer.
-- **Assumptions** you didn't check (how it's deployed, who calls it, what the user wants) go in an `ol.c-assume` right under the conclusion they support, one line each, so the user can answer "2 is wrong: …".
-- **A recommendation** says why, the strongest case against it, and what would change your mind, one line each.
-- **Each finding** says how it was checked (a test, a log, a run, the code at a line) or is marked as a guess.
-- **Stable names:** option letters (new options go at the end), numbered assumptions and steps, IDs on findings and rows (`R1`, `T2`) stay the same across versions. Use the same names in the chat, with a word of title ("B, in Redis").
+For HTML you write yourself: a page. The kit gives every page Centurion's colours, fonts, type scale and defaults for plain elements; the server adds its stylesheet and scripts (no `<link>` or `<script>` for them). Layout, components and visuals are yours, in the page's own `<style>`, built on the kit's tokens.
 
 ## Typography
 
@@ -43,9 +23,21 @@ A well-made page persuades whether it is right or not, so make its weak points e
 Colour always means one of three things:
 - **State:** `--running`, `--done`, `--waiting` (needs the user), `--failed`, each with a `-soft` background. A state is a dot with a word (`span.c-state`), never colour alone and never a coloured box.
 - **Action:** `--accent` for what the reader acts on: links (`--accent-text`), the one primary button (`--on-accent` on it), a chosen option (`--accent-line` outline), and `--accent-soft` as the softest wash for chosen or hovered. Never for headings, decoration or large fills.
-- **Identity:** six hues tell apart the things a page names (repos, options, lanes, actors), set with `data-repo`, `data-option` or `data-hue` (see the components). One hue per thing, the same in text, diagram and chart. Never pick a repo's hue yourself. Identity hues never mean good or bad.
+- **Identity:** six hues tell apart the things a page names (repos, options, lanes, actors), set with `data-repo`, `data-option` or `data-hue` (below). One hue per thing, the same in text, diagram and chart. Never pick a repo's hue yourself. Identity hues never mean good or bad.
 
 Everything else is neutral: `--canvas` for the page, `--sunken` and `--raised` for objects, `--fill` and `--fill-2` for neutral shapes and tracks, `--line` for hairlines. Only tokens, never hex values, so light and dark both work; `color-mix()` with tokens is fine.
+
+## Hues on your own elements
+
+Inside an element with one of these attributes, `var(--hue-bg)` fills shapes and `var(--hue-fg)` colours text and lines (SVG included):
+- `data-repo="auth"`: the repo's hue from the app (the folder name). Use it on every repo name, bar or lane.
+- `data-option="redis"`: that option's hue; `data-option="cache:redis"` when two questions share an option key.
+- `data-hue="0"` to `"5"`: for anything else (lanes, actors).
+
+```html
+<span class="repo" data-repo="auth">auth</span>
+<style>.repo { color: var(--hue-fg); }</style>
+```
 
 ## Layout
 
@@ -84,11 +76,3 @@ Use it when time or correspondence is the content: `<c-steps>` for a sequence, `
 - Real `<button>`, `<input>` and `<label>` elements, never clickable `<div>`s. Keep the kit's focus ring.
 - Transitions only on a change of state, 200 ms or less. Nothing moves on its own.
 - Headings in order, a label for every control, button text that says what it does, `aria-label` on diagrams, `aria-hidden="true"` on decorative SVG.
-
-## Instead of the usual agent look
-
-- A grid of cards with short paragraphs: aligned rows (label, fact) for points that compare, a diagram for points that connect.
-- Stat tiles opening the page: the answer in a sentence; numbers inline, or a chart to scale.
-- Uppercase labels or eyebrows: a sentence-case heading or a `--text-3` label.
-- `01 / 02 / 03` or a pill on every row: numbers only for a real order, plain `--text-2` text.
-- A source line under every point: one quiet line of sources at the end.

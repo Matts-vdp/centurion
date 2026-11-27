@@ -794,6 +794,8 @@ function stepView(step: Step, agents: Map<string, AgentRecord>): StepView {
       };
     case 'page_guide':
       return { icon: <FileIcon size={14} />, label: 'Read the page guide', detail: firstLine(i.pattern, 40) };
+    case 'visual_guide':
+      return { icon: <FileIcon size={14} />, label: 'Read the visual guide', detail: firstLine(i.pattern ?? (i.target === 'page' ? 'page' : undefined), 40) };
     case 'show_visual':
       return {
         icon: <VisualIcon size={14} />,

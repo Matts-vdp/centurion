@@ -224,11 +224,16 @@ function firstSentence(text: string): string {
 }
 
 function listPackagedPrompts(): string {
-  return ['expert', 'orchestrator']
-    .map((kind) =>
+  const who: Record<string, string> = {
+    expert: 'experts',
+    orchestrator: 'top-level chats',
+    visuals: "every agent, after its kind's prompt: when to show things, and to call `visual_guide` first",
+  };
+  return Object.entries(who)
+    .map(([kind, to]) =>
       existsSync(path.join(packagedPromptsDir, `${kind}.md`))
-        ? `- \`${kind}.md\`: has a packaged default (\`init\` copies it)`
-        : `- \`${kind}.md\`: no packaged default; nothing is appended unless the repo adds one`,
+        ? `- \`${kind}.md\` (${to}): has a packaged default (\`init\` copies it)`
+        : `- \`${kind}.md\` (${to}): no packaged default; nothing is appended unless the repo adds one`,
     )
     .join('\n');
 }

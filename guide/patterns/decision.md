@@ -1,28 +1,63 @@
-# Decision page
+# Decision
 
 For one or more choices the user has to make: options to compare, open questions before work can go on.
 
 ## Opens with
 
-A title that names what is being decided, and one line on why it needs deciding now and what it blocks. The first question follows right away; with several, a `<c-contents>` first.
+What is being decided, and one line on why it needs deciding now and what it blocks. The first question follows right away.
 
 ## Body
 
-One `<c-decision>` per question.
+Per question:
 - Above the options, only what they don't already say: the constraint, the one fact that decides it.
-- Recommend where you can, with the reasons in a `dl.c-facts` (as in the skeleton) and the assumptions right under it. Don't make options look equal when one is clearly better, and don't invent a weak option to fill a row.
-- When the options differ in how something works, show it: a sketch per option, or one picture above them all.
+- The options with the same points in the same order under each, costs as visible as benefits, ending with what happens after that choice.
+- Recommend where you can, with the reasons and the case against right after, and the assumptions under it.
+- When the options differ in how something works, show it: the same picture per option, only the difference changed.
+- With more than about four options, group them or split the question.
 
 ## Ends with
 
-Nothing extra. When the user has answered a question, mark it `settled` in the next version (it becomes one line where it is), unless the answer needs a follow-up question first.
+The question itself, once. When the user has answered, don't ask again: say in one line what was chosen and go on.
 
 ## Pitfalls
 
 - A paragraph of background before the question.
-- The recommendation hidden at the end, or resting on an assumption the page doesn't state.
+- The recommendation hidden at the end, or resting on an assumption you don't state.
 
-## Visuals that fit
+## In a reply
+
+The options side by side, each a Card with its points as rows in the same order; the recommended one has `tone="accent"` and a badge. Then the reasons, the case against and the assumptions as short text, and the question last. In a chat, `ask_user` gives the user buttons for it.
+
+```visual
+<Row>
+  <Card title="A: In memory" badge="Recommended" tone="accent">
+    <Card icon="check" tone="ok" title="Nothing new to run" />
+    <Card icon="x" tone="bad" title="A restart drops every token" />
+    <Card icon="arrow-right" title="Then: a map in auth/cache.ts" />
+  </Card>
+  <Card title="B: In Redis">
+    <Card icon="check" tone="ok" title="Survives restarts, shared by every process" />
+    <Card icon="x" tone="bad" title="One more service to run and watch" />
+    <Card icon="arrow-right" title="Then: a Redis client in auth" />
+  </Card>
+</Row>
+```
+
+When the options differ in where something travels, one small flow per option, with the same nodes in the same order:
+
+```visual
+<Row arrows>
+  <Card title="App" />
+  <Card title="Redis" tone="accent" arrow="every read" />
+  <Card title="Auth" arrow="on a miss" />
+</Row>
+```
+
+## On a page
+
+One `<c-decision>` per question, the reasons in a `dl.c-facts` and the assumptions in an `ol.c-assume` right under it (as in the skeleton). With several questions, a `<c-contents>` first. When the user has answered a question, mark it `settled` in the next version (it becomes one line where it is), unless the answer needs a follow-up question first.
+
+### Visuals that fit
 
 **A flow sketch per option**, when options differ in where something travels: the same nodes in the same place in every option, only the path changes.
 
@@ -40,7 +75,7 @@ Nothing extra. When the user has answered a question, mark it `settled` in the n
 
 **A shared scale across options**, when they differ by a number (cost, latency, size): one bar per option on the same axis, in the option's hue (`var(--hue-bg)`, with `data-option` outside the decision).
 
-## Skeleton
+### Skeleton
 
 ```html
 <!doctype html>

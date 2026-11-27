@@ -1,0 +1,83 @@
+# Visual components
+
+A visual is markup the app draws with its own components, in its own style: JSX-like tags with string attributes and flags, never code expressions. Several elements at the top level stack. Show one with `show_visual({ markup })`; the examples below are the markup alone.
+
+## Elements
+
+{{elements}}
+
+## Shared
+
+- **arrow** labels the arrow coming INTO an element from the previous sibling, so never on the first child of an arrowed Row or Column; on each child of a branch Row, its own arrow.
+- **tone**: {{tones}} (no tone means neutral). Only for meaning: `ok` = done or good, `bad` = failed, a risk, the cause, `warn` = caution, `running` = in progress, `accent` = the recommended or new thing. Never pick colours yourself.
+- **link**: `file:<path>` or `file:<path>:<line>` (relative to your folder; only for files that exist, so leave it off for planned files and library code), `expert:<name>` (one of your experts, or your chat), or an https URL. The user can click it.
+- **icon**: one of {{icons}}.
+- **Limits:** {{limits}}.
+- **Bigger diagrams** (many nodes, arrows that loop back, sequence diagrams, state machines, data models, charts with axes, gantt) are a ```mermaid block in the reply instead.
+
+## Examples
+
+A flow with a branch:
+
+```visual
+<Column arrows>
+  <Card icon="monitor" title="Web app">Sends the login form</Card>
+  <Card icon="key-round" title="Auth service" repo="auth" arrow="POST /login">Checks the password, issues a token</Card>
+  <Row>
+    <Card icon="server" title="API" arrow="valid token" />
+    <Card icon="circle-x" title="401 page" tone="bad" arrow="expired" />
+  </Row>
+</Column>
+```
+
+Options with their pros and cons:
+
+```visual
+<Row>
+  <Card title="Refresh in the API client" badge="Recommended" tone="accent">
+    One place catches every 401 and retries once.
+    <Card icon="check" tone="ok" title="Callers don't change" />
+    <Card icon="x" tone="bad" title="The client learns about auth" />
+    <More>The client already sets the headers, so it holds the token anyway.</More>
+  </Card>
+  <Card title="Refresh in a React hook">
+    <Card icon="check" tone="ok" title="Easy to follow per screen" />
+    <Card icon="x" tone="bad" title="Misses background requests" />
+  </Card>
+</Row>
+```
+
+A finding with its evidence, and the call tree it sits in:
+
+```visual
+<Card icon="bug" tone="bad" title="A refresh in flight writes the cookie back" meta="confirmed">
+  <More>logout() cancels the refresh but doesn't wait for it.
+    <Code file="src/auth/logout.ts" line="40" mark="42">
+export function logout() {
+  session.clear();
+  refresh.cancel();
+}
+    </Code>
+  </More>
+</Card>
+<Tree>
+  <Item icon="square-function" title="logout()" link="file:src/auth/logout.ts:40">
+    <Item tone="bad" title="refresh.cancel()" link="file:src/auth/refresh.ts:88">Never awaited</Item>
+    <Item title="router.push('/login')" meta="library" />
+  </Item>
+</Tree>
+```
+
+What happens when, and a few numbers:
+
+```visual
+<Timeline>
+  <Item when="PR 1" title="Shared refresh in the API client" tone="ok" />
+  <Item when="PR 2" title="Remove the per-screen refreshes" tone="running" />
+  <Item when="PR 3" title="Delete the old hook" />
+</Timeline>
+<Bars title="p95 of /checkout" unit="ms">
+  <Bar label="Before" value="120" />
+  <Bar label="After" value="340" tone="bad" />
+</Bars>
+```

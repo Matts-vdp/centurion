@@ -1,4 +1,4 @@
-# Plan page
+# Plan
 
 For work the user should approve before it starts: a feature, a refactor, a change across repos.
 
@@ -9,13 +9,13 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 ## Body
 
 - **What changes, drawn:** the structure before and after, or a tree of what is touched, so the reader sees the size of the change before any step.
-- **Numbered steps,** one line each: what it does, where (files, or the repo with `data-repo`), and how you'll know it's done. Mark which can run at the same time and which wait. Over about 7 steps, group them into phases.
-- Only the detail a reviewer needs to approve; implementation notes go in a closed `<details>` under their step.
+- **Numbered steps,** one line each: what it does, where (files, or the repo), and how you'll know it's done. Mark which can run at the same time and which wait. Over about 7 steps, group them into phases.
+- Only the detail a reviewer needs to approve; implementation notes stay folded under their step.
 
 ## Ends with
 
-- **Risks** in a `dl.c-risks`, each with what you would do about it. A risk without a response is a question: ask it.
-- **Open questions** as `<c-decision>` blocks, each option saying what it changes in the plan.
+- **Risks,** each with what you would do about it. A risk without a response is a question: ask it.
+- **Open questions,** each option saying what it changes in the plan.
 - What is deliberately left out, in one line.
 
 ## Pitfalls
@@ -23,7 +23,48 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 - Steps that are topics ("Testing", "Docs"). A step is something done, with an end.
 - Assumptions hidden inside steps or risks, where the user can't answer them one by one.
 
-## Visuals that fit
+## In a reply
+
+A tree of what is touched, new parts in the accent, with a few words per file:
+
+```visual
+<Tree>
+  <Item icon="folder" title="src/">
+    <Item icon="file-code" title="pages.ts" tone="accent" meta="new">Serves pages on a second origin</Item>
+    <Item icon="file-code" title="display.ts" meta="changed">Adds show_page</Item>
+  </Item>
+</Tree>
+```
+
+The steps as a Timeline, one line each, with where and when it's done in the note; the step in progress `tone="running"`:
+
+```visual
+<Timeline>
+  <Item when="1" title="Tool and checks" note="src/display.ts · done when the checks catch a boxed paragraph" />
+  <Item when="2" title="The Page panel" note="ui/src/PagePanel.tsx · can run with 3" />
+  <Item when="3" title="Composer chips" note="ui/src/Composer.tsx · can run with 2" />
+</Timeline>
+```
+
+Before and after side by side, when the structure changes:
+
+```visual
+<Row>
+  <Card title="Before">
+    <Card icon="server" title="UI and pages on one origin" />
+  </Card>
+  <Card title="After" tone="accent">
+    <Card icon="server" title="UI on its origin" />
+    <Card icon="globe" title="Pages on a second origin" />
+  </Card>
+</Row>
+```
+
+## On a page
+
+Steps as an `ol`, risks in a `dl.c-risks`, open questions as `<c-decision>` blocks, implementation notes in a closed `<details>` under their step.
+
+### Visuals that fit
 
 **Before and after in words** fit a `table.c-compare` (one row per property). **Before and after drawn, side by side,** in the same layout: new parts outlined in the accent, removed parts dashed.
 
@@ -58,7 +99,7 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 </style>
 ```
 
-## Skeleton
+### Skeleton
 
 ```html
 <!doctype html>

@@ -1,4 +1,4 @@
-# Explanation page
+# Explanation
 
 For how something works, why something happened, or what an investigation found. Also for research findings.
 
@@ -10,7 +10,7 @@ The answer in one sentence (the cause, the mechanism, the finding), the one fact
 
 - **Only the slice that matters:** the path through the system that explains this answer, not the whole system.
 - **The mechanism drawn** where it has a shape: a flow, a sequence, numbers over time.
-- **The code that proves it,** a few lines with `<c-code>`, each with one sentence on what it shows.
+- **The code that proves it,** a few lines with the ones that matter marked, each excerpt with one sentence on what it shows.
 - Several findings get IDs (`F1`, `F2`); findings that compare go in aligned rows, findings that connect in a diagram.
 
 ## Ends with
@@ -23,7 +23,45 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 - Facts and guesses mixed in one list, or a guess that reads like a fact.
 - A diagram of the whole architecture when one path matters.
 
-## Visuals that fit
+## In a reply
+
+The answer in a sentence, then the path that explains it, with the step that goes wrong marked:
+
+```visual
+<Column arrows>
+  <Card icon="monitor" title="Browser" />
+  <Card icon="server" title="API" arrow="order + token" />
+  <Card icon="key-round" title="Auth" tone="bad" arrow="still valid?">The token expired; the retry skips the refresh</Card>
+</Column>
+```
+
+Then the lines that prove it, under the sentence they prove:
+
+```visual
+<Code file="src/agent.ts" line="382" mark="383">
+const total = result.total_cost_usd ?? this.lastTotalCost;
+const turnCost = total - this.lastTotalCost;
+</Code>
+```
+
+Findings with how each was checked; the evidence folds open:
+
+```visual
+<Card icon="search" title="Why resumed chats cost twice">
+  <Card icon="circle-check" tone="ok" title="F1 The base is zero after a resume" meta="seen in a run">
+    <More>A resumed process starts from the restored total, and the first turn subtracts 0.</More>
+  </Card>
+  <Card icon="circle-help" title="F2 Keep-warm pings add to it" meta="a guess" />
+</Card>
+```
+
+Numbers to scale when a number is the point: `Bars`, with the wrong one `tone="bad"`. A sequence between more than three parties, or with loops, is a ```mermaid sequence diagram.
+
+## On a page
+
+The mechanism drawn or stepped through (`<c-steps>`), the code with `<c-code>`, findings in a `dl.c-facts`.
+
+### Visuals that fit
 
 **A sequence to step through**, for how a request flows or how a bug happens (define the `#arrow` marker once in `<defs>`).
 
@@ -68,7 +106,7 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 </style>
 ```
 
-## Skeleton
+### Skeleton
 
 ```html
 <!doctype html>

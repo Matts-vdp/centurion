@@ -36,6 +36,7 @@
     "test:schedule": "node --import tsx --test scripts/test-schedule.mjs",
     "test:bake": "node --import tsx --test scripts/test-bake.mjs",
     "test:pages": "node --import tsx --test scripts/test-pages.mjs",
+    "test:guide": "node --import tsx --test scripts/test-guide.mjs",
     "check:docs": "tsx src/check-docs.ts",
     "release": "npm version",
     "preversion": "node scripts/release-check.mjs && npm run typecheck && npm run check:docs",

@@ -1,10 +1,10 @@
-# Review page
+# Review
 
 For a review of a change, a pull request, a design or a document.
 
 ## Opens with
 
-The verdict in one line (ready, ready after fixes, not ready), the one to three findings that decide it, each a single line linking to its place, and the assumptions the verdict rests on.
+The verdict in one line (ready, ready after fixes, not ready), the one to three findings that decide it, and the assumptions the verdict rests on.
 
 ## Body
 
@@ -12,21 +12,51 @@ Findings by severity, blocking ones first. Each finding:
 - has an ID (`R1`, `R2`);
 - starts with what is wrong, in a few words, then what breaks, for whom, when;
 - says whether it was seen in a test or run, or read from the code only;
-- sits next to its code, with `<c-code>` and the line marked;
-- ends with the fix, or a `<c-decision>` when there is a real choice.
+- sits next to its code, with the line marked;
+- ends with the fix, or a question when there is a real choice.
 
 Severity is a word (`Blocks`, `Should fix`, `Minor`), not only a colour. Minor points (naming, style) go in one compact list at the end. Praise only what is worth keeping or copying.
 
 ## Ends with
 
-What to check by hand (what you couldn't run or see), and what was not reviewed. When the user replies about findings, the next version answers every ID: fixed, deferred or rejected, with a reason.
+What to check by hand (what you couldn't run or see), and what was not reviewed. When the user replies about findings, the next answer covers every ID: fixed, deferred or rejected, with a reason.
 
 ## Pitfalls
 
 - Every finding the same size, so the blocking one drowns.
 - A finding that reads as certain when you only read the code.
 
-## Visuals that fit
+## In a reply
+
+The verdict in a sentence, then one Card per finding that matters, with its severity as the badge, how it was seen as meta, and the code in its More:
+
+```visual
+<Card title="R1 The retry skips the token refresh" badge="Blocks" tone="bad" meta="seen in a test" link="file:src/api/retry.ts:43">
+  A retried checkout sends the expired token again, so the second try fails too.
+  <More>The fix: call refresh() before the retry.
+    <Code file="src/api/retry.ts" line="42" mark="43">
+if (res.status === 401) {
+  return send(req);
+}
+    </Code>
+  </More>
+</Card>
+```
+
+Minor points as one compact list of rows:
+
+```visual
+<Card title="Minor">
+  <Card icon="pencil" title="R4 retryCount is a limit; call it maxRetries" />
+  <Card icon="pencil" title="R5 The 401 branch has no test" />
+</Card>
+```
+
+## On a page
+
+One `<article>` per finding with an `h3` that carries its ID, the code with `<c-code>` and the line marked, a `<c-decision>` where there is a real choice.
+
+### Visuals that fit
 
 **Where on the path it goes wrong**, for a finding about flow: the request path as a row of nodes, the finding marked where it happens, with its ID.
 
@@ -62,7 +92,7 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
 </style>
 ```
 
-## Skeleton
+### Skeleton
 
 ```html
 <!doctype html>

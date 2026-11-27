@@ -1,3 +1,14 @@
+# Writing a page
+
+A page is an HTML document beside the chat that the user reads, answers and comments on across turns. Write it in `.centurion/pages/<name>.html` unless the repo's instructions name another place, then call `show_page`.
+
+- **One page per topic.** On follow-ups, edit the same file in place; rewrite it only when it becomes a different page, and even then keep its `<style>`. To remove or replace a long section, don't send its old text to Edit: delete its lines (from your last Read) with one shell command, then insert only the new part.
+- **The first screen** says what the page is about and what you ask. About 500 words of prose per page; past about two screens, a `<c-contents>` on the first screen shows its shape.
+- **Folding** is a closed `<details>`, only for what is optional (sources, raw output, edge cases).
+- **Stable names** carry over to the chat: refer to options and findings there with their letter or ID and a word of title ("B, in Redis").
+- **Then** fix what `show_page`'s warnings name. In your reply, say in one line what the page holds and what you need from the user; don't repeat the page.
+- **Keeping a page** for others (in `docs/`, say): `export_page({ path, to })` writes a standalone copy that opens without Centurion; don't copy the file yourself.
+
 # The kit's components
 
 The kit already handles the bar at the bottom (Use and Comment modes, the count of answers and notes), the summary of answers, Copy answers, comment mode, the look of choices, and the marks on blocks that changed since the last version. Don't write any of these.
@@ -86,20 +97,8 @@ The kit styles these, so they need no CSS of your own:
 
 `c-facts` aligns labels and values (the why and the case against, goal and change, checked findings). In `c-compare`, the last column is the point; `<ins>` marks what changed and `<del>` what goes.
 
-## Hues on your own elements
-
-Inside an element with one of these attributes, `var(--hue-bg)` fills shapes and `var(--hue-fg)` colours text and lines (SVG included):
-- `data-repo="auth"`: the repo's hue from the app (the folder name). Use it on every repo name, bar or lane.
-- `data-option="redis"`: that option's hue; `data-option="cache:redis"` when two questions share an option key.
-- `data-hue="0"` to `"5"`: for anything else (lanes, actors).
-
-```html
-<span class="repo" data-repo="auth">auth</span>
-<style>.repo { color: var(--hue-fg); }</style>
-```
-
 ## Your own components
 
 Semantic HTML, classes, tokens, no inline colours. A custom widget that gives an answer (a slider, a ranking) reports it with `CenturionKit.answer(key, question, text)` once the user settles (on `change`), with text that reads alone ("Retry limit: 3 attempts"); a repeated `key` replaces the earlier answer, an empty `text` clears it. To restore it after a reload, read `CenturionKit.answers()` inside `CenturionKit.whenReady(fn)`.
 
-A component other pages could use can be saved as a file in `.centurion/pages/kit/`, starting with a one-line comment that says what it is. `page_guide` lists the saved ones; a page uses one by copying its markup, styles and script in (there is no import).
+A component other pages could use can be saved as a file in `.centurion/pages/kit/`, starting with a one-line comment that says what it is. `visual_guide` lists the saved ones; a page uses one by copying its markup, styles and script in (there is no import).

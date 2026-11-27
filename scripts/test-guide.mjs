@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const { assembleGuide, fillComponents, guideReader, partsFor, patternFor, GUIDE_PATTERNS } = await import('../src/guide.ts');
+const { describeVisualElements, parseVisual, VISUAL_ELEMENTS } = await import('../src/visual.ts');
+const { guideDir } = await import('../src/paths.ts');
+
+const read = guideReader([guideDir]);
+const none = new Set();
+
+test('the components reference lists every element and attribute of the parser', () => {
+  const { elements } = describeVisualElements();
+  for (const e of Object.values(VISUAL_ELEMENTS)) {
+    assert.ok(elements.includes(`<${e.tag}>`), e.tag);
+    for (const a of Object.keys(e.attrs)) assert.ok(elements.includes(`\`${a}\``), `${e.tag} ${a}`);
+  }
+  const filled = fillComponents(readFileSync(path.join(guideDir, 'components.md'), 'utf8'));
+  assert.ok(!/\{\{\w+\}\}/.test(filled), 'every placeholder is filled');
+  assert.ok(filled.includes('square-function'), 'the icons');
+});
+
+test('every visual example in the guide parses without errors or warnings', () => {
+  const files = ['components.md', 'writing.md', ...readdirSync(path.join(guideDir, 'patterns')).map((f) => `patterns/${f}`)];
+  let count = 0;
+  for (const f of files) {
+    const text = readFileSync(path.join(guideDir, f), 'utf8');
+    for (const m of text.matchAll(/^```visual[^\n]*\n([\s\S]*?)^```$/gm)) {
+      const parsed = parseVisual(m[1]);
+      assert.deepEqual(parsed.errors, [], `${f}: ${m[1].slice(0, 60)}`);
+      assert.deepEqual(parsed.warnings, [], `${f}: ${m[1].slice(0, 60)}`);
+      count++;
+    }
+  }
+  assert.ok(count >= 12, `found ${count} examples`);
+});
+
+test('every pattern has a reply part and a page part with a skeleton', async () => {
+  for (const p of GUIDE_PATTERNS) {
+    const text = await read(`patterns/${p}`);
+    assert.match(text, /^## In a reply$/m, p);
+    assert.match(text, /^## On a page$/m, p);
+    const reply = patternFor(text, 'reply');
+    const page = patternFor(text, 'page');
+    assert.ok(reply.includes('## In a reply') && !reply.includes('## On a page') && !reply.includes('<!doctype html>'), p);
+    assert.ok(page.includes('## On a page') && page.includes('<!doctype html>') && !page.includes('## In a reply'), p);
+    assert.ok(reply.includes('## Opens with') && page.includes('## Opens with'), p);
+  }
+});
+
+test('parts per target', () => {
+  assert.deepEqual(partsFor({}), ['writing', 'components']);
+  assert.deepEqual(partsFor({ html: true }), ['writing', 'components', 'html']);
+  assert.deepEqual(partsFor({ target: 'page' }), ['writing', 'html', 'page']);
+});
+
+test('the shared parts go out once per conversation', async () => {
+  const first = await assembleGuide({ task: 'compare two caches', pattern: 'decision' }, none, read);
+  assert.deepEqual(first.sent, ['writing', 'components']);
+  assert.match(first.text, /^For: compare two caches/);
+  assert.ok(first.text.includes('# Writing an explanation'));
+  assert.ok(first.text.includes('<Card>'), 'the generated element list');
+  assert.ok(first.text.includes('## In a reply') && !first.text.includes('## On a page'));
+
+  const sent = new Set(first.sent);
+  const second = await assembleGuide({ task: 'a plan', pattern: 'plan' }, sent, read);
+  assert.deepEqual(second.sent, []);
+  assert.ok(!second.text.includes('# Writing an explanation'));
+  assert.match(second.text, /The writing rules and the components are the ones from your earlier visual_guide call/);
+  assert.ok(second.text.includes('# Plan'));
+
+  const html = await assembleGuide({ task: 'a drawing', html: true }, sent, read);
+  assert.deepEqual(html.sent, ['html']);
+  assert.ok(html.text.includes('# Designing HTML') && !html.text.includes('# Writing an explanation'));
+
+  const full = await assembleGuide({ task: 'again', full: true }, sent, read);
+  assert.deepEqual(full.sent, ['writing', 'components']);
+  assert.ok(!/earlier visual_guide call/.test(full.text));
+});
+
+test('a page gets the design and page parts, the skeleton and the saved components', async () => {
+  const out = await assembleGuide({ task: 'a review', pattern: 'review', target: 'page' }, new Set(['writing']), read, '# Saved components\n\nNone yet.');
+  assert.deepEqual(out.sent, ['html', 'page']);
+  assert.match(out.text, /^The page is for: a review\nWrite it to \.centurion\/pages/);
+  assert.match(out.text, /The writing rules are the ones from your earlier/);
+  for (const part of ['# Designing HTML', '# Writing a page', '<c-decision', '# Review', '### Skeleton', '# Saved components']) assert.ok(out.text.includes(part), part);
+  assert.ok(!out.text.includes('# Visual components') && !out.text.includes('## In a reply'));
+});
+
+test("a chat's replacement wins, per file", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'centurion-guide-'));
+  try {
+    mkdirSync(path.join(dir, 'patterns'));
+    writeFileSync(path.join(dir, 'writing.md'), '# Our house rules');
+    writeFileSync(path.join(dir, 'patterns', 'plan.md'), '# Our plans\n\n## In a reply\n\nTimelines.\n\n## On a page\n\nNone.');
+    const out = await assembleGuide({ task: 't', pattern: 'plan' }, none, guideReader([dir, guideDir]));
+    assert.ok(out.text.includes('# Our house rules') && !out.text.includes('# Writing an explanation'));
+    assert.ok(out.text.includes('# Visual components'), 'the packaged components');
+    assert.ok(out.text.includes('Timelines.') && !out.text.includes('None.'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

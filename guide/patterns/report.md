@@ -1,4 +1,4 @@
-# Report page
+# Report
 
 For what several tracks, experts or steps did: the end of a round, a status update, the result of a long task.
 
@@ -8,23 +8,41 @@ Three lines, each starting with its state: what is **done**, what is **not done*
 
 ## Body
 
-- **One row per track or item:** an ID (`T1`, `T2`), its name, its repo with `data-repo`, its state as a `span.c-state`, the result in one line, and a link to its findings or branch. Numbers that matter (duration, cost, tests passed) in a mono column on the right.
+- **One row per track or item:** an ID (`T1`, `T2`), its name, its repo, its state, the result in one line, and a link to its findings, branch or expert. Numbers that matter (duration, cost, tests passed) on the right.
 - Rows in the order the reader acts on them: needs you, failed, running, done.
-- Detail only where it changes what the user does next; the rest behind the link or in a closed `<details>`.
+- Detail only where it changes what the user does next; the rest behind the link.
 - When timing matters (what ran in parallel, what waited), draw it.
 - A result resting on something an expert assumed and didn't check says so in its row ("assumes the old token format is gone").
 
 ## Ends with
 
-The next steps, each one line saying who does it. A choice among them is a `<c-decision>`.
+The next steps, each one line saying who does it. A choice among them is a question.
 
 ## Pitfalls
 
-- Copying each expert's findings into the page. Summarise in a line and link.
-- Hue for repos and states on the same element.
+- Copying each expert's findings into the reply or page. Summarise in a line and link.
+- A repo's hue and a state's colour on the same element.
 - Leaving out what failed, or burying it under what went well.
 
-## Visuals that fit
+## In a reply
+
+The three state lines as text, then one row per track:
+
+```visual
+<Card title="Round 2: token refresh" meta="3 tracks">
+  <Card icon="circle-alert" title="T3 Checkout retry" repo="web" badge="Needs you" meta="8 min" link="expert:web-retry">Asks whether retries may refresh twice</Card>
+  <Card tone="running" title="T2 API reads the new token" repo="api" meta="12 min" link="expert:api-token" />
+  <Card tone="ok" title="T1 New token format" repo="auth" meta="12 min" link="expert:auth-token">Done; assumes no client reads the old format</Card>
+</Card>
+```
+
+When the story is the timing, a Timeline of what started and ended when.
+
+## On a page
+
+Rows as a grid with `span.c-state` for the state and `data-repo` on repo names; the next steps as an `ol`, a choice among them a `<c-decision>`.
+
+### Visuals that fit
 
 **Tracks on a time axis, to scale**, when the round's story is its timing: each bar from the track's start to its end in the repo's hue, the state as a dot with a word on the right, and a gap before a bar for what it waited for.
 
@@ -47,7 +65,7 @@ The next steps, each one line saying who does it. A choice among them is a `<c-d
 </style>
 ```
 
-## Skeleton
+### Skeleton
 
 ```html
 <!doctype html>

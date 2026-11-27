@@ -1,111 +1,42 @@
-import { readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { packageVersion, pagesGuideDir } from './paths.js';
+import { guideDir, packageVersion } from './paths.js';
+import { assembleGuide, GUIDE_PATTERNS, GUIDE_TARGETS, guideReader, type GuidePart, type GuideRequest } from './guide.js';
 import { checkPage } from './pagecheck.js';
 import { exportPage, exportTarget, MAX_PAGE_BYTES, recordVersion, servePage, type LayoutIssue, type LayoutReport } from './pages.js';
 import { resolveInside } from './files.js';
 import type { Manager } from './manager.js';
 import type { AgentRecord } from './types.js';
-import { formatIssues, parseVisual, splitFileLink, VISUAL_ICONS, VISUAL_LIMITS, VISUAL_TONES, walkVisual, type VisualCode, type VisualIssue, type VisualNode } from './visual.js';
+import { formatIssues, parseVisual, splitFileLink, walkVisual, type VisualCode, type VisualIssue, type VisualNode } from './visual.js';
 
-const L = VISUAL_LIMITS;
-
-const DESCRIPTION = `Show the user a small visual in the chat, drawn in the app's own style. Use it when structure is the point: options side by side while planning, hypotheses and evidence while investigating, a flow, a result, a folder layout or call tree, what happened when, a few numbers. Don't use it for decoration, for a single fact, or instead of an answer. The visual and your text are read together, so don't say things twice: let the visual carry the structure (the options, steps, items, numbers) and don't list or restate them in your text. Your text says what the visual can't: what it means, why, your recommendation, what you need from the user, what happens next. Refer to it briefly ("the second option") instead of repeating it. It returns at once; carry on with your reply. For bigger diagrams (many nodes, arrows that loop back, sequence diagrams, state machines, data models, charts with axes, pies, gantt), write a \`\`\`mermaid code block in your reply instead; the app renders it.
-
-Markup: JSX-like, but only string attributes and flags, never code expressions.
-Boxes
-- <Column> stacks children, <Row> puts them side by side (at most ${L.rowChildren}; they stack on narrow screens). The flag arrows draws an arrow from each child to the next. A Row directly inside an arrowed Column is a branch: the arrow fans out to each of its children.
-- <Card title="…"> a box. Text inside the tag is its body (plain text, \`code\` allowed, under ${L.text} characters). Cards inside a card become its rows (no box of their own): use that for lists, findings, pros and cons. Optional: icon, tone, badge="short tag", meta="quiet text on the right" (a time, a size, file.ts:42), value="42" (a key number; the title becomes its label) with change="+3%", progress="60" or "3/5", repo="repo name", link, arrow.
-- arrow="label" labels the arrow coming INTO that element from the previous sibling (so never on the first child), or on each child of a branch Row its own arrow. Keep labels under ${L.arrow} characters.
-Lines
-- <Tree> with nested <Item title="…">: folder layouts, call trees, component trees, the shape of a config. The user can fold items that have children; the flag collapsed starts one folded. Text inside an Item is a short note.
-- <Timeline> with <Item when="10:42" title="…">: what happened or what comes next (an incident, a run, the PRs of a plan). Items after the one with tone="running" show as still to come. Items don't nest here.
-- Item also takes icon, tone, meta and link; its note can also be note="…".
-Details and evidence
-- <More> inside a Card or an Item: details the user opens with a click (reasoning, evidence), so lists stay short. Text and <Code> only, under ${L.more} characters of text.
-- <Code file="src/a.ts" line="40" mark="42">…</Code>: an excerpt of at most ${L.codeLines} lines, written as is (no escaping) up to </Code>. file lets the user open it; line is the file's line number of the first line; mark ("42", "42-44") highlights the lines that matter, in the same numbers. lang="diff" colours +/- lines. Copy the lines from the file: they are checked against it.
-Other
-- <Bars title="…" unit="ms"> with <Bar label="…" value="420" />: a few numbers compared (at most ${L.bars}).
-- <Image src="file:shots/a.png" caption="…" />: an image from your folder, such as a screenshot you took.
-Shared
-- tone: ${VISUAL_TONES.join(', ')} (no tone means neutral). Use it only for meaning: ok = done/good, bad = failed/risk/the cause, warn = caution, running = in progress, accent = the recommended or new thing. Never pick colours yourself.
-- link: file:<path> or file:<path>:<line> (relative to your folder; only for code that exists, so leave it off for planned files and library code), expert:<name> (one of your experts, or your chat), or an https URL. The user can click it.
-- icon: one of ${VISUAL_ICONS.join(', ')}.
-Limits: ${L.depth} levels of boxes, trees ${L.treeDepth} deep, ${L.elements} elements, titles under ${L.title} characters. Several elements at the top level stack.
-
-Examples:
-<Column arrows>
-  <Card icon="monitor" title="Web app">Sends the login form</Card>
-  <Card icon="key-round" title="Auth service" repo="auth" arrow="POST /login">Checks the password, issues a token</Card>
-  <Row>
-    <Card icon="server" title="API" arrow="valid token" />
-    <Card icon="circle-x" title="401 page" tone="bad" arrow="expired" />
-  </Row>
-</Column>
-
-Planning, options and how it lands:
-<Row>
-  <Card title="Refresh in the API client" badge="Recommended" tone="accent">
-    One place catches every 401 and retries once.
-    <Card icon="check" tone="ok" title="Callers don't change" />
-    <Card icon="x" tone="bad" title="The client learns about auth" />
-    <More>The client already sets the headers, so it holds the token anyway.</More>
-  </Card>
-  <Card title="Refresh in a React hook">
-    <Card icon="check" tone="ok" title="Easy to follow per screen" />
-    <Card icon="x" tone="bad" title="Misses background requests" />
-  </Card>
-</Row>
-<Timeline>
-  <Item when="PR 1" title="Shared refresh in the API client" />
-  <Item when="PR 2" title="Remove the per-screen refreshes" />
-</Timeline>
-
-Investigating, hypotheses with evidence and the call tree:
-<Card icon="search" title="Why users stay signed in after logout" badge="1 confirmed">
-  <Card icon="bug" tone="bad" title="A refresh in flight writes the cookie back" meta="confirmed">
-    <More>logout() cancels the refresh but doesn't wait for it.
-      <Code file="src/auth/logout.ts" line="40" mark="42">
-export function logout() {
-  session.clear();
-  refresh.cancel();
-}
-      </Code>
-    </More>
-  </Card>
-  <Card icon="x" title="Cookie path mismatch" meta="ruled out" />
-</Card>
-<Tree>
-  <Item icon="square-function" title="logout()" link="file:src/auth/logout.ts:40">
-    <Item tone="bad" title="refresh.cancel()" link="file:src/auth/refresh.ts:88">Never awaited</Item>
-    <Item title="router.push('/login')" meta="library" />
-  </Item>
-</Tree>`;
+const VISUAL_DESCRIPTION = `Show the user a visual in the reply, drawn in the app's own style from markup (Row, Column, Card, Tree, Timeline, Item, More, Code, Bars, Image). It returns at once; carry on with your explanation. Call visual_guide before your first visual in a conversation: it has the markup and the writing rules.`;
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
 
-/** The page patterns `page_guide` knows (guide/pages/<pattern>.md). */
-export const PAGE_PATTERNS = ['decision', 'plan', 'explanation', 'review', 'report'] as const;
-
 /** How long show_page waits for an open panel to render the page and measure it. */
 export const LAYOUT_WAIT_MS = 8000;
 
-const PAGE_DESCRIPTION = readFileSync(path.join(pagesGuideDir, 'base.md'), 'utf8').trim();
+const PAGE_DESCRIPTION = `Opens an HTML page you wrote in a panel beside the chat. The user reads it, picks options and comments on it; their answers and notes come with their next message.
 
-const GUIDE_DESCRIPTION = `Returns the guide for writing a page before you call show_page: the design rules, the kit's components, and the pattern for this kind of page with its skeleton (as text: copy it into your file and fill it in). Patterns: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). Call it once per page, before writing it. The design rules and components come only on the first call in a conversation; pass full: true when you no longer have them.`;
+**When.** When the user asks for a page. Unasked, only when it clearly beats a reply: a decision, a plan, an investigation, a review, a report on several tracks. Replies under about 150 words stay replies, and a picture or two goes in the reply as a visual.
+
+**First** call \`visual_guide({ task, pattern, target: "page" })\`: it returns the writing and design rules, the kit's components and the pattern with its skeleton. Write the page in \`.centurion/pages/<name>.html\` unless the repo's instructions name another place.
+
+**Then** fix what the result's warnings name, by editing the page in place. In your reply, say in one line what the page holds and what you need from the user; don't repeat the page.`;
+
+const GUIDE_DESCRIPTION = `Returns the guide for explaining with visuals and pages: the writing rules and the components reference (the visual markup), plus what you ask for. Call it before your first visual or page in a conversation, and again for a pattern or a page. The shared parts come only on the first call in a conversation; pass full: true when you no longer have them.`;
 
 const EXPORT_DESCRIPTION = `Writes a standalone copy of a page to keep or share, such as a plan to commit in docs/: one HTML file that opens in any browser without Centurion (the kit inlined, <c-code> excerpts baked as the lines are now). The answers the user has given on the page go along as current choices a reader can still change; notes and earlier versions stay out. The copy is generated: to change it, edit the page and export again.`;
 
-/** `show_visual`, `show_page`, `page_guide` and `export_page` (the `display` server's tools). Links are checked against that agent's experts and folders. */
+/** `show_visual`, `show_page`, `visual_guide` and `export_page` (the `display` server's tools). Links are checked against that agent's experts and folders. */
 export function displayTools(manager: Manager, agentId: string) {
   return [
   tool(
     'show_visual',
-    DESCRIPTION,
+    VISUAL_DESCRIPTION,
     {
       title: z.string().optional().describe('A few words above the visual. Optional.'),
       markup: z.string().describe('The visual markup.'),
@@ -120,10 +51,11 @@ export function displayTools(manager: Manager, agentId: string) {
         warnings.push(...checked.warnings);
       }
       if (errors.length) {
-        return text(`The visual was not shown. Fix these and call show_visual again:\n${formatIssues(errors)}`, true);
+        const guide = guideCalled(manager, agentId) ? '' : '\nCall visual_guide first: it has the markup.';
+        return text(`The visual was not shown. Fix these and call show_visual again:\n${formatIssues(errors)}${guide}`, true);
       }
       const notes = warnings.length ? `\nNotes (it was shown anyway):\n${formatIssues(warnings)}` : '';
-      return text(`Shown to the user. Don't repeat its contents in your text; add only what it doesn't say.${notes}`);
+      return text(`Shown to the user. Carry on with your explanation: what it means, without restating it.${notes}`);
     },
   ),
   tool(
@@ -136,14 +68,19 @@ export function displayTools(manager: Manager, agentId: string) {
     async (args) => showPage(manager, agentId, args.path, args.title),
   ),
   tool(
-    'page_guide',
+    'visual_guide',
     GUIDE_DESCRIPTION,
     {
-      pattern: z.enum(PAGE_PATTERNS).describe('The kind of page.'),
-      task: z.string().describe('One line on what the page is for, such as "compare two caching options for the auth repo".'),
-      full: z.boolean().optional().describe('Send the design rules and components again (after a summary, or in a subagent that never got them).'),
+      task: z.string().describe('One line on what you are explaining, such as "compare two caching options for the auth repo".'),
+      pattern: z
+        .enum(GUIDE_PATTERNS)
+        .optional()
+        .describe("Adds the pattern for this kind of explanation: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). A short answer with one visual needs none."),
+      target: z.enum(GUIDE_TARGETS).optional().describe("reply (the default): visuals in your reply. page: a page for show_page; adds the design rules, the page rules, the kit's components and the skeleton."),
+      html: z.boolean().optional().describe('Adds the design rules for HTML you write yourself (typography, layout, colour, raw SVG and charts). Implied by target: "page".'),
+      full: z.boolean().optional().describe('Send the shared parts again (after a summary, or in a subagent that never got them).'),
     },
-    async (args) => text(await pageGuide(manager, agentId, args.pattern, args.task, args.full === true)),
+    async (args) => text(await visualGuide(manager, agentId, args)),
   ),
   tool(
     'export_page',
@@ -275,35 +212,31 @@ function layoutText(report: LayoutReport | null, nobody: boolean): string {
   return `Layout at ${at}, measured in the real render. Fix these:\n${lines.join('\n')}`;
 }
 
-/**
- * `page_guide`: the design rules, the components and the pattern (the chat's own replacements first), and saved
- * components. The rules and components go out once per session (`Manager.pageGuideSent`), unless `full`.
- */
-async function pageGuide(manager: Manager, agentId: string, pattern: string, task: string, full: boolean): Promise<string> {
-  const { prompts, chat } = manager.pageFoldersOf(agentId);
-  const read = async (name: string) => {
-    for (const dir of [path.join(prompts, 'pages'), pagesGuideDir]) {
-      try {
-        return (await readFile(path.join(dir, `${name}.md`), 'utf8')).trim();
-      } catch {
-        // the next one
-      }
-    }
-    return '';
-  };
+/** Whether this agent's conversation got the guide (`visual_guide`) already. */
+export function guideCalled(manager: Manager, agentId: string): boolean {
   const session = manager.get(agentId).sessionId;
-  const general = full || !session || manager.pageGuideSent.get(agentId) !== session;
-  const [design, components, body] = await Promise.all([general ? read('design') : '', general ? read('components') : '', read(pattern)]);
-  if (general && session) manager.pageGuideSent.set(agentId, session);
-  const saved = await savedComponents(chat);
-  const kit = saved.length
-    ? `# Saved components\n\nIn .centurion/pages/kit/ of the chat's folder. Reuse them when they fit (copy their markup, styles and script into the page):\n${saved.map((s) => `- ${s.file}${s.summary ? `: ${s.summary}` : ''}`).join('\n')}`
-    : '# Saved components\n\nNone yet in .centurion/pages/kit/.';
-  const intro = `The page is for: ${task.trim()}\nWrite it to .centurion/pages/<name>.html (unless the repo's instructions name another place), then call show_page.`;
-  const again = general
-    ? ''
-    : "The design rules and the kit's components are the ones from your earlier page_guide call in this conversation, unchanged. If you no longer have them (after a summary, or in a subagent), call page_guide again with full: true.";
-  return [intro, again, design, components, body, kit].filter(Boolean).join('\n\n---\n\n');
+  return !!session && manager.guideSent.get(agentId)?.session === session;
+}
+
+/**
+ * `visual_guide`: the guide's parts (the chat's own replacements in `<prompts>/guide/` first) and, for a page, the
+ * saved components. Shared parts go out once per session (`Manager.guideSent`), unless `full`.
+ */
+async function visualGuide(manager: Manager, agentId: string, req: GuideRequest): Promise<string> {
+  const { prompts, chat } = manager.pageFoldersOf(agentId);
+  const session = manager.get(agentId).sessionId;
+  const record = manager.guideSent.get(agentId);
+  const sent = session && record?.session === session ? record.parts : new Set<GuidePart>();
+  let saved = '';
+  if (req.target === 'page') {
+    const kit = await savedComponents(chat);
+    saved = kit.length
+      ? `# Saved components\n\nIn .centurion/pages/kit/ of the chat's folder. Reuse them when they fit (copy their markup, styles and script into the page):\n${kit.map((s) => `- ${s.file}${s.summary ? `: ${s.summary}` : ''}`).join('\n')}`
+      : '# Saved components\n\nNone yet in .centurion/pages/kit/.';
+  }
+  const out = await assembleGuide(req, sent, guideReader([path.join(prompts, 'guide'), guideDir]), saved);
+  if (session) manager.guideSent.set(agentId, { session, parts: new Set([...sent, ...out.sent]) });
+  return out.text;
 }
 
 /** Files in the chat's `.centurion/pages/kit/`, each with its first comment or heading as a summary, and the c- tags it defines. */
