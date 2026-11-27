@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { copyFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { bakePage } from './bake.js';
-import { FileError, isInside, resolveInside } from './confine.js';
+import { bakePage, type BakeResult, type PageAnswer } from './bake.js';
+import { FileError, isInside, resolveInside, toPosix } from './confine.js';
 
 /**
  * Pages (docs/pages-research.md 5): HTML files an agent writes and opens beside the chat with `show_page`.
@@ -14,7 +14,11 @@ import { FileError, isInside, resolveInside } from './confine.js';
  *   baked from the agent's folder, and elements carry `data-c-line` source lines. The file on disk stays as written.
  * - Layout checks: after `show_page`, the tool waits briefly for an open panel to render the page and report what
  *   it measured.
+ * - Export: a standalone copy of a page (`exportPage`), downloaded from the panel or written by `export_page`, with
+ *   the answers the panel last reported for it.
  */
+
+export type { PageAnswer } from './bake.js';
 
 /** The largest page `show_page` accepts and the server serves. */
 export const MAX_PAGE_BYTES = 600 * 1024;
@@ -153,6 +157,48 @@ export async function servePage(file: string, roots: string[]): Promise<{ html: 
   return { html: `${baked.html.slice(0, at)}\n${meta}${baked.html.slice(at)}`, warnings: baked.warnings };
 }
 
+// ---------- the standalone copy (docs/visual-blocks-plan.md 3.10) ----------
+
+/** The page (or one of its versions) as a file of its own: no bridge, no line marks, `answers` as current choices. */
+export async function exportPage(file: string, roots: string[], answers: PageAnswer[] = []): Promise<BakeResult> {
+  if ((await stat(file)).size > MAX_PAGE_BYTES) throw new FileError(413, `The page is larger than ${MAX_PAGE_BYTES / 1024} KB`);
+  return bakePage(await readFile(file, 'utf8'), { readFile: (rel) => readFromRoots(roots, rel), answers });
+}
+
+/**
+ * Where `export_page` may write a copy: an .html path inside one of the roots (no link on the way leads out), and
+ * not among the pages in a .centurion/pages/ folder. A relative path is relative to the first root.
+ */
+export async function exportTarget(roots: string[], to: string): Promise<{ file: string; exists: boolean }> {
+  const file = path.resolve(roots[0], to);
+  const root = roots.map((r) => path.resolve(r)).find((r) => isInside(r, file) && path.relative(r, file) !== '');
+  if (!root) throw new FileError(403, `${to} is outside your folder${roots.length > 1 ? 's' : ''}.`);
+  if (!/\.html$/i.test(file)) throw new FileError(400, `${to}: the copy is an .html file, so "to" must end in .html.`);
+  const parts = path.relative(root, file).split(path.sep);
+  // Windows reads "dir." as "dir" and "a:b" as a stream of "a".
+  if (process.platform === 'win32' && parts.some((p) => p.includes(':') || /[. ]$/.test(p))) throw new FileError(400, `${to} is not a valid file path.`);
+
+  // The deepest part that exists (a link counts, even one that leads nowhere) must resolve inside the root.
+  let depth = parts.length;
+  while (depth > 0 && !(await lstat(path.join(root, ...parts.slice(0, depth))).then(() => true, () => false))) depth--;
+  let real: string;
+  try {
+    real = await realpath(await resolveInside(root, parts.slice(0, depth).join('/')));
+  } catch (err) {
+    if (err instanceof FileError && err.status === 403) throw new FileError(403, `${to} leads outside your folder through a link.`);
+    throw new FileError(400, `${to}: it goes through a link that leads nowhere.`);
+  }
+  const exists = depth === parts.length;
+  const found = await stat(real);
+  if (exists && !found.isFile()) throw new FileError(400, `${to} is a folder, not a file.`);
+  if (!exists && !found.isDirectory()) throw new FileError(400, `${to}: part of that path is a file, not a folder.`);
+  const inPages = (p: string) => /(^|\/)\.centurion\/pages\//i.test(toPosix(p));
+  if (inPages(file) || inPages(path.join(real, ...parts.slice(depth)))) {
+    throw new FileError(400, `${to} is inside .centurion/pages/, where the pages themselves live. Keep a copy elsewhere, such as docs/.`);
+  }
+  return { file, exists };
+}
+
 /** A <c-code> file, relative to the agent's folder (then its other roots). */
 async function readFromRoots(roots: string[], rel: string): Promise<string> {
   let last: unknown = null;
@@ -170,10 +216,17 @@ async function readFromRoots(roots: string[], rel: string): Promise<string> {
 
 // ---------- the second origin ----------
 
+/** One file, however its path is written. */
+function pageKey(file: string): string {
+  const full = path.resolve(file);
+  return process.platform === 'win32' ? full.toLowerCase() : full;
+}
+
 export class PageHost extends EventEmitter<{ shown: [PageShown] }> {
   private readonly grants = new Map<string, Grant>();
   private readonly keyOf = new Map<string, string>();
   private readonly waits = new Map<string, (report: LayoutReport) => void>();
+  private readonly answers = new Map<string, PageAnswer[]>();
   private server: http.Server | null = null;
   port = 0;
   /** How many UIs are connected (set by the API server); with none, nothing can render a page. */
@@ -197,6 +250,19 @@ export class PageHost extends EventEmitter<{ shown: [PageShown] }> {
   close(): void {
     this.server?.close();
     this.server = null;
+  }
+
+  /**
+   * The answers a panel shows on a page. Only the browser holds them (the sandboxed frame has no storage of its
+   * own), so the panel reports them here for the standalone copies; kept in memory until the manager stops.
+   */
+  keepAnswers(file: string, answers: PageAnswer[]): void {
+    if (answers.length) this.answers.set(pageKey(file), answers);
+    else this.answers.delete(pageKey(file));
+  }
+
+  answersFor(file: string): PageAnswer[] {
+    return this.answers.get(pageKey(file)) ?? [];
   }
 
   /** The capability key for one file (a page or one of its kept versions). */

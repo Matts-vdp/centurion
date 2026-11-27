@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Reac
 import type { AgentRecord, LiveMessage } from './api';
 import { editedPath, fileLinks, joinPath } from './fileStore';
 import { splitFileLink } from '../../src/visual';
-import { CloseIcon, OpenIcon, RefreshIcon } from './icons';
+import { CloseIcon, DownloadIcon, OpenIcon, RefreshIcon } from './icons';
 import {
   layoutRequests,
   pageApi,
@@ -10,8 +10,10 @@ import {
   pagePanels,
   pageScroll,
   pageUrl,
+  reportAnswers,
   requestKey,
   samePage,
+  saveCopy,
   type PageInfo,
   type PagePanelState,
   type LayoutIssue,
@@ -61,6 +63,7 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
   const [info, setInfo] = useState<PageInfo | null>(null);
   const [doc, setDoc] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [reload, setReload] = useState(0);
   const [mode, setMode] = useState<Mode>('use');
   const [title, setTitle] = useState<string | null>(state.title);
@@ -79,6 +82,7 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
   }, []);
 
   useEffect(() => setTitle(state.title), [path, state.title]);
+  useEffect(() => setSaveError(''), [agent.id, path, state.version]);
 
   // Where the page is served (the key stays the same per file; `reload` reloads the frame).
   useEffect(() => {
@@ -178,7 +182,10 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
           if (isLive) {
             const input = pageInputs.find(agent.id, path);
             if (input?.notes.length) post({ type: 'notes', notes: input.notes });
-            if (input?.answers.length) post({ type: 'answers', answers: input.answers });
+            if (input?.answers.length) {
+              post({ type: 'answers', answers: input.answers });
+              reportAnswers(agent.id, path, input.answers); // again: the manager forgets them when it restarts
+            }
             if (shown && input && input.title !== shown) pageInputs.update(agent.id, path, { title: shown });
             if (input && JSON.stringify(input.questions ?? []) !== JSON.stringify(questions.current)) pageInputs.update(agent.id, path, { questions: questions.current });
           }
@@ -196,7 +203,10 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
           if (isLive && Array.isArray(m.notes)) pageInputs.update(agent.id, path, { notes: m.notes as never, title: t, version, questions: questions.current });
           break;
         case 'answers':
-          if (isLive && Array.isArray(m.answers)) pageInputs.update(agent.id, path, { answers: m.answers as never, title: t, version, questions: questions.current });
+          if (isLive && Array.isArray(m.answers)) {
+            pageInputs.update(agent.id, path, { answers: m.answers as never, title: t, version, questions: questions.current });
+            reportAnswers(agent.id, path, m.answers as never);
+          }
           break;
         case 'link':
           if (typeof m.link === 'string') followLink(m.link, t);
@@ -252,6 +262,14 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
     post({ type: 'mode', mode: next });
   };
 
+  /** The version shown, as a file of its own; the current one with the answers the page shows. */
+  const save = () => {
+    setSaveError('');
+    const answers = live ? (pageInputs.find(agent.id, path)?.answers ?? []) : null;
+    const file = info?.name ?? path.replace(/\\/g, '/').split('/').pop()!;
+    saveCopy(agent.id, path, state.version, answers, file).catch((err) => setSaveError(err instanceof Error ? err.message : String(err)));
+  };
+
   // The panel loads the document as srcdoc: the desktop app's browser blocks frames from another port. The pages
   // origin (a capability URL) is what "Open in a browser tab" uses.
   const tabUrl = info?.port ? pageUrl(info) : null;
@@ -298,11 +316,15 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
             <OpenIcon size={15} />
           </a>
         )}
-        <button className="icon-button" title="Close the page" aria-label="Close the page" onClick={() => pagePanels.close(pane)}>
+        <button className="icon-button" title="Save as HTML: a standalone copy that opens without Centurion" aria-label="Save the page as HTML" disabled={doc === null || !!error} onClick={save}>
+          <DownloadIcon size={15} />
+        </button>
+        <button className="icon-button page-close" title="Close the page" aria-label="Close the page" onClick={() => pagePanels.close(pane)}>
           <CloseIcon size={15} />
         </button>
       </div>
       {!live && <p className="page-note">Version {state.version}: an earlier version, to read. Notes and answers go on the current one.</p>}
+      {saveError && <p className="page-note error" role="alert">Not saved: {saveError}</p>}
       {error ? (
         <p className="page-note error">{error}</p>
       ) : doc !== null ? (

@@ -120,3 +120,16 @@ test('the demo page bakes without warnings', async () => {
   assert.ok(bodyOf(html).split('class="hljs-keyword"').length > 10, 'excerpts baked with colours');
   assert.ok(html.length < 400_000, `${html.length} bytes`);
 });
+
+test('answers are written into the copy as data, before the kit, and only when there are some', async () => {
+  const body = '<c-decision key="cache"><h2>Where?</h2><c-option key="memory" title="Memory"></c-option></c-decision>';
+  const answers = [{ key: 'cache', question: 'Where?', choices: [{ key: 'memory', title: 'Memory' }], other: null, remarks: { memory: 'ends </script><script>x()</script> here $& $1' } }];
+  const { html } = await bakePage(page(body), { root: dir, answers });
+  const data = /<script type="application\/json" data-c-kit data-c-answers>([\s\S]*?)<\/script>/.exec(html);
+  assert.deepEqual(JSON.parse(data[1]), answers, 'a remark cannot end the element, and comes back as typed');
+  assert.ok(data.index < html.indexOf('window.CenturionKit = Kit'), 'the kit finds it when it starts');
+  assert.doesNotMatch(bodyOf(html), /data-c-answers|settled/, 'the page itself is as written: still changeable');
+  assert.doesNotMatch((await bakePage(page(body), { root: dir, answers: [] })).html, /<script[^>]*data-c-answers>/);
+  assert.equal((await bakePage(html, { root: dir, answers })).html, html, 'baking a copy again changes nothing');
+  assert.doesNotMatch((await bakePage(html, { root: dir })).html, /<script[^>]*data-c-answers>/, "another bake doesn't keep old answers");
+});

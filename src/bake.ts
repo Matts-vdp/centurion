@@ -31,6 +31,21 @@ export interface BakeOptions {
    * before kit.js (for code a page's own script makes) and the bridge after it.
    */
   hosted?: boolean;
+  /**
+   * Answers the copy starts with, as kit.js's `answers()` returns them: written into the page as data, so its
+   * decisions show them as current choices, still changeable.
+   */
+  answers?: PageAnswer[];
+}
+
+/** One answer on a page: a decision's, or a page widget's (`text`). */
+export interface PageAnswer {
+  key: string;
+  question: string;
+  choices?: { key: string; title: string }[];
+  other?: string | null;
+  remarks?: Record<string, string>;
+  text?: string;
 }
 
 export interface BakeResult {
@@ -165,8 +180,13 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
   });
 
   const script = (js: string) => `<script data-c-kit>\n${js.replace(/<\/(script)/gi, '<\\/$1')}\n</script>\n`;
+  // Before kit.js. Every "<" is escaped, so no remark can end the element.
+  const answers = options.answers?.length
+    ? `<script type="application/json" data-c-kit data-c-answers>${JSON.stringify(options.answers).replace(/</g, '\\u003c')}</script>\n`
+    : '';
   const inject =
     `<style data-c-kit>\n${kit.css}\n</style>\n` +
+    answers +
     (options.hosted && kit.highlighter ? script(kit.highlighter) : '') +
     script(kit.js) +
     (options.hosted ? script(kit.bridge) : '');

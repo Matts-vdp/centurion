@@ -15,6 +15,7 @@ import {
   CheckIcon,
   Chevron,
   CopyIcon,
+  DownloadIcon,
   EditIcon,
   ErrorIcon,
   FileIcon,
@@ -784,6 +785,12 @@ function stepView(step: Step, agents: Map<string, AgentRecord>): StepView {
         icon: <FileIcon size={14} />,
         label: step.result === undefined ? 'Opening a page' : step.isError ? 'Page not shown' : 'Opened a page',
         detail: firstLine(i.title ?? i.path, 80),
+      };
+    case 'export_page':
+      return {
+        icon: <DownloadIcon size={14} />,
+        label: step.result === undefined ? 'Exporting a page' : step.isError ? 'Page not exported' : 'Exported a page',
+        detail: firstLine(i.to, 80),
       };
     case 'page_guide':
       return { icon: <FileIcon size={14} />, label: 'Read the page guide', detail: firstLine(i.pattern, 40) };

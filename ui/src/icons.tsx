@@ -17,6 +17,7 @@ export {
   ChevronUp as ChevronUpIcon,
   CircleX as ErrorIcon,
   Copy as CopyIcon,
+  Download as DownloadIcon,
   Ellipsis as MoreIcon,
   FilePen as EditIcon,
   FilePlus as WriteIcon,

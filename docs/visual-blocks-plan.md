@@ -4,7 +4,7 @@ Agents have two ways to show things: `show_visual` (a small visual in the transc
 
 This plan brings the two together. An explanation is prose with visual blocks where they help, written in the reply itself. A page is a document beside the chat, built from the same components. There is one set of components, one parser, one renderer, one guide, and one way for answers to get back to the agent. Two smaller features belong with it: Mermaid diagrams drawn in the app's own style (3.9), and saving a page as a standalone HTML file (3.10). Sections 1 and 2 give the reasons and the decisions, section 3 the design, section 4 the steps and their status.
 
-Status: step 1 done (the Stop hook works); the other steps are todo.
+Status: steps 1 (the Stop hook works) and 10 (exporting a page) done; the other steps are todo.
 
 ## 1. Where we are
 
@@ -165,11 +165,13 @@ Today `ui/src/Mermaid.tsx` renders with `theme: 'base'` and fills `themeVariable
 
 ### 3.10 Exporting a page
 
-`bakePage` in `src/bake.ts` already makes a standalone copy (the kit's CSS with its fonts and `kit.js` inlined, `<c-code>` baked, no bridge; about 220 KB). Nothing offers it yet.
+`bakePage` in `src/bake.ts` makes the standalone copy (the kit's CSS with its fonts and `kit.js` inlined, `<c-code>` baked, no bridge; about 220 KB). Built (step 10):
 
 - **In the Page panel:** a **Save as HTML** button next to *Open in a browser tab*. It downloads the version shown (current or an earlier one from the version menu) through `GET /api/agents/:id/page/export?path=…&version=…` (`Content-Disposition: attachment`, the page's file name). The route goes in the route table with its docs.
 - **For agents:** `export_page({ path, to, overwrite? })` in the `display` server writes the standalone copy to `to`, which must be an `.html` path inside one of the agent's roots (`resolveInside`) and outside `.centurion/pages/`. It refuses an existing file unless `overwrite`, and returns the size and the bake's warnings (excerpts it could not read). This is how an agent commits a plan page for others, for example to `docs/`.
 - **Answers:** the page is exported as it is. The copy carries the answers given so far as current choices, still changeable (not turned into settled lines), and the kit's *Copy answers* bar stays for readers who answer in the copy. Notes, chips and versions are Centurion-only and are left out.
+- **Where the answers come from:** the panel's frame is sandboxed without storage, so only the browser holds a page's answers. The panel reports them to the manager (`POST .../page/answers`: after each change, when it opens a page that has some, and just before **Save as HTML**), which keeps them in memory per file. Both exports read them there, so `export_page` knows none after a restart until a panel has shown the page again, and its result says so. They are not stored in the state file and never reach the agent as a message.
+- **How the copy carries them:** the bake writes them as data (`<script type="application/json" data-c-answers>`, before `kit.js`), and the kit starts from it. What a reader's browser kept wins on reload only if it was kept from the same answers, so a newer export saved over an old one shows its own. An earlier version is exported without answers.
 - **Independent of steps 0–8:** it works on today's pages; step 8 extends the bake to `<c-visual>` (3.8).
 
 ## 4. Steps
@@ -188,7 +190,7 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 | 7 | **HTML blocks** (3.6) | todo |
 | 8 | **Pages on the shared components** (3.8), the bake included | todo |
 | 9 | **Mermaid in the app's style** (3.9): mockup, `themeCSS`, tone classes, ELK tried. Independent; can go any time | todo (the user takes this one) |
-| 10 | **Export a page** (3.10): the route, Save as HTML in the panel, `export_page`. Independent; can go any time | todo |
+| 10 | **Export a page** (3.10): the route, Save as HTML in the panel, `export_page`. Independent; can go any time | done: `GET .../page/export`, the panel's button (below 480 px its title bar takes two rows to fit it) and `export_page`; answers reported to the manager and written into the copy, still changeable |
 
 ## 5. Risks
 

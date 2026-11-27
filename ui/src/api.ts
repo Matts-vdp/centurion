@@ -69,6 +69,14 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   return data as T;
 }
 
+/** A file the API sends as a download, fetched with the token in a header. */
+export async function apiFile(path: string): Promise<Blob> {
+  const res = await fetch(path, { headers: { authorization: `Bearer ${token}` } });
+  if (res.ok) return res.blob();
+  const data = await res.json().catch(() => ({}));
+  throw new ApiError((data as { error?: string }).error ?? res.statusText, res.status, data as Record<string, unknown>);
+}
+
 export const eventsUrl = () => `/api/events?token=${encodeURIComponent(token)}`;
 
 /** A message from Claude's session file (`/history`). */

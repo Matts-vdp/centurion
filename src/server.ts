@@ -14,7 +14,7 @@ import { commitFileDiff, DIFF_SIDES, diffSideText, fileDiff, gitBranches, gitCom
 import { conflictFile } from './gitconflict.js';
 import { APPLY_ACTIONS, applyPartial, cancelNetwork, commit, createBranch, deleteBranch, discardPaths, finishOperation, gitEvents, GitError, mergeBranch, preparedMergeMessage, rebaseBranch, rebaseSafety, remoteAction, resolveConflict, resolveSimpleConflicts, stagePaths, switchBranch, undoCommit, unstagePaths, updateFromDefault, type ApplyAction } from './gitwrite.js';
 import { isInside } from './confine.js';
-import { currentVersion, listVersions, servePage, versionFile, type LayoutIssue, type LayoutMeasure } from './pages.js';
+import { currentVersion, exportPage, listVersions, servePage, versionFile, type LayoutIssue, type LayoutMeasure, type PageAnswer } from './pages.js';
 import { EFFORT_LEVELS, IMAGE_TYPES, type EffortLevel, type ImageData, type PermissionDecision } from './types.js';
 import { preview } from './cron.js';
 
@@ -112,6 +112,7 @@ export function startServer(manager: Manager, config: Config): http.Server {
             'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
             'x-content-type-options': 'nosniff',
             'cache-control': 'no-cache',
+            ...(result.downloadAs ? { 'content-disposition': attachment(result.downloadAs) } : {}),
           })
           .end(result.body);
         return;
@@ -371,6 +372,28 @@ export const routes: Route[] = [
     handler: async (ctx) => {
       const { served, roots } = await pageFile(ctx);
       return servePage(served, roots);
+    },
+  },
+  {
+    method: 'GET',
+    path: '/api/agents/:id/page/export',
+    summary: 'The page as a standalone HTML file to download: it opens in any browser without Centurion (the kit inlined, <c-code> baked, no bridge). The current version carries the answers last reported with `POST .../page/answers`, as choices that can still be changed; earlier versions have none. Notes and versions stay out',
+    query: '`path`, `version?` (as `GET .../page`)',
+    result: 'The HTML, with `Content-Disposition: attachment` and the page’s file name',
+    handler: (ctx) => pageExport(ctx),
+  },
+  {
+    method: 'POST',
+    path: '/api/agents/:id/page/answers',
+    summary: 'The answers a page panel shows on a page, replacing the ones reported before. They go into standalone copies (`GET .../page/export`, the `export_page` tool), not to the agent as a message. Kept in memory until the manager stops',
+    query: '`path` (as `GET .../page`)',
+    body: '`{ answers: [{ key, question, choices?: [{ key, title }], other?: string | null, remarks?: { [optionKey]: string }, text? }] }` (`text`: a page widget’s answer); `[]` forgets them',
+    result: '`{ kept }`: how many answers are kept for the page',
+    handler: async (ctx) => {
+      const { file } = await pageFile(ctx);
+      const answers = pageAnswers(ctx.body.answers);
+      ctx.manager.pages.keepAnswers(file, answers);
+      return { kept: answers.length };
     },
   },
   {
@@ -937,7 +960,6 @@ function rootsOf(manager: Manager, id: string): { name: string; path: string }[]
   return roots.map((p) => ({ name: path.basename(p) || p, path: p }));
 }
 
-/** `GET .../page`: the page must be an .html file inside one of the agent's folders. */
 /** The page file a page route names (`?path=`, `?version=`): an .html file inside one of the agent's folders. */
 async function pageFile({ manager, params, url }: RouteContext) {
   const given = str(url.searchParams.get('path'), 'path');
@@ -966,6 +988,22 @@ async function pageInfo(ctx: RouteContext) {
     versions,
     current: await currentVersion(file, versions),
   };
+}
+
+async function pageExport(ctx: RouteContext) {
+  const { file, served, roots, versions } = await pageFile(ctx);
+  const asked = ctx.url.searchParams.get('version');
+  // Answers belong to the page as it is now, as in the panel.
+  const current = !asked || Number(asked) === (await currentVersion(file, versions));
+  const { html } = await exportPage(served, roots, current ? ctx.manager.pages.answersFor(file) : []);
+  return new RawBody('text/html; charset=utf-8', Buffer.from(html, 'utf8'), path.basename(file));
+}
+
+/** `Content-Disposition` for a download: a plain ASCII name, and the real one for browsers that read it. */
+function attachment(name: string): string {
+  const plain = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  const exact = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${plain}"; filename*=UTF-8''${exact}`;
 }
 
 /** The root folder (`?root=`, an index into the agent's roots) and the relative `?path=` of a file route. */
@@ -1051,6 +1089,22 @@ function layoutMeasure(body: Record<string, any>): LayoutMeasure {
       ...(i.detail ? { detail: String(i.detail).slice(0, 200) } : {}),
     })),
   };
+}
+
+/** A page panel's answers, checked and trimmed: they end up inside exported files. */
+function pageAnswers(value: unknown): PageAnswer[] {
+  const cut = (v: unknown, max = 4000) => String(v ?? '').slice(0, max);
+  return list(value, 'answers').slice(0, 100).map((a) => {
+    const base = { key: cut(str(a.key, 'answers.key'), 200), question: cut(a.question) };
+    if (typeof a.text === 'string') return { ...base, text: cut(a.text) };
+    const remarks = a.remarks && typeof a.remarks === 'object' ? Object.entries(a.remarks).slice(0, 50) : [];
+    return {
+      ...base,
+      choices: list(a.choices ?? [], 'answers.choices').slice(0, 50).map((c) => ({ key: cut(c.key, 200), title: cut(c.title) })),
+      other: typeof a.other === 'string' ? cut(a.other) : null,
+      remarks: Object.fromEntries(remarks.map(([k, v]) => [cut(k, 200), cut(v)])),
+    };
+  });
 }
 
 function str(value: unknown, field: string): string {

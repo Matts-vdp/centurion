@@ -218,7 +218,24 @@
   }
 
   /* ---------- State, change listeners, export ---------- */
-  const stored = load();
+  /**
+   * The answers a standalone copy was saved with (src/bake.ts writes them as data above this script). They are the
+   * page's choices until the reader changes them: what this browser kept wins only when it was kept from this copy.
+   */
+  function readSeed() {
+    const raw = typeof document === 'undefined' ? '' : document.querySelector('script[data-c-answers]')?.textContent;
+    if (!raw) return null;
+    try {
+      const list = JSON.parse(raw);
+      return Array.isArray(list) ? { raw, list } : null;
+    } catch {
+      return null;
+    }
+  }
+  const seed = readSeed();
+  const kept = load();
+  const seeding = seed != null && kept.seed !== seed.raw;
+  const stored = seeding ? {} : kept;
   const state = { answers: stored.answers ?? {} }; // key -> { chosen: [optionKey], other: '', remarks: {} }
   /** Answers from the page's own widgets, set with CenturionKit.answer(): key -> { key, question, text }. */
   const custom = new Map(Object.entries(stored.custom ?? {}));
@@ -231,7 +248,7 @@
   let ready = false;
 
   function emit(quiet = false) {
-    save({ answers: state.answers, custom: Object.fromEntries(custom) });
+    save({ answers: state.answers, custom: Object.fromEntries(custom), seed: seed?.raw });
     const list = answers();
     if (!quiet) for (const fn of listeners) fn(list);
     bar.refresh();
@@ -765,6 +782,7 @@
   const start = () => {
     ready = true;
     upgrade(document);
+    if (seeding) setAnswers(seed.list);
     if (custom.size) bar.need();
     for (const fn of readyFns.splice(0)) fn();
   };

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { EventEmitter, once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 
 const { checkPage } = await import('../src/pagecheck.ts');
 const { markLines, recordVersion, listVersions, currentVersion, versionFile, servePage, PageHost } = await import('../src/pages.ts');
+const { startServer } = await import('../src/server.ts');
+const { displayTools } = await import('../src/display.ts');
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'centurion-pages-'));
 mkdirSync(path.join(dir, 'src'));
@@ -187,4 +190,151 @@ test('show waits for a layout report, and not without viewers', async () => {
   assert.deepEqual(await wait, { width: 600, height: 900, issues: [] });
   assert.equal(host.report(shown.request, { width: 1, height: 1, issues: [] }), false);
   assert.equal(await host.show({ agentId: 'a', path: 'p', title: null, version: 1 }, 50), null);
+});
+
+// ---------- the standalone copy: the route and export_page ----------
+
+const decision = (label) => page(`<p>${label}</p><c-decision key="cache"><h2>Where?</h2><c-option key="memory" title="Memory"></c-option></c-decision>
+<c-code file="src/a.ts" lines="1-2"></c-code>`);
+const picked = { key: 'cache', question: 'Where?', choices: [{ key: 'memory', title: 'Memory' }], other: null, remarks: {} };
+const savedAnswers = (html) => {
+  const m = /<script type="application\/json" data-c-kit data-c-answers>([\s\S]*?)<\/script>/.exec(html);
+  return m ? JSON.parse(m[1]) : null;
+};
+
+test('the export route downloads the version shown, with the reported answers on the current one', async () => {
+  const file = path.join(dir, '.centurion', 'pages', 'plan é.html');
+  writeFileSync(file, decision('first draft'));
+  await recordVersion(file);
+  writeFileSync(file, decision('second draft'));
+  await recordVersion(file);
+
+  const pages = new PageHost();
+  const manager = Object.assign(new EventEmitter(), { pages, pageFoldersOf: () => ({ roots: [dir] }) });
+  const log = console.log;
+  console.log = () => {};
+  const server = startServer(manager, { host: '127.0.0.1', port: 0, pagesPort: 0, token: 't', permissionMode: 'auto', stateFile: '', orchestratorFolder: dir, uiDir: dir });
+  try {
+    await once(server, 'listening');
+    console.log = log;
+    const base = `http://127.0.0.1:${server.address().port}/api/agents/a/page`;
+    const auth = { authorization: 'Bearer t' };
+    const query = `path=${encodeURIComponent(file)}`;
+    const get = (extra = '') => fetch(`${base}/export?${query}${extra}`, { headers: auth });
+    const report = (answers) => fetch(`${base}/answers?${query}`, { method: 'POST', headers: auth, body: JSON.stringify({ answers }) });
+
+    const plain = await get();
+    assert.equal(plain.status, 200);
+    assert.equal(plain.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal(plain.headers.get('content-disposition'), `attachment; filename="plan _.html"; filename*=UTF-8''plan%20%C3%A9.html`);
+    assert.match(plain.headers.get('content-security-policy'), /sandbox/, "never runs in the UI's origin");
+    const html = await plain.text();
+    assert.match(html, /second draft/);
+    assert.match(html, /<style data-c-kit>/);
+    assert.match(html, /<c-code[^>]*data-baked>/);
+    assert.doesNotMatch(html, /CenturionBridge|centurion-page|data-c-line="/, 'the standalone copy, not the hosted one');
+    assert.equal(savedAnswers(html), null);
+
+    assert.deepEqual(await (await report([{ ...picked, extra: 'dropped' }])).json(), { kept: 1 });
+    assert.deepEqual(savedAnswers(await (await get()).text()), [picked]);
+    assert.deepEqual(savedAnswers(await (await get('&version=2')).text()), [picked], 'version 2 is the current file');
+    const old = await (await get('&version=1')).text();
+    assert.match(old, /first draft/);
+    assert.equal(savedAnswers(old), null, 'an earlier version has no answers');
+
+    assert.deepEqual(await (await report([])).json(), { kept: 0 });
+    assert.equal(savedAnswers(await (await get()).text()), null);
+    assert.equal((await report('nope')).status, 400);
+    assert.equal((await get('&version=9')).status, 404);
+    assert.equal((await fetch(`${base}/export?${query}`)).status, 401);
+    assert.equal((await fetch(`${base}/export?path=${encodeURIComponent(path.join(os.tmpdir(), 'x.html'))}`, { headers: auth })).status, 403);
+  } finally {
+    console.log = log;
+    server.closeAllConnections();
+    server.close();
+    pages.close();
+  }
+});
+
+test('export_page writes only .html files inside the roots, outside .centurion/pages/, and overwrites only when asked', async () => {
+  const own = path.join(dir, 'export', 'own');
+  const shared = path.join(dir, 'export', 'shared');
+  const outside = path.join(dir, 'export', 'outside');
+  const pagesDir = path.join(own, '.centurion', 'pages');
+  for (const d of [pagesDir, path.join(own, 'src'), shared, outside]) mkdirSync(d, { recursive: true });
+  writeFileSync(path.join(own, 'src', 'a.ts'), 'one\ntwo\n');
+  const source = path.join(pagesDir, 'plan.html');
+  writeFileSync(source, decision('the plan'));
+
+  const pages = new PageHost();
+  const manager = { pages, pageFoldersOf: () => ({ roots: [own, shared] }) };
+  const tool = displayTools(manager, 'a').find((t) => t.name === 'export_page');
+  const run = async (to, overwrite, from = '.centurion/pages/plan.html') => {
+    const r = await tool.handler({ path: from, to, ...(overwrite === undefined ? {} : { overwrite }) }, {});
+    return { text: r.content[0].text, failed: r.isError === true };
+  };
+
+  const first = await run('docs/plans/plan.html');
+  assert.equal(first.failed, false, first.text);
+  const copy = path.join(own, 'docs', 'plans', 'plan.html');
+  assert.ok(first.text.includes(copy), first.text);
+  assert.match(first.text, /\(\d+ KB\)/);
+  assert.match(first.text, /Exported without answers/);
+  assert.match(readFileSync(copy, 'utf8'), /the plan[\s\S]*data-baked/);
+  assert.equal(readFileSync(source, 'utf8'), decision('the plan'), 'the page is untouched');
+
+  pages.keepAnswers(source, [picked]);
+  const again = await run('docs/plans/plan.html');
+  assert.ok(again.failed && /already exists/.test(again.text), again.text);
+  assert.equal(savedAnswers(readFileSync(copy, 'utf8')), null, 'left as it was');
+  const over = await run('docs/plans/plan.html', true);
+  assert.match(over.text, /Answers: 1 included/);
+  assert.deepEqual(savedAnswers(readFileSync(copy, 'utf8')), [picked]);
+
+  assert.equal((await run(path.join(shared, 'out.html'))).failed, false, 'an absolute path in the second root');
+  assert.ok(existsSync(path.join(shared, 'out.html')));
+
+  const refuses = async (to, why, overwrite) => {
+    const r = await run(to, overwrite);
+    assert.ok(r.failed && why.test(r.text), `${to}: ${r.text}`);
+  };
+  await refuses('../outside/x.html', /outside your folders/, true);
+  await refuses(path.join(outside, 'x.html'), /outside your folders/, true);
+  await refuses('docs/plan.md', /must end in \.html/);
+  await refuses('docs/plan.htm', /must end in \.html/);
+  await refuses('.centurion/pages/copy.html', /centurion\/pages/);
+  await refuses('.centurion/pages/plan.html', /centurion\/pages/, true);
+  // A page kept elsewhere is not replaced by its own copy.
+  writeFileSync(path.join(own, 'site.html'), decision('a page elsewhere'));
+  const itself = await run('site.html', true, 'site.html');
+  assert.ok(itself.failed && /page itself/.test(itself.text), itself.text);
+  assert.equal(readFileSync(path.join(own, 'site.html'), 'utf8'), decision('a page elsewhere'));
+  await refuses('.centurion/pages/.versions/x.html', /centurion\/pages/);
+  await refuses(path.join(shared, '.centurion', 'pages', 'x.html'), /centurion\/pages/);
+  mkdirSync(path.join(own, 'folder.html'));
+  await refuses('folder.html', /is a folder/, true);
+  writeFileSync(path.join(own, 'file'), 'x');
+  await refuses('file/x.html', /is a file, not a folder|leads nowhere/);
+
+  // Links (junctions on Windows, which need no rights).
+  symlinkSync(outside, path.join(own, 'out-link'), 'junction');
+  symlinkSync(pagesDir, path.join(own, 'pages-link'), 'junction');
+  symlinkSync(path.join(dir, 'export', 'gone'), path.join(own, 'dead-link'), 'junction');
+  await refuses('out-link/x.html', /through a link/);
+  await refuses('out-link/new/x.html', /through a link/);
+  await refuses('pages-link/x.html', /centurion\/pages/);
+  await refuses('dead-link/x.html', /leads nowhere/);
+  if (process.platform === 'win32') {
+    await refuses('.centurion./pages/x.html', /not a valid file path/);
+    await refuses('notes.md:x.html', /not a valid file path/);
+  }
+  assert.ok(!existsSync(path.join(outside, 'x.html')));
+  assert.ok(!existsSync(path.join(pagesDir, 'x.html')) && !existsSync(path.join(pagesDir, 'copy.html')));
+
+  const noPage = await run('docs/x.html', false, 'missing.html');
+  assert.ok(noPage.failed && /no such file/.test(noPage.text));
+  writeFileSync(path.join(pagesDir, 'broken.html'), page('<c-code file="src/none.ts"></c-code>'));
+  const warned = await run('docs/broken.html', false, '.centurion/pages/broken.html');
+  assert.equal(warned.failed, false);
+  assert.match(warned.text, /Warnings[\s\S]*src\/none\.ts/);
 });

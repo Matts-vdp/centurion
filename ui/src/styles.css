@@ -6883,6 +6883,7 @@ button.diff-nums:hover .diff-num {
   background: var(--canvas);
   box-shadow: inset 1px 0 0 var(--line);
   --ring: var(--sunken);
+  container: page-panel / inline-size;
 }
 
 .page-panel.compact {
@@ -6939,6 +6940,15 @@ button.diff-nums:hover .diff-num {
 
 .page-top a.icon-button { color: var(--text-3); }
 .page-top a.icon-button:hover { background: var(--fill); color: var(--text); }
+
+/* A narrow panel: the name and Close on one row, the controls under them. */
+@container page-panel (max-width: 479px) {
+  .page-top { flex-wrap: wrap; }
+  .page-top .page-title { order: -2; flex: 0 0 calc(100% - 30px); }
+  .page-top .page-close { order: -1; }
+  .page-top .page-version { flex: 1 1 0; min-width: 0; max-width: none; margin-right: 4px; }
+  .segmented.page-mode { width: 128px; margin-left: auto; }
+}
 
 .page-frame {
   flex: 1;

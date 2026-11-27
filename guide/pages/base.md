@@ -14,4 +14,6 @@ Opens an HTML page you wrote in a panel beside the chat. The user reads it, pick
 
 **Never:** coloured left borders or rails, a box around every block, grids of cards or short paragraphs, stat tiles as an opener, uppercase labels, emoji, gradients or glows, heavy accent fills, colour without meaning, a recap of the body, preselected options.
 
+**Keeping a page** for others (in `docs/`, say): `export_page({ path, to })` writes a standalone copy that opens without Centurion; don't copy the file yourself.
+
 **Then** fix what the tool's warnings name. In your reply, say in one line what the page holds and what you need from the user; don't repeat the page.

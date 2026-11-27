@@ -20,6 +20,8 @@ export class RawBody {
   constructor(
     readonly type: string,
     readonly body: Buffer,
+    /** Sent as a download under this name. */
+    readonly downloadAs?: string,
   ) {}
 }
 

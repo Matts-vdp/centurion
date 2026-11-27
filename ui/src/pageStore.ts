@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { api } from './api';
+import { api, apiFile } from './api';
 
 /**
  * Pages (docs/pages-research.md 5): the Page panel's per-pane state, the notes and answers each page collected
@@ -18,6 +18,12 @@ export const pageApi = {
   /** The document the panel shows (served through the API, loaded as srcdoc: see docs/pages-research.md 5.3). */
   document: (id: string, path: string, version?: number | null) =>
     api<{ html: string; warnings: string[] }>(`/api/agents/${id}/page/document?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
+  /** The answers the panel shows, which standalone copies carry (the manager has no other way to know them). */
+  answers: (id: string, path: string, answers: PageAnswer[]) =>
+    api<{ kept: number }>(`/api/agents/${id}/page/answers?path=${encodeURIComponent(path)}`, { method: 'POST', body: { answers } }),
+  /** The page as a standalone HTML file. */
+  export: (id: string, path: string, version?: number | null) =>
+    apiFile(`/api/agents/${id}/page/export?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
   layout: (id: string, body: { request: string; width: number; height: number; issues: LayoutIssue[]; narrow?: { width: number; height: number; issues: LayoutIssue[] } }) =>
     api<{ taken: boolean }>(`/api/agents/${id}/page/layout`, { method: 'POST', body }),
 };
@@ -261,6 +267,32 @@ export function formatPageInput(input: PageInput, cwd: string): string {
   }
   if (input.notes.length) out.push('Notes:', ...input.notes.map(noteLine));
   return out.join('\n');
+}
+
+// ---------- the standalone copy ----------
+
+const reports = new Map<string, number>();
+
+/** Tells the manager a page's answers once typing pauses, for `export_page`. */
+export function reportAnswers(agentId: string, path: string, answers: PageAnswer[]): void {
+  const key = requestKey(agentId, path);
+  window.clearTimeout(reports.get(key));
+  reports.set(key, window.setTimeout(() => void pageApi.answers(agentId, path, answers).catch(() => {}), 400));
+}
+
+/**
+ * Saves the version shown as a standalone HTML file. `answers`: what the page shows now (the current version), or
+ * null for an earlier version, which has none.
+ */
+export async function saveCopy(agentId: string, path: string, version: number | null, answers: PageAnswer[] | null, name: string): Promise<void> {
+  if (answers) {
+    window.clearTimeout(reports.get(requestKey(agentId, path)));
+    await pageApi.answers(agentId, path, answers);
+  }
+  const url = URL.createObjectURL(await pageApi.export(agentId, path, version));
+  const link = Object.assign(document.createElement('a'), { href: url, download: name });
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 // ---------- layout requests ----------

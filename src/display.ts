@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { packageVersion, pagesGuideDir } from './paths.js';
 import { checkPage } from './pagecheck.js';
-import { MAX_PAGE_BYTES, recordVersion, servePage, type LayoutIssue, type LayoutReport } from './pages.js';
+import { exportPage, exportTarget, MAX_PAGE_BYTES, recordVersion, servePage, type LayoutIssue, type LayoutReport } from './pages.js';
 import { resolveInside } from './files.js';
 import type { Manager } from './manager.js';
 import type { AgentRecord } from './types.js';
@@ -98,7 +98,9 @@ const PAGE_DESCRIPTION = readFileSync(path.join(pagesGuideDir, 'base.md'), 'utf8
 
 const GUIDE_DESCRIPTION = `Returns the guide for writing a page before you call show_page: the design rules, the kit's components, and the pattern for this kind of page with its skeleton (as text: copy it into your file and fill it in). Patterns: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). Call it once per page, before writing it. The design rules and components come only on the first call in a conversation; pass full: true when you no longer have them.`;
 
-/** `show_visual`, `show_page` and `page_guide` (the `display` server's tools). Links are checked against that agent's experts and folders. */
+const EXPORT_DESCRIPTION = `Writes a standalone copy of a page to keep or share, such as a plan to commit in docs/: one HTML file that opens in any browser without Centurion (the kit inlined, <c-code> excerpts baked as the lines are now). The answers the user has given on the page go along as current choices a reader can still change; notes and earlier versions stay out. The copy is generated: to change it, edit the page and export again.`;
+
+/** `show_visual`, `show_page`, `page_guide` and `export_page` (the `display` server's tools). Links are checked against that agent's experts and folders. */
 export function displayTools(manager: Manager, agentId: string) {
   return [
   tool(
@@ -143,6 +145,16 @@ export function displayTools(manager: Manager, agentId: string) {
     },
     async (args) => text(await pageGuide(manager, agentId, args.pattern, args.task, args.full === true)),
   ),
+  tool(
+    'export_page',
+    EXPORT_DESCRIPTION,
+    {
+      path: z.string().describe('The page to copy: an .html file inside your folder (relative to it, or absolute).'),
+      to: z.string().describe('Where to write the copy: an .html path inside your folder (relative to it, or absolute), outside .centurion/pages/, such as docs/plan.html. Missing folders are created.'),
+      overwrite: z.boolean().optional().describe('Replace the file when it exists. Without it, an existing file is left as it is.'),
+    },
+    async (args) => writeCopy(manager, agentId, args.path, args.to, args.overwrite === true),
+  ),
   ];
 }
 
@@ -179,6 +191,38 @@ async function showPage(manager: Manager, agentId: string, given: string, title:
   parts.push(layoutText(layout, nobody));
   parts.push("Don't repeat the page in your reply: say in one line what it holds and what you need from the user.");
   return text(parts.join('\n\n'));
+}
+
+/** `export_page`: a standalone copy of a page, written inside the agent's folders. */
+async function writeCopy(manager: Manager, agentId: string, given: string, to: string, overwrite: boolean): Promise<ToolResult> {
+  const { roots } = manager.pageFoldersOf(agentId);
+  const file = await findFile(roots, given);
+  if (!file) return text(`${given}: no such file in your folder${roots.length > 1 ? 's' : ''}.`, true);
+  if (!/\.html?$/i.test(file)) return text(`${given} is not an .html file. Pages are HTML.`, true);
+  const exists = `${to} already exists. Pass overwrite: true to replace it, or pick another path.`;
+  try {
+    const target = await exportTarget(roots, to);
+    if (target.exists) {
+      const [page, copy] = await Promise.all([realpath(file), realpath(target.file)]);
+      if (path.relative(page, copy) === '') return text(`${to} is the page itself. Write the copy to another path.`, true);
+      if (!overwrite) return text(exists, true);
+    }
+    const answers = manager.pages.answersFor(file);
+    const { html, warnings } = await exportPage(file, roots, answers);
+    await mkdir(path.dirname(target.file), { recursive: true });
+    await writeFile(target.file, html, { flag: overwrite ? 'w' : 'wx' });
+    const parts = [
+      `Wrote ${target.file} (${Math.round(Buffer.byteLength(html) / 1024)} KB): a standalone copy that opens in any browser without Centurion.`,
+      answers.length
+        ? `Answers: ${answers.length} included as current choices, which a reader can still change. They are what the page panel last showed.`
+        : "Exported without answers: Centurion knows none for this page. It learns them from a page panel that shows the page, and forgets them when it restarts. If the user has answered, they can open the page and use Save as HTML, or open it so you can export again.",
+    ];
+    if (warnings.length) parts.push(`Warnings (the copy shows an error line in their place):\n${warnings.map((w) => `- ${w}`).join('\n')}`);
+    return text(parts.join('\n\n'));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return text(exists, true);
+    return text(`The copy was not written: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
 }
 
 /** `file:` and `expert:` links must name a file in the page's folders or an agent of this chat. */
