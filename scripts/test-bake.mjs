@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const { bakePage, kitDir } = await import('../src/bake.ts');
+const repo = path.resolve(import.meta.dirname, '..');
+
+const dir = mkdtempSync(path.join(os.tmpdir(), 'centurion-bake-'));
+mkdirSync(path.join(dir, 'src'));
+writeFileSync(path.join(dir, 'src', 'a.ts'), 'line one\r\n  function f() {\r\n    return 1 < 2;\r\n  }\r\nlast\r\n');
+test.after(() => rmSync(dir, { recursive: true, force: true }));
+
+const bodyOf = (html) => html.slice(html.indexOf('<body>'));
+const page = (body, head = '') => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>T</title>
+${head}</head>
+<body>
+${body}
+</body>
+</html>`;
+
+test('inlines the kit with fonts as data URIs and leaves the bridge out', async () => {
+  const head = `<meta name="c-root" content="../..">
+<link rel="stylesheet" href="../../kit/page.css">
+<link rel="stylesheet" href="own.css">
+<script src="../../kit/kit.js"></script>
+<script src="../../kit/bridge.js"></script>
+<script src="own.js"></script>`;
+  const { html, warnings } = await bakePage(page('<p>Hi</p>', head), { root: dir });
+  assert.deepEqual(warnings, []);
+  const rest = html.replace(/<(style|script) data-c-kit>[\s\S]*?<\/\1>/g, '');
+  assert.doesNotMatch(rest, /kit\/(page\.css|kit\.js|bridge\.js)/);
+  assert.doesNotMatch(html, /CenturionBridge|centurion-page/);
+  assert.doesNotMatch(rest, /name="c-root"/);
+  assert.match(html, /href="own\.css"/);
+  assert.match(html, /src="own\.js"/);
+  assert.match(html, /<meta charset="utf-8">\n<style data-c-kit>/, 'the kit goes right after the charset');
+  const style = /<style data-c-kit>([\s\S]*?)<\/style>/.exec(html)[1];
+  assert.doesNotMatch(style, /url\(\s*['"]?fonts\//);
+  assert.equal([...style.matchAll(/url\(data:font\/woff2;base64,/g)].length, 6);
+  const script = /<script data-c-kit>([\s\S]*?)<\/script>/.exec(html)[1];
+  assert.match(script, /window\.CenturionKit = Kit/);
+  assert.equal(script, `\n${readFileSync(path.join(kitDir, 'kit.js'), 'utf8').replace(/<\/(script)/gi, '<\\/$1')}\n`);
+});
+
+test('bakes <c-code> to the lines as they are now', async () => {
+  const { html, warnings } = await bakePage(page('<c-code file="src/a.ts" lines="2-4" mark="3" links="2=fn"></c-code>'), { root: dir });
+  assert.deepEqual(warnings, []);
+  const code = /<c-code[^>]*>([\s\S]*?)<\/c-code>/.exec(bodyOf(html));
+  assert.match(code[0], /^<c-code file="src\/a\.ts" lines="2-4" mark="3" links="2=fn" data-baked>/);
+  assert.match(code[1], /<code>src\/a\.ts<\/code><span>2–4<\/span>/);
+  assert.match(code[1], /<div data-line="2" data-link="fn" tabindex="0"><i>2<\/i><span>function f\(\) \{<\/span><\/div>/, 'dedented, linked');
+  assert.match(code[1], /<div data-line="3" data-mark><i>3<\/i><span>  return 1 &lt; 2;<\/span><\/div>/, 'marked and escaped');
+  assert.doesNotMatch(code[1], /data-line="(1|5)"/);
+  assert.doesNotMatch(code[1], /\r/);
+});
+
+test('clips ranges past the end, reads whole files, and keeps baked excerpts', async () => {
+  const { html } = await bakePage(page('<c-code file="src/a.ts" lines="4-40"></c-code><c-code file="src/a.ts"></c-code>'), { root: dir });
+  assert.match(html, /<span>4–5<\/span>/);
+  assert.match(html, /<span>1–5<\/span>/);
+  const again = await bakePage(html, { root: dir });
+  assert.equal(again.html, html, 'baking a baked page changes nothing');
+  assert.equal([...again.html.matchAll(/<style data-c-kit>/g)].length, 1);
+});
+
+test('reports excerpts it cannot read, and stays inside the root', async () => {
+  const body = '<c-code file="src/missing.ts" lines="1-2"></c-code><c-code file="../outside.ts"></c-code><c-code lines="1"></c-code>';
+  const { html, warnings } = await bakePage(page(body), { root: dir });
+  assert.equal(warnings.length, 3);
+  assert.match(warnings[0], /src\/missing\.ts.*Not found/);
+  assert.match(warnings[1], /\.\.\/outside\.ts.*may not contain/);
+  assert.match(warnings[2], /no file attribute/);
+  assert.equal([...html.matchAll(/data-error>Could not read/g)].length, 3);
+});
+
+test('a custom reader replaces the root', async () => {
+  const { html } = await bakePage(page('<c-code file="x.js" lines="2" mark="2"></c-code>'), { readFile: async () => 'a\nb\nc' });
+  assert.match(html, /<div data-line="2" data-mark><i>2<\/i><span>b<\/span><\/div>/);
+});
+
+test('a page without a head still gets the kit', async () => {
+  const { html } = await bakePage('<!doctype html><p>Bare</p>');
+  assert.match(html, /^<!doctype html><head>\n<style data-c-kit>/);
+});
+
+test('the demo page bakes without warnings', async () => {
+  const demo = readFileSync(path.join(repo, 'docs', 'mockups', 'pages', 'kit-demo.html'), 'utf8');
+  const { html, warnings } = await bakePage(demo, { root: repo });
+  assert.deepEqual(warnings, []);
+  assert.equal([...bodyOf(html).matchAll(/<c-code [^>]*data-baked>/g)].length, 3);
+  assert.ok(html.length < 400_000, `${html.length} bytes`);
+});

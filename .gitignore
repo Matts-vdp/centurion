@@ -5,3 +5,5 @@ centurion.config.json
 .centurion/
 # Handoff files orchestrators and experts write while working
 handoffs/
+# The page kit's fonts, copied from @fontsource by npm run build:kit
+kit/fonts/

@@ -1,0 +1,174 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import vm from 'node:vm';
+import { resolveInside } from './confine.js';
+import { packageRoot } from './paths.js';
+
+/**
+ * The standalone copy of a page (docs/pages-research.md 5.4): one HTML file that opens in any browser without
+ * Centurion, the repo or the network. The kit's stylesheet (with its fonts as data URIs) and kit.js are inlined,
+ * <c-code> excerpts are baked to the lines as they are now, and the bridge is left out.
+ */
+
+/** The page kit's folder: page.css, kit.js, bridge.js, fonts.json and fonts/ (copied by scripts/kit-fonts.mjs). */
+export const kitDir = path.join(packageRoot, 'kit');
+
+export interface BakeOptions {
+  /** The folder <c-code file="…"> paths are relative to; they must resolve inside it. */
+  root?: string;
+  /** Reads a <c-code> file instead of reading it inside `root`. */
+  readFile?: (file: string) => Promise<string>;
+  /** Another kit folder (tests). */
+  kitDir?: string;
+}
+
+export interface BakeResult {
+  html: string;
+  /** Excerpts that could not be read; they are baked as an error line. */
+  warnings: string[];
+}
+
+interface CodeSpec {
+  lines?: string | null;
+  mark?: string | null;
+  links?: string | null;
+}
+
+interface KitHelpers {
+  codeMarkup(file: string, text: string, spec: CodeSpec): string;
+}
+
+const cache = new Map<string, Promise<{ css: string; js: string; helpers: KitHelpers }>>();
+
+/** The kit's inlined stylesheet and script, and kit.js's own helpers (run in a VM, so the markup has one source). */
+function loadKit(dir: string): Promise<{ css: string; js: string; helpers: KitHelpers }> {
+  let entry = cache.get(dir);
+  if (!entry) {
+    entry = (async () => {
+      const [css, js, fontsJson] = await Promise.all([
+        readFile(path.join(dir, 'page.css'), 'utf8'),
+        readFile(path.join(dir, 'kit.js'), 'utf8'),
+        readFile(path.join(dir, 'fonts.json'), 'utf8'),
+      ]);
+      const fonts = (JSON.parse(fontsJson) as { fonts: Record<string, string> }).fonts;
+      const data = new Map<string, string>();
+      for (const name of new Set([...css.matchAll(/url\(\s*['"]?fonts\/([^'")\s]+)['"]?\s*\)/g)].map((m) => m[1]))) {
+        data.set(name, (await readFont(dir, name, fonts[name])).toString('base64'));
+      }
+      const inlined = css.replace(/url\(\s*['"]?fonts\/([^'")\s]+)['"]?\s*\)/g, (_, name: string) => `url(data:font/woff2;base64,${data.get(name)})`);
+      const context: Record<string, unknown> = {};
+      context.window = context;
+      vm.runInNewContext(js, context, { filename: path.join(dir, 'kit.js') });
+      return { css: inlined, js, helpers: context.CenturionKit as KitHelpers };
+    })();
+    entry.catch(() => cache.delete(dir));
+    cache.set(dir, entry);
+  }
+  return entry;
+}
+
+/** A font from kit/fonts/, or straight from @fontsource in a checkout that hasn't run `npm run build:kit`. */
+async function readFont(dir: string, name: string, source: string | undefined): Promise<Buffer> {
+  const copied = path.join(dir, 'fonts', name);
+  if (existsSync(copied)) return readFile(copied);
+  if (!source) throw new Error(`The kit's stylesheet names font ${name}, which kit/fonts.json doesn't list`);
+  try {
+    return await readFile(createRequire(path.join(packageRoot, 'package.json')).resolve(source));
+  } catch {
+    throw new Error(`Font ${name} is missing: run npm run build:kit`);
+  }
+}
+
+/** Bakes `html` into a standalone page. */
+export async function bakePage(html: string, options: BakeOptions = {}): Promise<BakeResult> {
+  const kit = await loadKit(options.kitDir ?? kitDir);
+  const problems: (string | null)[] = [];
+  const read =
+    options.readFile ??
+    (async (file: string) => {
+      if (!options.root) throw new Error('no folder to read it from');
+      return readFile(await resolveInside(options.root, file), 'utf8');
+    });
+
+  let out = stripKit(html);
+
+  // <c-code> to static lines. Excerpts are leaves, so a non-greedy match to the closing tag is enough.
+  const codes = [...out.matchAll(/<c-code\b([^>]*)>([\s\S]*?)<\/c-code\s*>/gi)];
+  const baked = await Promise.all(
+    codes.map(async (m, index) => {
+      const attrs = parseAttrs(m[1]);
+      if ('data-baked' in attrs) return m[0];
+      const file = attrs.file ?? '';
+      const spec: CodeSpec = { lines: attrs.lines, mark: attrs.mark, links: attrs.links };
+      let inner: string;
+      try {
+        if (!file) throw new Error('no file attribute');
+        inner = kit.helpers.codeMarkup(file, await read(file), spec);
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err);
+        problems[index] = `<c-code file="${file}">: ${why}`;
+        inner =
+          `<div class="c-code-head" data-kit><code>${escapeHtml(file)}</code></div>` +
+          `<div class="c-code-note" data-kit data-error>Could not read ${escapeHtml(file)}</div>`;
+      }
+      return `<c-code${m[1].replace(/\s*\/?\s*$/, '')} data-baked>${inner}</c-code>`;
+    }),
+  );
+  let i = 0;
+  out = out.replace(/<c-code\b([^>]*)>([\s\S]*?)<\/c-code\s*>/gi, () => baked[i++]);
+
+  const inject =
+    `<style data-c-kit>\n${kit.css}\n</style>\n` +
+    `<script data-c-kit>\n${kit.js.replace(/<\/(script)/gi, '<\\/$1')}\n</script>\n`;
+  out = injectHead(out, inject);
+  return { html: out, warnings: problems.filter((p): p is string => !!p) };
+}
+
+/** Removes the kit's links and scripts (a page that loads them itself, or one the server injected them into). */
+function stripKit(html: string): string {
+  return html
+    .replace(/<(style|script)\b[^>]*\bdata-c-kit\b[^>]*>[\s\S]*?<\/\1\s*>\s*/gi, '')
+    .replace(/<link\b[^>]*>\s*/gi, (tag) => (isKitRef(parseAttrs(tag.slice(5, -1)).href) || /\bdata-c-kit\b/i.test(tag) ? '' : tag))
+    .replace(/<script\b([^>]*)>\s*<\/script\s*>\s*/gi, (tag, attrs: string) => {
+      const a = parseAttrs(attrs);
+      return isKitRef(a.src) || 'data-c-kit' in a || 'data-c-bridge' in a ? '' : tag;
+    })
+    .replace(/<meta\b[^>]*\bname\s*=\s*["']?c-root\b[^>]*>\s*/gi, '');
+}
+
+function isKitRef(url: string | null | undefined): boolean {
+  return !!url && /(^|\/)kit\/(page\.css|kit\.js|bridge\.js)([?#].*)?$/.test(url);
+}
+
+/** Puts `text` at the top of <head>, after a leading <meta charset> so the encoding stays in the first bytes. */
+function injectHead(html: string, text: string): string {
+  const head = /<head\b[^>]*>/i.exec(html);
+  if (head) {
+    let at = head.index + head[0].length;
+    const charset = /^\s*<meta\b[^>]*\bcharset\b[^>]*>/i.exec(html.slice(at));
+    if (charset) at += charset[0].length;
+    return `${html.slice(0, at)}\n${text}${html.slice(at)}`;
+  }
+  const top = /<html\b[^>]*>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
+  const at = top ? top.index + top[0].length : 0;
+  return `${html.slice(0, at)}<head>\n${text}</head>${html.slice(at)}`;
+}
+
+function parseAttrs(source: string): Record<string, string | null> {
+  const attrs: Record<string, string | null> = {};
+  for (const m of source.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+    const value = m[2] ?? m[3] ?? m[4];
+    attrs[m[1].toLowerCase()] = value == null ? '' : decodeEntities(value);
+  }
+  return attrs;
+}
+
+function decodeEntities(s: string): string {
+  return s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'" })[e] ?? _);
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
+}

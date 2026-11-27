@@ -1,0 +1,527 @@
+/*
+ * The page kit's components (docs/pages-research.md 5.4). Plain HTML tags the agent writes; this script upgrades
+ * them once the document is parsed. It is part of every page, standalone copies included (src/bake.ts inlines it);
+ * Centurion's comment mode and host messages are in bridge.js, which is never part of a standalone copy.
+ *
+ *   <c-decision key recommend [multiple] [layout="columns"]>   an <h2> question, an optional <p>, and options:
+ *     <c-option key title>                                     outlined tiles with a letter in the option's hue
+ *       <c-fact name>inline HTML</c-fact>                       facts aligned under the title (across, in columns)
+ *       <c-sketch><svg>…</svg></c-sketch>                       optional; s-fill, s-line, s-dot, s-text get the hue
+ *   The kit adds Other (a text field; typing selects it) and "Add a remark" inside a chosen option.
+ *   "Recommended" is a label, never a preselection. Each decision's answer is
+ *   { key, question, choices: [{ key, title }], other: string | null, remarks: { [optionKey]: string } }.
+ *
+ *   <c-steps>       elements with data-step="n" inside are ghosted until step n (data-current while it is the
+ *                   step); <c-step> children are the captions in order. The kit adds Back, Next and dots.
+ *   <c-linked>      elements with the same data-link light up together on hover and focus.
+ *   <c-code file lines="10-24" mark="12,14-15" [links="12=read,14-15=check"]>
+ *                   those lines of the file, numbered, marked lines tinted, the path above. `links` gives lines a
+ *                   data-link for a surrounding <c-linked>. Files load through CenturionKit.loadFile (relative to
+ *                   <meta name="c-root">, else to the page). A baked copy carries the lines (data-baked).
+ *
+ * window.CenturionKit is the API the bridge and pages use: answers(), setAnswers(), onChange(), exportText(),
+ * addExport(), loadFile, codeMarkup(), bar, upgrade(), whenReady().
+ */
+(() => {
+  'use strict';
+  if (window.CenturionKit) return;
+
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const STORE = 'c-page:' + (typeof location === 'undefined' ? '' : location.pathname);
+
+  /* ---------- Small helpers ---------- */
+  function h(tag, attrs = {}, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === 'text') node.textContent = v;
+      else node.setAttribute(k, v === true ? '' : String(v));
+    }
+    node.append(...kids.filter((k) => k != null));
+    return node;
+  }
+  const words = (node) => (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  function load() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; }
+  }
+  function save(value) {
+    try { localStorage.setItem(STORE, JSON.stringify(value)); } catch { /* sandboxed or private: the host keeps it */ }
+  }
+
+  /* ---------- Line specs: "10-24", "12,14-15" ---------- */
+  function parseRange(spec) {
+    const m = /^\s*(\d+)\s*(?:[-–]\s*(\d+))?\s*$/.exec(spec ?? '');
+    if (!m) return null;
+    const from = Number(m[1]);
+    const to = Math.max(from, Number(m[2] ?? m[1]));
+    return { from, to };
+  }
+  function parseSet(spec) {
+    const set = new Set();
+    for (const part of (spec ?? '').split(',')) {
+      const r = parseRange(part);
+      if (r) for (let n = r.from; n <= Math.min(r.to, r.from + 5000); n++) set.add(n);
+    }
+    return set;
+  }
+  function parseLinks(spec) {
+    const map = new Map();
+    for (const part of (spec ?? '').split(',')) {
+      const [lines, name] = part.split('=');
+      if (!name?.trim()) continue;
+      for (const n of parseSet(lines)) map.set(n, name.trim());
+    }
+    return map;
+  }
+
+  /**
+   * The inner markup of a <c-code> for `text` (the whole file). Pure, so src/bake.ts produces the same lines
+   * (scripts/test-bake.mjs compares the two).
+   */
+  function codeMarkup(file, text, spec = {}) {
+    const all = String(text).replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+    const range = parseRange(spec.lines) ?? { from: 1, to: all.length };
+    const from = Math.min(range.from, all.length);
+    const to = Math.min(range.to, all.length);
+    const lines = all.slice(from - 1, to);
+    const indents = lines.filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)[0].length);
+    const pad = indents.length ? Math.min(...indents) : 0;
+    const marks = parseSet(spec.mark);
+    const links = parseLinks(spec.links);
+    const digits = String(to).length;
+    const rows = lines.map((line, i) => {
+      const n = from + i;
+      const link = links.get(n);
+      const attrs = `data-line="${n}"${marks.has(n) ? ' data-mark' : ''}${link ? ` data-link="${escapeHtml(link)}" tabindex="0"` : ''}`;
+      return `<div ${attrs}><i>${n}</i><span>${escapeHtml(line.slice(pad))}</span></div>`;
+    });
+    return (
+      `<div class="c-code-head" data-kit><code>${escapeHtml(file)}</code><span>${from}–${to}</span></div>` +
+      `<div class="c-code-lines" data-kit><div class="c-code-body" data-kit style="--c-num:calc(${digits}ch + 20px)">${rows.join('')}</div></div>`
+    );
+  }
+
+  /* ---------- State, change listeners, export ---------- */
+  const stored = load();
+  const state = { answers: stored.answers ?? {} }; // key -> { chosen: [optionKey], other: '', remarks: {} }
+  const decisions = []; // { root, key, question, options: [{ key, title, node, input }], other, otherText }
+  const listeners = new Set();
+  const exporters = [];
+  const readyFns = [];
+  let ready = false;
+
+  function emit(quiet = false) {
+    save({ answers: state.answers });
+    const list = answers();
+    if (!quiet) for (const fn of listeners) fn(list);
+    bar.refresh();
+  }
+
+  function answerOf(d) {
+    const chosen = d.options.filter((o) => o.input.checked);
+    const otherChosen = d.other.input.checked;
+    if (!chosen.length && !otherChosen) return null;
+    const s = state.answers[d.key] ?? {};
+    const remarks = {};
+    for (const o of chosen) {
+      const r = s.remarks?.[o.key]?.trim();
+      if (r) remarks[o.key] = r;
+    }
+    return {
+      key: d.key,
+      question: d.question,
+      choices: chosen.map((o) => ({ key: o.key, title: o.title })),
+      other: otherChosen ? d.otherText.value.trim() : null,
+      remarks,
+    };
+  }
+
+  /** The answered decisions, in page order. */
+  function answers() {
+    return decisions.map(answerOf).filter(Boolean);
+  }
+
+  /**
+   * Puts answers back (from the host after a reload); decisions not in the list are cleared. Change listeners
+   * are not called, so the host doesn't get its own answers back.
+   */
+  function setAnswers(list) {
+    const byKey = new Map((list ?? []).map((a) => [a.key, a]));
+    for (const d of decisions) {
+      const a = byKey.get(d.key);
+      const keys = new Set((a?.choices ?? []).map((c) => (typeof c === 'string' ? c : c.key)));
+      for (const o of d.options) o.input.checked = keys.has(o.key);
+      d.other.input.checked = a?.other != null;
+      d.otherText.value = a?.other ?? '';
+      const s = state.answers[d.key]; // mutated in place: the option rows hold on to it
+      s.chosen = [...keys, ...(a?.other != null ? ['other'] : [])];
+      s.other = d.otherText.value;
+      s.remarks = { ...(a?.remarks ?? {}) };
+      for (const [okey, r] of d.remarkInputs ?? []) {
+        r.input.value = s.remarks[okey] ?? '';
+        r.show(Boolean(r.input.value));
+      }
+      syncDecision(d);
+    }
+    emit(true);
+  }
+
+  function exportText() {
+    const title = words(document.querySelector('h1')) || document.title || 'This page';
+    const lines = [];
+    if (decisions.length) {
+      lines.push(`${title}: my answers`);
+      for (const d of decisions) {
+        const a = answerOf(d);
+        if (!a) { lines.push(`- ${d.question}: not answered`); continue; }
+        const parts = a.choices.map((c) => (a.remarks[c.key] ? `${c.title} (remark: ${a.remarks[c.key]})` : c.title));
+        if (a.other != null) parts.push(`Other: ${a.other || '(not described)'}`);
+        lines.push(`- ${d.question}: ${parts.join('; ')}`);
+      }
+    }
+    for (const fn of exporters) {
+      const more = fn();
+      if (more) lines.push(...(lines.length ? [''] : [`${title}`]), more);
+    }
+    return lines.join('\n');
+  }
+
+  /* ---------- The quiet bar: answered count and Copy answers ---------- */
+  const bar = {
+    node: null,
+    hosted: false,
+    counts: [],
+    slot: null,
+    copyButton: null,
+    wanted: false,
+    /** Asks for the bar (a page with decisions, or the bridge without a host). */
+    need() { this.wanted = true; this.refresh(); },
+    /** With a host the bar stays hidden: the host's own chips take its place. */
+    setHosted(value) { this.hosted = value; this.refresh(); },
+    /** Adds a part (the bridge's mode switch) before Copy answers. */
+    add(node) { this.build(); this.slot.append(node); },
+    build() {
+      if (this.node) return;
+      this.slot = h('span', { class: 'c-bar-slot', style: 'display:contents' });
+      this.copyButton = h('button', { type: 'button', text: 'Copy answers' });
+      this.copyButton.addEventListener('click', () => copy());
+      this.countNode = h('span', { class: 'c-bar-count', 'aria-live': 'polite' });
+      this.fallback = h('textarea', { class: 'c-copy-fallback', rows: 6, readonly: true, hidden: true, 'aria-label': 'Answers to copy' });
+      this.node = h('div', { class: 'c-bar', 'data-kit': '', 'data-bridge': '', role: 'region', 'aria-label': 'Answers' },
+        h('div', { class: 'c-bar-inner' }, this.countNode, this.slot, this.copyButton), this.fallback);
+      document.body.append(this.node);
+    },
+    refresh() {
+      if (!ready) return;
+      const show = this.wanted && !this.hosted;
+      if (!show) {
+        if (this.node) this.node.hidden = true;
+        document.documentElement.removeAttribute('data-c-bar');
+        return;
+      }
+      this.build();
+      this.node.hidden = false;
+      document.documentElement.setAttribute('data-c-bar', '');
+      this.countNode.replaceChildren();
+      const parts = this.counts.map((fn) => fn()).filter(Boolean);
+      parts.forEach((p, i) => {
+        if (i) this.countNode.append(' · ');
+        this.countNode.append(p);
+      });
+    },
+  };
+  bar.counts.push(() => {
+    if (!decisions.length) return null;
+    const b = h('b', { text: `${answers().length} of ${decisions.length}` });
+    const span = h('span', {}, b, ' answered');
+    return span;
+  });
+
+  async function copy() {
+    const text = exportText();
+    try {
+      await navigator.clipboard.writeText(text);
+      bar.copyButton.textContent = 'Copied';
+      setTimeout(() => { bar.copyButton.textContent = 'Copy answers'; }, 1600);
+    } catch {
+      bar.fallback.hidden = false;
+      bar.fallback.value = text;
+      bar.fallback.focus();
+      bar.fallback.select();
+    }
+  }
+
+  /* ---------- <c-decision> ---------- */
+  function upgradeDecision(root, index) {
+    const key = root.getAttribute('key') || `decision-${index + 1}`;
+    const multiple = root.hasAttribute('multiple');
+    const recommend = root.getAttribute('recommend');
+    const heading = root.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4');
+    const question = words(heading) || key;
+    const optionNodes = [...root.querySelectorAll(':scope > c-option')];
+    const name = `c-d-${key}`;
+    const s = (state.answers[key] ??= { chosen: [], other: '', remarks: {} });
+    s.remarks ??= {};
+
+    const list = h('div', { class: 'c-options', role: multiple ? 'group' : 'radiogroup', 'data-kit': '' });
+    if (heading) {
+      heading.id ||= `c-q-${key}`;
+      list.setAttribute('aria-labelledby', heading.id);
+    }
+    if (optionNodes.length) optionNodes[0].before(list);
+    else root.append(list);
+
+    const sketches = optionNodes.some((o) => o.querySelector(':scope > c-sketch'));
+    if (sketches) root.setAttribute('data-sketches', '');
+    const factNames = [];
+    for (const o of optionNodes) {
+      for (const f of o.querySelectorAll(':scope > c-fact')) {
+        const n = f.getAttribute('name') ?? '';
+        if (!factNames.includes(n)) factNames.push(n);
+      }
+    }
+
+    const hasMore = optionNodes.some((o) => [...o.childNodes].some((n) =>
+      !(n.nodeType === 1 && (n.localName === 'c-fact' || n.localName === 'c-sketch')) && !(n.nodeType !== 1 && !n.textContent.trim())));
+    const d = { root, key, question, options: [], other: null, otherText: null, multiple };
+    optionNodes.forEach((node, i) => {
+      const okey = node.getAttribute('key') || String(i + 1);
+      const title = node.getAttribute('title') || words(node).slice(0, 60) || okey;
+      const input = h('input', { type: multiple ? 'checkbox' : 'radio', name, value: okey, class: 'c-opt-input', 'data-kit': '', 'aria-label': title });
+      input.checked = s.chosen.includes(okey);
+      node.setAttribute('data-hue', String(i % 6));
+      const sketch = node.querySelector(':scope > c-sketch') ?? (sketches ? h('c-sketch', { 'data-kit': '', 'aria-hidden': 'true' }) : null);
+      const facts = [...node.querySelectorAll(':scope > c-fact')];
+      const rest = [...node.childNodes].filter((n) => n !== sketch && !facts.includes(n) && !(n.nodeType === 3 && !n.textContent.trim()));
+
+      const head = h('div', { class: 'c-opt-head', 'data-kit': '' },
+        h('span', { class: 'c-letter', 'aria-hidden': 'true', text: LETTERS[i] ?? String(i + 1) }),
+        h('span', { class: 'c-opt-title', text: title }),
+        okey === recommend ? h('span', { class: 'c-rec', text: 'Recommended' }) : null);
+      const factsBox = h('div', { class: 'c-facts', 'data-kit': '' });
+      for (const fname of factNames) {
+        const f = facts.find((x) => (x.getAttribute('name') ?? '') === fname);
+        if (f) {
+          const value = h('span', { class: 'c-fact-value', 'data-kit': '' });
+          value.append(...f.childNodes);
+          f.append(h('span', { class: 'c-fact-name', 'data-kit': '', text: fname }), value);
+          factsBox.append(f);
+        } else {
+          factsBox.append(h('c-fact', { 'data-kit': '', name: fname },
+            h('span', { class: 'c-fact-name', text: fname }), h('span', { class: 'c-fact-missing', text: '—' })));
+        }
+      }
+      const more = h('div', { class: 'c-opt-more', 'data-kit': '' });
+      more.append(...rest);
+      const remark = remarkRow(d, okey, title);
+      const body = h('div', { class: 'c-opt-body', 'data-kit': '' }, head, factNames.length ? factsBox : null, hasMore ? more : null, remark);
+      node.replaceChildren(...[input, sketch, body].filter(Boolean));
+      list.append(node);
+      wireOption(node, input);
+      d.options.push({ key: okey, title, node, input });
+    });
+
+    // Other: always there, a text field that selects it when typed in.
+    const otherInput = h('input', { type: multiple ? 'checkbox' : 'radio', name, value: 'other', class: 'c-opt-input', 'data-kit': '', 'aria-label': 'Other' });
+    const otherText = h('input', { type: 'text', class: 'c-other-text', placeholder: 'Describe it', 'aria-label': 'Other answer', 'data-kit': '' });
+    otherInput.checked = s.chosen.includes('other');
+    otherText.value = s.other ?? '';
+    const other = h('c-option', { key: 'other', 'data-other': '', 'data-kit': '' }, otherInput,
+      h('div', { class: 'c-opt-body', 'data-kit': '' },
+        h('div', { class: 'c-opt-head', 'data-kit': '' }, h('span', { class: 'c-opt-title', text: 'Other' }), otherText)));
+    list.append(other);
+    wireOption(other, otherInput);
+    otherText.addEventListener('input', () => {
+      if (otherText.value.trim() && !otherInput.checked) {
+        otherInput.checked = true;
+        otherInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      s.other = otherText.value;
+      emit();
+    });
+    d.other = { key: 'other', title: 'Other', node: other, input: otherInput };
+    d.otherText = otherText;
+
+    root.style.setProperty('--c-count', String(optionNodes.length));
+    root.style.setProperty('--c-rows', String((sketches ? 1 : 0) + 1 + factNames.length + (hasMore ? 1 : 0) + 1));
+    root.setAttribute('data-count', String(optionNodes.length));
+    if (root.getAttribute('layout') === 'columns' && optionNodes.length >= 2 && optionNodes.length <= 3) {
+      const min = optionNodes.length === 3 ? 600 : 400;
+      const fit = () => root.toggleAttribute('data-cols', root.clientWidth >= min);
+      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fit).observe(root);
+      fit();
+    }
+
+    root.addEventListener('change', (e) => {
+      if (!e.target.matches?.('.c-opt-input')) return;
+      s.chosen = [...d.options, d.other].filter((o) => o.input.checked).map((o) => o.key);
+      syncDecision(d);
+      emit();
+    });
+    decisions.push(d);
+    syncDecision(d);
+  }
+
+  function wireOption(node, input) {
+    node.addEventListener('click', (e) => {
+      if (e.defaultPrevented || e.target === input) return;
+      if (e.target.closest('input, textarea, select, button, a, summary, label')) return;
+      const sel = window.getSelection?.();
+      if (sel && !sel.isCollapsed && node.contains(sel.anchorNode)) return; // selecting text, not choosing
+      input.click();
+    });
+  }
+
+  function syncDecision(d) {
+    for (const o of [...d.options, d.other]) o.node.toggleAttribute('data-chosen', o.input.checked);
+  }
+
+  function remarkRow(d, okey, title) {
+    const s = state.answers[d.key];
+    const button = h('button', { type: 'button', class: 'c-link-button', text: 'Add a remark' });
+    const input = h('input', { type: 'text', placeholder: 'Your remark', 'aria-label': `Remark on ${title}` });
+    input.value = s.remarks[okey] ?? '';
+    const show = (field) => { input.hidden = !field; button.hidden = field; };
+    show(Boolean(input.value));
+    button.addEventListener('click', () => { show(true); input.focus(); });
+    input.addEventListener('input', () => { s.remarks[okey] = input.value; emit(); });
+    input.addEventListener('blur', () => { if (!input.value.trim()) show(false); });
+    d.remarkInputs ??= new Map();
+    d.remarkInputs.set(okey, { input, show });
+    return h('div', { class: 'c-remark', 'data-kit': '' }, button, input);
+  }
+
+  /* ---------- <c-steps> ---------- */
+  function upgradeSteps(root) {
+    const captions = [...root.querySelectorAll(':scope > c-step')];
+    const targets = [...root.querySelectorAll('[data-step]')];
+    const total = Math.max(captions.length, ...targets.map((t) => Number(t.dataset.step) || 0), 1);
+    const dots = h('div', { class: 'c-dots', 'aria-hidden': 'true' });
+    for (let i = 0; i < total; i++) dots.append(h('i'));
+    const count = h('span', { class: 'c-step-count' });
+    const back = h('button', { type: 'button', text: 'Back' });
+    const next = h('button', { type: 'button', class: 'primary', text: 'Next' });
+    const text = h('div', { class: 'c-step-text', 'data-kit': '', 'aria-live': 'polite' });
+    const foot = h('div', { class: 'c-steps-foot', 'data-kit': '' }, text, h('div', { class: 'c-steps-bar', 'data-kit': '' }, dots, count, back, next));
+    if (captions.length) captions[0].before(foot);
+    else root.append(foot);
+    text.append(...captions);
+    let at = 1;
+    const show = (n) => {
+      at = Math.min(Math.max(1, n), total);
+      for (const t of targets) {
+        const s = Number(t.dataset.step) || 0;
+        t.toggleAttribute('data-ghost', s > at);
+        t.toggleAttribute('data-current', s === at);
+      }
+      captions.forEach((c, i) => c.toggleAttribute('data-on', i === at - 1));
+      [...dots.children].forEach((dot, i) => dot.toggleAttribute('data-on', i < at));
+      count.textContent = `${at} of ${total}`;
+      back.disabled = at === 1;
+      next.textContent = at === total ? 'Start over' : 'Next';
+    };
+    back.addEventListener('click', () => show(at - 1));
+    next.addEventListener('click', () => show(at === total ? 1 : at + 1));
+    root.addEventListener('keydown', (e) => {
+      if (e.target.closest('input, textarea, select')) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); show(at + 1); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); show(at - 1); }
+    });
+    show(1);
+  }
+
+  /* ---------- <c-linked> ---------- */
+  function upgradeLinked(root) {
+    let hot = null;
+    const light = (name) => {
+      if (name === hot) return;
+      hot = name;
+      for (const n of root.querySelectorAll('[data-link]')) n.toggleAttribute('data-hot', name != null && n.dataset.link === name);
+    };
+    const linkOf = (target) => {
+      const n = target?.closest?.('[data-link]');
+      return n && root.contains(n) ? n.dataset.link : null;
+    };
+    root.addEventListener('mouseover', (e) => light(linkOf(e.target)));
+    root.addEventListener('mouseleave', () => light(null));
+    root.addEventListener('focusin', (e) => light(linkOf(e.target)));
+    root.addEventListener('focusout', (e) => { if (!root.contains(e.relatedTarget)) light(null); });
+    for (const n of root.querySelectorAll('[data-link]')) {
+      if (!n.matches('a, button, input, select, textarea, [tabindex]')) n.setAttribute('tabindex', '0');
+    }
+  }
+
+  /* ---------- <c-code> ---------- */
+  function rootUrl() {
+    const meta = document.querySelector('meta[name="c-root"]')?.getAttribute('content');
+    return new URL(meta ? meta.replace(/\/?$/, '/') : './', document.baseURI);
+  }
+
+  async function upgradeCode(root) {
+    if (root.hasAttribute('data-baked')) return;
+    const file = root.getAttribute('file') ?? '';
+    const spec = { lines: root.getAttribute('lines'), mark: root.getAttribute('mark'), links: root.getAttribute('links') };
+    const range = parseRange(spec.lines);
+    root.innerHTML =
+      `<div class="c-code-head" data-kit><code>${escapeHtml(file)}</code>${range ? `<span>${range.from}–${range.to}</span>` : ''}</div>` +
+      '<div class="c-code-note" data-kit>Loading…</div>';
+    if (!file) {
+      root.lastChild.textContent = 'No file given';
+      root.lastChild.setAttribute('data-error', '');
+      return;
+    }
+    try {
+      root.innerHTML = codeMarkup(file, await Kit.loadFile(file), spec);
+    } catch (err) {
+      root.lastChild.textContent = `Could not read ${file}${err?.message ? ` (${err.message})` : ''}`;
+      root.lastChild.setAttribute('data-error', '');
+    }
+  }
+
+  /* ---------- Upgrade and start ---------- */
+  function upgrade(scope = document) {
+    const fresh = (sel) => [...scope.querySelectorAll(sel)].filter((n) => !n.hasAttribute('data-kit-ready'));
+    for (const n of fresh('c-code')) { n.setAttribute('data-kit-ready', ''); void upgradeCode(n); }
+    for (const n of fresh('c-decision')) { n.setAttribute('data-kit-ready', ''); upgradeDecision(n, decisions.length); }
+    for (const n of fresh('c-steps')) { n.setAttribute('data-kit-ready', ''); upgradeSteps(n); }
+    for (const n of fresh('c-linked')) { n.setAttribute('data-kit-ready', ''); upgradeLinked(n); }
+    if (decisions.length) bar.wanted = true;
+    bar.refresh();
+  }
+
+  const Kit = {
+    version: 1,
+    /** Reads a file for <c-code>. The bridge may replace it; the default fetches relative to the page's root. */
+    loadFile: async (file) => {
+      const res = await fetch(new URL(file, rootUrl()));
+      if (!res.ok) throw new Error(String(res.status));
+      return res.text();
+    },
+    codeMarkup,
+    parseRange,
+    parseSet,
+    answers,
+    setAnswers,
+    /** fn(answers) after every change; returns an unsubscribe function. */
+    onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    exportText,
+    /** fn() returns more text for Copy answers (the bridge's notes), or ''. */
+    addExport(fn) { exporters.push(fn); },
+    decisions: () => decisions.map((d) => ({ key: d.key, question: d.question })),
+    bar,
+    upgrade,
+    /** Runs fn once the page is upgraded. */
+    whenReady(fn) { if (ready) fn(); else readyFns.push(fn); },
+  };
+  window.CenturionKit = Kit;
+
+  if (typeof document === 'undefined') return; // loaded for its pure helpers (scripts/test-bake.mjs)
+  const start = () => {
+    ready = true;
+    upgrade(document);
+    for (const fn of readyFns.splice(0)) fn();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();

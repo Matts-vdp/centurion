@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The page kit</title>
+<!-- c-code paths are relative to the repo root. In Centurion the server injects the kit; here the page loads it. -->
+<meta name="c-root" content="../../..">
+<link rel="stylesheet" href="../../../kit/page.css">
+<script src="../../../kit/kit.js"></script>
+<script src="../../../kit/bridge.js"></script>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  section { display: grid; gap: 16px; }
+  section > header { display: grid; gap: 6px; }
+  .lede { color: var(--text-2); font-size: 16px; max-width: 58ch; }
+  .why { color: var(--text-2); max-width: 62ch; }
+
+  /* How a new version is made: four stations, drawn by this page. */
+  .vflow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .vstep { display: grid; gap: 6px; align-content: start; padding: 12px; border-radius: 10px; background: var(--sunken); font-size: 13px; transition: opacity 240ms, box-shadow 160ms; }
+  .vstep[data-current] { box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .vstep b { font-weight: 500; font-size: 13.5px; }
+  .vstep .who { color: var(--text-3); font-size: 12px; }
+  .files { display: grid; gap: 4px; font: 11.5px var(--mono); color: var(--text-2); }
+  .files span { display: flex; gap: 6px; align-items: center; }
+  .files i { width: 9px; height: 11px; border-radius: 2px; box-shadow: inset 0 0 0 1.3px var(--text-3); }
+  .files .new i { box-shadow: inset 0 0 0 1.3px var(--accent); background: var(--accent-soft); }
+
+  /* How a turn's cost is counted: three parts that point at the code. */
+  .cost { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; font-size: 13.5px; }
+  .cost > div { display: grid; gap: 4px; align-content: start; padding: 10px 12px; border-radius: 8px; background: var(--sunken); }
+  .cost b { font-weight: 500; }
+  .cost span { color: var(--text-2); }
+  .two-codes { display: grid; gap: 10px; }
+
+  @media (max-width: 620px) {
+    .vflow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:10px">
+    <h1>The page kit</h1>
+    <p class="lede">Every component the kit ships, on real Centurion questions. Pick options, step through the flow, hover the cost parts, and press <kbd>Ctrl+I</kbd> to leave a note.</p>
+  </header>
+
+  <section id="fonts">
+    <c-decision key="fonts" recommend="bundled">
+      <h2>Where do a kept page's fonts come from?</h2>
+      <p>A kept page is a standalone copy committed for others to read, so it opens without Centurion or the network.</p>
+      <c-option key="bundled" title="Bundled with the kit">
+        <c-sketch><svg viewBox="0 0 96 64"><rect class="s-fill" x="22" y="10" width="52" height="44" rx="7"/><rect class="s-line" x="22" y="10" width="52" height="44" rx="7"/><text class="s-text" x="48" y="38" text-anchor="middle">Aa</text></svg></c-sketch>
+        <c-fact name="Offline">Yes</c-fact>
+        <c-fact name="Looks the same">Everywhere</c-fact>
+        <c-fact name="Size">About 170 KB inlined per kept page</c-fact>
+      </c-option>
+      <c-option key="google" title="A Google Fonts link">
+        <c-sketch><svg viewBox="0 0 96 64"><path class="s-fill" d="M30 46h40a12 12 0 0 0 0-24 16 16 0 0 0-30-4 12 12 0 0 0-10 28z"/><path class="s-line" d="M30 46h40a12 12 0 0 0 0-24 16 16 0 0 0-30-4 12 12 0 0 0-10 28z"/></svg></c-sketch>
+        <c-fact name="Offline">No, falls back to system fonts</c-fact>
+        <c-fact name="Looks the same">When online</c-fact>
+        <c-fact name="Size">Nothing in the file</c-fact>
+      </c-option>
+      <c-option key="system" title="System fonts only">
+        <c-sketch><svg viewBox="0 0 96 64"><rect class="s-fill" x="18" y="12" width="60" height="36" rx="4"/><rect class="s-line" x="18" y="12" width="60" height="36" rx="4"/><path class="s-line" d="M40 56h16M48 48v8"/><circle class="s-dot" cx="48" cy="30" r="3"/></svg></c-sketch>
+        <c-fact name="Offline">Yes</c-fact>
+        <c-fact name="Looks the same">No, it differs per machine</c-fact>
+        <c-fact name="Size">Nothing</c-fact>
+      </c-option>
+    </c-decision>
+  </section>
+
+  <section id="next">
+    <c-decision key="next-components" recommend="tree" multiple layout="columns">
+      <h2>Which components should the kit add next?</h2>
+      <p>Pick any. Each is something pages wrote by hand in the sparring rounds.</p>
+      <c-option key="tree" title="Tree">
+        <c-fact name="For">Files a change touches</c-fact>
+        <c-fact name="Seen in">Plans, rounds three and four</c-fact>
+        <c-fact name="Effort">Small</c-fact>
+      </c-option>
+      <c-option key="timeline" title="Timeline">
+        <c-fact name="For">What happened when, in an investigation</c-fact>
+        <c-fact name="Seen in">The cost bug write-up</c-fact>
+        <c-fact name="Effort">Small</c-fact>
+      </c-option>
+      <c-option key="mermaid" title="Mermaid">
+        <c-fact name="For">Diagrams too big to draw by hand</c-fact>
+        <c-fact name="Seen in">Not yet</c-fact>
+        <c-fact name="Effort">Medium: about 1 MB to ship and inline</c-fact>
+      </c-option>
+    </c-decision>
+  </section>
+
+  <section id="versions">
+    <header>
+      <h2>How a new version of a page is made</h2>
+      <p class="why">The agent edits the page it wrote; the server keeps the old one.</p>
+    </header>
+    <c-steps>
+      <div class="vflow">
+        <div class="vstep" data-step="1"><span class="who">You</span><b>Answer and send</b><span>Your chips go out with your message.</span></div>
+        <div class="vstep" data-step="2"><span class="who">Agent</span><b>Edits the page</b><span><code>Edit</code> on the parts that change.</span></div>
+        <div class="vstep" data-step="3"><span class="who">Server, on show_page</span><b>Keeps the old one</b><span class="files"><span><i></i>plan.html</span><span class="new"><i></i>.versions/plan.v4.html</span></span></div>
+        <div class="vstep" data-step="4"><span class="who">Panel</span><b>Shows v5</b><span>Changed blocks are marked; v4 is in the menu.</span></div>
+      </div>
+      <c-step>You pick answers and add notes; they go out with your next message as chips above the composer.</c-step>
+      <c-step>The agent edits only what changes. It wrote the file, so it needs no Read first, and it never starts from scratch.</c-step>
+      <c-step>On <code>show_page</code> the server sees the file changed since it was last shown and moves that version to <code>.versions/</code>. The agent copies nothing.</c-step>
+      <c-step>The panel shows v5, marks the blocks that changed, and lists v4 in the version menu.</c-step>
+    </c-steps>
+  </section>
+
+  <section id="cost">
+    <header>
+      <h2>How a turn's cost is counted</h2>
+      <p class="why"><code>total_cost_usd</code> adds up over a process, so each turn counts the difference. Hover a part to find it in <code>src/agent.ts</code>.</p>
+    </header>
+    <c-linked>
+      <div class="cost">
+        <div data-link="start"><b>A process starts</b><span>The base is zero, and known unless the session was resumed.</span></div>
+        <div data-link="turn"><b>A turn ends</b><span>Its cost is the new total minus the last one, or its own share after a resume.</span></div>
+        <div data-link="base"><b>The base moves</b><span>The total becomes the next turn's base.</span></div>
+      </div>
+      <div class="two-codes">
+        <c-code file="src/agent.ts" lines="318-324" links="320=start,323=start"></c-code>
+        <c-code file="src/agent.ts" lines="382-386" links="382-383=turn,384=base,386=base"></c-code>
+      </div>
+    </c-linked>
+  </section>
+
+  <section id="own-cost">
+    <header>
+      <h2>Pricing a resumed turn</h2>
+      <p class="why">After a resume the restored counters are in the total, so the turn gets its weighted share instead.</p>
+    </header>
+    <c-code file="src/agent.ts" lines="40-50" mark="46-47"></c-code>
+  </section>
+</main>
+</body>
+</html>
