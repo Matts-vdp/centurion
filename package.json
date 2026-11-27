@@ -10,6 +10,7 @@
   },
   "files": [
     "dist",
+    "kit",
     "prompts",
     "guide",
     "LICENSE",
@@ -26,12 +27,14 @@
   "scripts": {
     "start": "tsx src/cli.ts",
     "dev": "concurrently -k -n manager,ui -c blue,magenta \"tsx watch src/cli.ts\" \"vite --config ui/vite.config.ts\"",
-    "build": "npm run build:ui && npm run build:server",
+    "build": "npm run build:kit && npm run build:ui && npm run build:server",
+    "build:kit": "node scripts/kit-fonts.mjs",
     "build:ui": "vite build --config ui/vite.config.ts",
     "build:server": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p ui",
     "test:schedule": "node --import tsx --test scripts/test-schedule.mjs",
+    "test:bake": "node --import tsx --test scripts/test-bake.mjs",
     "check:docs": "tsx src/check-docs.ts",
     "release": "npm version",
     "preversion": "node scripts/release-check.mjs && npm run typecheck && npm run check:docs",

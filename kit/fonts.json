@@ -1,0 +1,11 @@
+{
+  "comment": "The fonts page.css loads from fonts/, copied from @fontsource by scripts/kit-fonts.mjs (npm run build:kit). Latin subset only.",
+  "fonts": {
+    "plex-sans-400.woff2": "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2",
+    "plex-sans-400-italic.woff2": "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-italic.woff2",
+    "plex-sans-500.woff2": "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2",
+    "plex-sans-600.woff2": "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2",
+    "plex-mono-400.woff2": "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2",
+    "plex-mono-500.woff2": "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2"
+  }
+}
