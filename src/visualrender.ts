@@ -8,7 +8,7 @@
  * highlighting, a file's text (to highlight an excerpt with the lines above it) and an image's URL. What the reader
  * does leaves as events (`VisualEvent`): links now; chips and answers (step 5) will travel the same way.
  */
-import { dedent, parseVisual, splitFileLink, type VisualBars, type VisualCard, type VisualCode, type VisualContainer, type VisualIcon, type VisualImage, type VisualItem, type VisualMore, type VisualNode, type VisualTimeline, type VisualTone, type VisualTree } from './visual.js';
+import { dedent, parseVisual, splitFileLink, type VisualBars, type VisualCard, type VisualCode, type VisualContainer, type VisualIcon, type VisualImage, type VisualItem, type VisualLinked, type VisualMore, type VisualNode, type VisualSteps, type VisualTimeline, type VisualTone, type VisualTree } from './visual.js';
 import { VISUAL_ICON_SVG } from './visualicons.js';
 
 /** How a link reads: the text of a quiet location chip, a tooltip, and for web links the address. */
@@ -236,7 +236,7 @@ class Ctx {
 /** Click and Enter / Space on something that isn't a button. */
 function pressable(el: HTMLElement, onPress: () => void, expanded?: boolean): void {
   el.setAttribute('role', 'button');
-  el.tabIndex = 0;
+  el.setAttribute('tabindex', '0');
   if (expanded !== undefined) el.setAttribute('aria-expanded', String(expanded));
   el.addEventListener('click', onPress);
   el.addEventListener('keydown', (e) => {
@@ -286,7 +286,30 @@ export function renderVisual(markup: string, options: VisualOptions = {}): HTMLE
 }
 
 function drawNode(node: VisualNode, inCard: boolean, ctx: Ctx): HTMLElement {
+  const el = drawElement(node, inCard, ctx);
+  if ('step' in node && node.step) el.setAttribute('data-step', String(node.step));
+  return el;
+}
+
+/** The step an arrow belongs to: the one of the element it leads into, so it shows with it. */
+function stepped<T extends HTMLElement>(el: T, node: VisualNode): T {
+  if ('step' in node && node.step) el.setAttribute('data-step', String(node.step));
+  return el;
+}
+
+/** A part a <Linked> lights up: its name, and reachable by keyboard so focus lights it up too. */
+function named(el: HTMLElement, name: string | undefined): void {
+  if (!name) return;
+  el.setAttribute('data-link', name);
+  if (!el.hasAttribute('tabindex') && el.tagName !== 'BUTTON' && el.tagName !== 'A') el.setAttribute('tabindex', '0');
+}
+
+function drawElement(node: VisualNode, inCard: boolean, ctx: Ctx): HTMLElement {
   switch (node.type) {
+    case 'steps':
+      return drawSteps(node, inCard, ctx);
+    case 'linked':
+      return drawLinked(node, inCard, ctx);
     case 'card':
       return drawCard(node, inCard, ctx);
     case 'column':
@@ -311,21 +334,21 @@ function drawColumn(column: VisualContainer, inCard: boolean, ctx: Ctx): HTMLEle
   column.children.forEach((c, i) => {
     // A plain Row after a sibling in an arrowed Column is a branch: the arrow fans out to each child.
     const branch = column.arrows && i > 0 && c.type === 'row' && !c.arrows;
-    if (column.arrows && i > 0) el.append(branch ? ctx.h('div', { class: 'v-stem', 'aria-hidden': 'true' }) : drawArrow('down', 'arrow' in c ? c.arrow : undefined, ctx));
+    if (column.arrows && i > 0) el.append(stepped(branch ? ctx.h('div', { class: 'v-stem', 'aria-hidden': 'true' }) : drawArrow('down', 'arrow' in c ? c.arrow : undefined, ctx), c));
     el.append(branch ? drawBranch(c as VisualContainer, inCard, ctx) : drawNode(c, inCard, ctx));
   });
   return el;
 }
 
 function drawBranch(row: VisualContainer, inCard: boolean, ctx: Ctx): HTMLElement {
-  return ctx.h('div', { class: 'v-branch' }, ...row.children.map((c) => ctx.h('div', { class: 'v-branch-cell' }, drawArrow('down', 'arrow' in c ? c.arrow : undefined, ctx), drawNode(c, inCard, ctx))));
+  return ctx.h('div', { class: 'v-branch' }, ...row.children.map((c) => ctx.h('div', { class: 'v-branch-cell' }, stepped(drawArrow('down', 'arrow' in c ? c.arrow : undefined, ctx), c), drawNode(c, inCard, ctx))));
 }
 
 function drawRow(row: VisualContainer, inCard: boolean, ctx: Ctx): HTMLElement {
   if (!row.arrows) return ctx.h('div', { class: `v-row${inCard ? ' in-card' : ''}` }, ...row.children.map((c) => drawNode(c, inCard, ctx)));
   const el = ctx.h('div', { class: `v-flow-row${inCard ? ' in-card' : ''}` });
   row.children.forEach((c, i) => {
-    if (i > 0) el.append(drawArrow('right', 'arrow' in c ? c.arrow : undefined, ctx));
+    if (i > 0) el.append(stepped(drawArrow('right', 'arrow' in c ? c.arrow : undefined, ctx), c));
     el.append(ctx.h('div', { class: 'v-flow-cell' }, drawNode(c, inCard, ctx)));
   });
   return el;
@@ -367,6 +390,7 @@ function drawCard(card: VisualCard, inCard: boolean, ctx: Ctx): HTMLElement {
   const el = ctx.h('div', {
     class: `${inCard ? 'v-item' : 'v-card'}${tile ? ' v-tile' : ''}${card.tone ? ` tone-${card.tone}` : ''}${card.value !== undefined ? ' value' : ''}${iconName ? ' has-icon' : ''}`,
   });
+  named(el, card.name);
   if (card.value !== undefined) {
     el.append(ctx.h('div', { class: 'v-value-line' }, ctx.h('div', { class: 'v-value' }, card.value), card.change ? ctx.h('span', { class: 'v-change' }, card.change) : null));
   }
@@ -471,6 +495,8 @@ function drawTreeItem(item: VisualItem, depth: number, ctx: Ctx): HTMLElement {
   row.append(note);
   if (item.meta) row.append(ctx.h('span', { class: 'v-meta' }, item.meta));
   if (info && item.link && (showLabel || folds)) row.append(drawLinkChip(item.link, info, showLabel ? info.label : undefined, ctx));
+  if (item.step) node.setAttribute('data-step', String(item.step));
+  named(row, item.name);
   node.append(row);
 
   let details: HTMLElement | null = null;
@@ -544,13 +570,106 @@ function drawTimelineItem(item: VisualItem, later: boolean, ctx: Ctx): HTMLEleme
       false,
     );
   }
-  return ctx.h(
+  const el = ctx.h(
     'div',
-    { class: `v-tl-item${item.tone ? ` tone-${item.tone}` : ''}${later ? ' later' : ''}` },
+    { class: `v-tl-item${item.tone ? ` tone-${item.tone}` : ''}${later ? ' later' : ''}`, 'data-step': item.step },
     ctx.h('span', { class: 'v-tl-when' }, item.when ?? ''),
     ctx.h('span', { class: 'v-tl-rail', 'aria-hidden': 'true' }, ctx.h('span', { class: 'v-tl-dot' })),
     body,
   );
+  named(el, item.name);
+  return el;
+}
+
+// ---------- steps and linked parts ----------
+
+/**
+ * Steps through its parts: those with `step` are ghosted until their step (and marked current at it), one caption
+ * shows at a time under them, with dots, "n of m", Back and Next (← and → while focus is inside) and Show all (the
+ * whole picture with every caption as a numbered list). The captions share one cell, so the block keeps its height.
+ */
+function drawSteps(steps: VisualSteps, inCard: boolean, ctx: Ctx): HTMLElement {
+  const total = Math.max(1, steps.captions.length);
+  const parts = ctx.h('div', { class: 'v-steps-parts' }, ...steps.children.map((c) => drawNode(c, inCard, ctx)));
+  const captions = steps.captions.map((c) => ctx.h('div', { class: 'v-step' }, ...ctx.inline(c)));
+  const dots = ctx.h('span', { class: 'v-dots', 'aria-hidden': 'true' }, ...Array.from({ length: total }, () => ctx.h('i')));
+  const count = ctx.h('span', { class: 'v-step-count' });
+  const all = ctx.h('button', { class: 'v-steps-all', 'aria-pressed': 'false' }, 'Show all');
+  const back = ctx.h('button', { class: 'v-step-button' }, 'Back');
+  const next = ctx.h('button', { class: 'v-step-button' }, 'Next');
+  const foot = ctx.h(
+    'div',
+    { class: 'v-steps-foot' },
+    ctx.h('div', { class: 'v-step-text', 'aria-live': 'polite' }, ...captions),
+    ctx.h('div', { class: 'v-steps-bar' }, dots, count, all, back, next),
+  );
+  const el = ctx.h('div', { class: 'v-steps', role: 'group', 'aria-roledescription': 'steps' }, parts, foot);
+  let at = 1;
+  let whole = false;
+  const show = (n: number) => {
+    at = Math.min(Math.max(1, n), total);
+    el.toggleAttribute('data-all', whole);
+    // Asked each time: a tree opened since then may have drawn more of them.
+    for (const t of parts.querySelectorAll('[data-step]')) {
+      const s = Number(t.getAttribute('data-step')) || 0;
+      t.toggleAttribute('data-ghost', !whole && s > at);
+      t.toggleAttribute('data-current', !whole && s === at);
+    }
+    captions.forEach((c, i) => c.toggleAttribute('data-on', whole || i === at - 1));
+    [...dots.children].forEach((d, i) => d.toggleAttribute('data-on', i < at));
+    count.textContent = `${at} of ${total}`;
+    back.disabled = at === 1;
+    next.textContent = at === total ? 'Start over' : 'Next';
+    all.textContent = whole ? 'Step through' : 'Show all';
+    all.setAttribute('aria-pressed', String(whole));
+  };
+  back.addEventListener('click', () => show(at - 1));
+  next.addEventListener('click', () => show(at === total ? 1 : at + 1));
+  all.addEventListener('click', () => {
+    whole = !whole;
+    show(whole ? at : 1);
+  });
+  el.addEventListener('keydown', (e) => {
+    if (whole || e.defaultPrevented || (e.target as Element).closest?.('input, textarea, select')) return;
+    if (e.key === 'ArrowRight') show(at + 1);
+    else if (e.key === 'ArrowLeft') show(at - 1);
+    else return;
+    e.preventDefault();
+  });
+  show(1);
+  return el;
+}
+
+/**
+ * Parts that light up together: pointing at or focusing a part with a name lights up every part of this block with
+ * the same name. Code lines are found by the pointer's position, so their text stays selectable.
+ */
+function drawLinked(linked: VisualLinked, inCard: boolean, ctx: Ctx): HTMLElement {
+  const el = ctx.h('div', { class: 'v-linked' }, ...linked.children.map((c) => drawNode(c, inCard, ctx)));
+  let hot: string | null = null;
+  const light = (name: string | null) => {
+    if (name === hot) return;
+    hot = name;
+    for (const n of el.querySelectorAll('[data-link]')) n.toggleAttribute('data-hot', name !== null && n.getAttribute('data-link') === name);
+  };
+  const nameOf = (n: Element | null | undefined) => (n && el.contains(n) ? n.getAttribute('data-link') : null);
+  const nameAt = (e: MouseEvent): string | null => {
+    const target = e.target as Element | null;
+    const body = target?.closest?.('.v-code-body');
+    if (body && el.contains(body) && body.querySelector('.v-code-line.named')) {
+      const style = getComputedStyle(body);
+      const i = Math.floor((e.clientY - body.getBoundingClientRect().top - (parseFloat(style.paddingTop) || 0)) / (parseFloat(style.lineHeight) || 19.2));
+      return nameOf(body.querySelector(`.v-code-line.named[data-i="${i}"]`));
+    }
+    return nameOf(target?.closest?.('[data-link]'));
+  };
+  el.addEventListener('mousemove', (e) => light(nameAt(e)));
+  el.addEventListener('mouseleave', () => light(null));
+  el.addEventListener('focusin', (e) => light(nameOf((e.target as Element | null)?.closest?.('[data-link]'))));
+  el.addEventListener('focusout', (e) => {
+    if (!el.contains(e.relatedTarget as Node | null)) light(null);
+  });
+  return el;
 }
 
 // ---------- bars, images, code ----------
@@ -619,6 +738,15 @@ function drawCode(code: VisualCode, ctx: Ctx): HTMLElement {
     line.style.top = `calc(6px + ${i} * 1.6em)`;
     body.append(line);
   });
+  // Lines a <Linked> names: a layer per line that lights up with its parts. The pointer finds them by position
+  // (the text stays selectable); the keyboard reaches them as stops of their own.
+  for (const { line: n, name } of code.links) {
+    const i = n - first;
+    const line = ctx.h('div', { class: 'v-code-line named', 'data-i': i, 'aria-label': `Line ${n}` });
+    line.style.top = `calc(6px + ${i} * 1.6em)`;
+    named(line, name);
+    body.append(line);
+  }
   if (numbers) body.append(ctx.h('pre', { class: 'v-code-gutter', 'aria-hidden': 'true' }, lines.map((_, i) => first + i).join('\n')));
   const text = ctx.h('pre', { class: 'v-code-text' });
   const show = (html: string | null) => {

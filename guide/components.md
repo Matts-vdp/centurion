@@ -29,7 +29,8 @@ The second check is the one that fails after a restart.
 
 - **arrow** labels the arrow coming INTO an element from the previous sibling, so never on the first child of an arrowed Row or Column; on each child of a branch Row, its own arrow.
 - **tone**: {{tones}} (no tone means neutral). Only for meaning: `ok` = done or good, `bad` = failed, a risk, the cause, `warn` = caution, `running` = in progress, `accent` = the recommended or new thing. Never pick colours yourself.
-- **link**: `file:<path>` or `file:<path>:<line>` (relative to your folder; only for files that exist, so leave it off for planned files and library code), `expert:<name>` (one of your experts, or your chat), or an https URL. The user can click it.
+- **link**: `file:<path>` or `file:<path>:<line>` (relative to your folder; only for files that exist, so leave it off for planned files and library code), `expert:<name>` (one of your experts, or your chat), or an https URL. The user can click it. Inside `<Linked>`, a short word instead is a name: the parts with the same name light up together.
+- **step="n"**, on any element inside `<Steps>`: it shows from step n (ghosted before). Number the steps from 1, one `<Step>` caption each. Use Steps for a sequence the reader should follow one move at a time (a request through the system, a migration); a plain flow reads at a glance.
 - **icon**: one of {{icons}}.
 - **Limits:** {{limits}}.
 - **Bigger diagrams** (many nodes, arrows that loop back, sequence diagrams, state machines, data models, charts with axes, gantt) are a ```mermaid block in the reply instead.
@@ -85,6 +86,39 @@ export function logout() {
     <Item title="router.push('/login')" meta="library" />
   </Item>
 </Tree>
+```
+
+A request, one step at a time:
+
+```visual id=request
+<Steps>
+  <Step>The browser sends the form with the session cookie.</Step>
+  <Step>Auth checks the token and finds it expired.</Step>
+  <Step>The API never sees the request: the user gets the 401 page.</Step>
+  <Row arrows>
+    <Card step="1" icon="monitor" title="Web app" />
+    <Card step="2" icon="key-round" title="Auth" arrow="POST /login" />
+    <Card step="3" icon="circle-x" tone="bad" title="401 page" arrow="expired" />
+  </Row>
+</Steps>
+```
+
+Where each part of an explanation sits in the code:
+
+```visual id=expiry
+<Linked>
+  <Row>
+    <Card link="claims" title="Reads the claims" />
+    <Card link="expiry" title="Checks the expiry" tone="warn">No clock skew allowed.</Card>
+  </Row>
+  <Code file="src/auth.ts" line="40" links="41=claims, 42-43=expiry">
+export function check(token: string) {
+  const claims = verify(token);
+  if (claims.exp < Date.now() / 1000) {
+    return null;
+  }
+  </Code>
+</Linked>
 ```
 
 What happens when, and a few numbers:

@@ -1,6 +1,7 @@
 /**
  * Visual markup: the small JSX-like language agents write in ```visual blocks in their replies (docs/visuals-research.md,
- * docs/visual-blocks-plan.md). Boxes (Row, Column, Card), lines (Tree and Timeline with Item), details (More), Code, Bars and Image:
+ * docs/visual-blocks-plan.md). Boxes (Row, Column, Card), lines (Tree and Timeline with Item), details (More), Code, Bars and Image,
+ * and two wrappers: Steps (step through the parts, with Step captions) and Linked (parts that light up together):
  * string attributes and flags, text inside elements. It is parsed into a tree and drawn by the UI's own
  * components; nothing is ever run or inserted as HTML. Used by the Stop hook (strict, to return errors to the agent) and
  * by the UI (lenient, to draw it), so this module has no Node or DOM dependencies.
@@ -25,7 +26,10 @@ export type VisualIcon = (typeof VISUAL_ICONS)[number];
 export const VISUAL_TONES = ['accent', 'ok', 'warn', 'bad', 'running'] as const;
 export type VisualTone = (typeof VISUAL_TONES)[number];
 
-export type VisualContainer = {
+/** Inside a <Steps>: the step from which this element shows (ghosted before it). */
+type Stepped = { step?: number };
+
+export type VisualContainer = Stepped & {
   type: 'row' | 'column';
   arrows: boolean;
   /** Label of the arrow leading into this element. */
@@ -34,10 +38,22 @@ export type VisualContainer = {
   line: number;
 };
 
+/** Steps through the parts inside: elements with `step` are ghosted until their step; one caption at a time. */
+export type VisualSteps = {
+  type: 'steps';
+  /** The <Step> captions in order (plain text, `code` spans allowed): step n is captions[n - 1]. */
+  captions: string[];
+  children: VisualNode[];
+  line: number;
+};
+
+/** Parts that light up together: cards and items with the same `link` name, and Code lines named in `links`. */
+export type VisualLinked = { type: 'linked'; children: VisualNode[]; line: number };
+
 /** Collapsed details: text and code, never boxes. */
 export type VisualMore = { parts: ({ type: 'text'; text: string } | VisualCode)[] };
 
-export type VisualCard = {
+export type VisualCard = Stepped & {
   type: 'card';
   title: string;
   icon?: VisualIcon;
@@ -56,6 +72,8 @@ export type VisualCard = {
   repo?: string;
   /** `expert:<name>`, `file:<path>[:<line>]` or an http(s) URL. */
   link?: string;
+  /** Inside a <Linked>: the name it shares with the parts it lights up with. */
+  name?: string;
   arrow?: string;
   more?: VisualMore;
   children: VisualNode[];
@@ -63,7 +81,7 @@ export type VisualCard = {
 };
 
 /** A line in a Tree (nests) or a Timeline (has `when`). */
-export type VisualItem = {
+export type VisualItem = Stepped & {
   type: 'item';
   title: string;
   icon?: VisualIcon;
@@ -72,6 +90,8 @@ export type VisualItem = {
   text?: string;
   meta?: string;
   link?: string;
+  /** Inside a <Linked>: the name it shares with the parts it lights up with. */
+  name?: string;
   when?: string;
   /** Tree only: starts folded. */
   collapsed: boolean;
@@ -80,15 +100,15 @@ export type VisualItem = {
   line: number;
 };
 
-export type VisualTree = { type: 'tree'; arrow?: string; children: VisualItem[]; line: number };
-export type VisualTimeline = { type: 'timeline'; arrow?: string; children: VisualItem[]; line: number };
+export type VisualTree = Stepped & { type: 'tree'; arrow?: string; children: VisualItem[]; line: number };
+export type VisualTimeline = Stepped & { type: 'timeline'; arrow?: string; children: VisualItem[]; line: number };
 
 export type VisualBar = { label: string; value: number; shown: string; tone?: VisualTone; line: number };
-export type VisualBars = { type: 'bars'; title?: string; unit?: string; arrow?: string; bars: VisualBar[]; line: number };
+export type VisualBars = Stepped & { type: 'bars'; title?: string; unit?: string; arrow?: string; bars: VisualBar[]; line: number };
 
-export type VisualImage = { type: 'image'; src: string; caption?: string; arrow?: string; line: number };
+export type VisualImage = Stepped & { type: 'image'; src: string; caption?: string; arrow?: string; line: number };
 
-export type VisualCode = {
+export type VisualCode = Stepped & {
   type: 'code';
   /** Dedented, as written: never entity-decoded. */
   code: string;
@@ -99,11 +119,13 @@ export type VisualCode = {
   start?: number;
   /** Lines to highlight, in the same numbering as the gutter. */
   mark: number[];
+  /** Inside a <Linked>: names of lines, in the same numbering as the gutter. */
+  links: { line: number; name: string }[];
   arrow?: string;
   line: number;
 };
 
-export type VisualNode = VisualContainer | VisualCard | VisualTree | VisualTimeline | VisualBars | VisualImage | VisualCode;
+export type VisualNode = VisualContainer | VisualCard | VisualTree | VisualTimeline | VisualBars | VisualImage | VisualCode | VisualSteps | VisualLinked;
 
 export type VisualIssue = { line: number; message: string };
 
@@ -165,7 +187,7 @@ export const VISUAL_ELEMENTS = {
       meta: 'Quiet text on the right: a time, a size, file.ts:42.',
       progress: 'A thin meter: "60" (percent) or "3/5".',
       repo: "A repo name, drawn in that repo's hue.",
-      link: 'What a click opens (see links below).',
+      link: 'What a click opens (see links below); inside <Linked>, a name instead, shared with the parts it belongs with.',
       arrow: 'Label of the arrow coming into this element.',
     },
   },
@@ -188,7 +210,7 @@ export const VISUAL_ELEMENTS = {
       tone: 'Meaning, from the tones below.',
       note: 'The note, instead of text inside the tag.',
       meta: 'Quiet text on the right.',
-      link: 'What a click opens (see links below).',
+      link: 'What a click opens (see links below); inside <Linked>, a name instead, shared with the parts it belongs with.',
       when: 'Timeline only: "10:42", "PR 1", "Day 2".',
       collapsed: 'Flag, Tree only: starts folded.',
     },
@@ -206,6 +228,7 @@ export const VISUAL_ELEMENTS = {
       line: "The file's line number of the first line.",
       mark: 'Lines to highlight ("42", "42-44", "40, 43"), in the same numbers as line.',
       lang: 'The language, when there is no file; "diff" colours +/- lines.',
+      links: 'Inside <Linked>: names for lines, "42=check, 44-45=expiry", in the same numbers as line.',
       arrow: 'Label of the arrow coming into this element.',
     },
   },
@@ -236,15 +259,36 @@ export const VISUAL_ELEMENTS = {
       arrow: 'Label of the arrow coming into this element.',
     },
   },
+  steps: {
+    tag: 'Steps',
+    summary:
+      'Steps through what it holds: its <Step> captions, one per step, and the parts. Any element inside with step="n" is ghosted until step n, so the whole picture reads before the first step; the reader moves with Back and Next or the arrow keys, or shows everything at once. Not inside another Steps.',
+    attrs: {},
+  },
+  step: {
+    tag: 'Step',
+    summary: `A caption in <Steps>, in order: what happens at that step (plain text, \`code\` allowed, under ${VISUAL_LIMITS.text} characters).`,
+    attrs: {},
+  },
+  linked: {
+    tag: 'Linked',
+    summary:
+      'Parts that light up together when the reader points at one: Cards and Items with the same link="name", and Code lines named with links="42=name". Each name needs at least two parts. Not inside another Linked.',
+    attrs: {},
+  },
 } satisfies Record<string, { tag: string; summary: string; attrs: Record<string, string> }>;
 
 type ElementType = keyof typeof VISUAL_ELEMENTS;
 const ELEMENTS = Object.fromEntries(Object.entries(VISUAL_ELEMENTS).map(([k, v]) => [k, v.tag])) as Record<ElementType, string>;
-const ELEMENT_LIST = 'Row, Column, Card, Tree, Timeline, Item, More, Code, Bars, Bar or Image';
+const ELEMENT_LIST = 'Row, Column, Card, Tree, Timeline, Item, More, Code, Bars, Bar, Image, Steps, Step or Linked';
 
 const ATTRS = Object.fromEntries(Object.entries(VISUAL_ELEMENTS).map(([k, v]) => [k, Object.keys(v.attrs)])) as Record<ElementType, string[]>;
 /** Elements that are blocks: they go at the top, in a Row or Column, or in a Card. */
-const BLOCKS = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'bars', 'image', 'code']);
+const BLOCKS = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'bars', 'image', 'code', 'steps', 'linked']);
+/** Elements that take step="n" inside a <Steps>. */
+const STEPPED = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'item', 'bars', 'image', 'code']);
+/** A link name in a <Linked>: a short word, unlike the links a click follows. */
+const LINK_NAME = /^[A-Za-z][\w-]{0,30}$/;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 const MAX_ISSUES = 12;
 
@@ -492,11 +536,24 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
     if (count === VISUAL_LIMITS.elements + 1) flaw(raw.line, `More than ${VISUAL_LIMITS.elements} elements; keep a visual small and split it, or use Mermaid.`);
   };
 
+  /**
+   * Where the conversion is: inside a <Steps> (its caption count, for step="n") and inside a <Linked> (where each
+   * name is used, so a name only one part has is caught). Set around their children and restored after.
+   */
+  let scope: { steps?: { count: number; line: number }; linked?: { uses: Map<string, { line: number; parts: number }>; line: number } } = {};
+  const useName = (name: string, line: number) => {
+    const uses = scope.linked!.uses;
+    const u = uses.get(name);
+    if (u) u.parts++;
+    else uses.set(name, { line, parts: 1 });
+  };
+
   const checkAttrs = (raw: Raw) => {
     if (raw.unknown) return;
     const allowed = ATTRS[raw.type];
     for (const [key, a] of raw.attrs) {
       if (allowed.includes(key)) continue;
+      if (key === 'step' && STEPPED.has(raw.type)) continue;
       if (key === 'when' && raw.type === 'card') flaw(a.line, 'when belongs on an <Item> in a <Timeline>, not on a Card.');
       else if (allowed.length === 0) flaw(a.line, `<${ELEMENTS[raw.type]}> takes no attributes.`);
       else flaw(a.line, `<${ELEMENTS[raw.type]}> has no attribute ${key}; it takes ${allowed.join(', ')}.`);
@@ -537,13 +594,42 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
     flaw(raw.attrs.get('tone')!.line, `tone "${name}" is unknown; use ${VISUAL_TONES.join(', ')}.`);
     return undefined;
   };
-  const linkOf = (raw: Raw): string | undefined => {
+  /** A Card's or Item's link: one a click follows, or inside a <Linked> the name of the parts it lights up with. */
+  const linkOf = (raw: Raw): { link?: string; name?: string } => {
     const link = str(raw, 'link');
-    if (link && !/^(expert:.+|file:.+|https?:\/\/\S+)$/.test(link)) {
-      flaw(raw.attrs.get('link')!.line, `link "${link}" must be expert:<name>, file:<path> (or file:<path>:<line>) or an http(s) URL.`);
+    if (!link) return {};
+    if (/^(expert:.+|file:.+|https?:\/\/\S+)$/.test(link)) return { link };
+    const line = raw.attrs.get('link')!.line;
+    if (scope.linked && LINK_NAME.test(link)) {
+      useName(link, line);
+      return { name: link };
+    }
+    if (LINK_NAME.test(link)) {
+      flaw(line, `link="${link}" is a name, and names only work inside <Linked>. A link a click follows is expert:<name>, file:<path> or an http(s) URL.`);
+    } else {
+      flaw(line, `link "${link}" must be expert:<name>, file:<path> (or file:<path>:<line>) or an http(s) URL${scope.linked ? ', or a name (a short word) for the parts it lights up with' : ''}.`);
+    }
+    return {};
+  };
+  /** step="n" inside a <Steps>: from which step the element shows. */
+  const stepOf = (raw: Raw): number | undefined => {
+    const a = raw.attrs.get('step');
+    if (!a) return undefined;
+    const v = a.value === true ? '' : a.value.trim();
+    if (!/^\d+$/.test(v) || Number(v) < 1) {
+      flaw(a.line, `step="${v}" must be a step number, like step="2".`);
       return undefined;
     }
-    return link;
+    if (!scope.steps) {
+      flaw(a.line, 'step only works inside <Steps>; put the parts you step through in one, with a <Step> caption per step.');
+      return undefined;
+    }
+    const { count, line } = scope.steps;
+    if (Number(v) > count) {
+      flaw(a.line, `step="${v}", but the <Steps> from line ${line} has ${count} <Step> caption${count === 1 ? '' : 's'}; add a caption for each step or use a lower number.`);
+      return Math.max(1, count);
+    }
+    return Number(v);
   };
   const arrowOf = (raw: Raw, incoming: boolean): string | undefined => {
     const arrow = str(raw, 'arrow', VISUAL_LIMITS.arrow);
@@ -570,6 +656,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
     if (raw.type === 'item') err(raw.line, `<Item> goes in a Tree or a Timeline; ${where === 'Card' ? 'inside a Card, use a nested Card' : 'use a Card here'}.`);
     else if (raw.type === 'more') err(raw.line, '<More> goes inside a Card or an Item, once.');
     else if (raw.type === 'bar') err(raw.line, '<Bar> goes inside <Bars>.');
+    else if (raw.type === 'step') err(raw.line, '<Step> is a caption: it goes directly inside <Steps>.');
     else err(raw.line, `<${ELEMENTS[raw.type]}> can't go in a <${where}>.`);
   };
 
@@ -632,8 +719,32 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
         mark = parsed.filter((n) => !outside.includes(n));
       }
     }
+    // links="42=check, 44-45=expiry": names for lines, for a surrounding <Linked>.
+    const links: VisualCode['links'] = [];
+    const linksAttr = str(raw, 'links');
+    if (linksAttr !== undefined) {
+      const at = raw.attrs.get('links')!.line;
+      const first = start ?? 1;
+      const names = new Set<string>();
+      for (const part of linksAttr.split(/,(?=\s*\d)/)) {
+        const m = /^\s*([\d\s,–-]+?)\s*=\s*(\S+)\s*$/.exec(part);
+        const nums = m ? parseMark(m[1]) : null;
+        if (!m || !nums || !LINK_NAME.test(m[2])) {
+          flaw(at, `links="${linksAttr}" must name lines like "42=check, 44-45=expiry" (line numbers, then a short word).`);
+          break;
+        }
+        const outside = nums.filter((n) => n < first || n >= first + lines);
+        if (outside.length) warn(at, `links ${outside.join(', ')} is outside the code (lines ${first}–${first + lines - 1}); links uses the same numbers as line.`);
+        for (const n of nums) if (!outside.includes(n)) links.push({ line: n, name: m[2] });
+        names.add(m[2]);
+      }
+      if (!scope.linked) {
+        flaw(at, 'links only works inside <Linked>, which lights up the lines with the parts of the same name.');
+        links.length = 0;
+      } else for (const name of names) useName(name, at);
+    }
     for (const c of elementsOf(raw)) flaw(c.line, `<Code> can't hold other elements.`);
-    return { type: 'code', code, lang: str(raw, 'lang'), file, start, mark, arrow: arrowOf(raw, incoming), line: raw.line };
+    return { type: 'code', code, lang: str(raw, 'lang'), file, start, mark, links, step: stepOf(raw), arrow: arrowOf(raw, incoming), line: raw.line };
   };
 
   const convertItem = (raw: Raw, depth: number, inTimeline: boolean): VisualItem => {
@@ -670,7 +781,8 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
       // The note: text inside the tag, or note="…" (a common guess).
       text: bodyOf(raw, `"${title ?? 'an item'}"`, VISUAL_LIMITS.text) ?? str(raw, 'note', VISUAL_LIMITS.text),
       meta: str(raw, 'meta', VISUAL_LIMITS.badge),
-      link: linkOf(raw),
+      ...linkOf(raw),
+      step: stepOf(raw),
       when,
       collapsed: collapsed && children.length > 0,
       more,
@@ -729,7 +841,8 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
           tone: toneOf(raw),
           badge: str(raw, 'badge', VISUAL_LIMITS.badge),
           repo: str(raw, 'repo'),
-          link: linkOf(raw),
+          ...linkOf(raw),
+          step: stepOf(raw),
           arrow: arrowOf(raw, incoming),
           more: moreOf(raw),
           children,
@@ -747,7 +860,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
           else misplaced(c, tag);
         }
         if (children.length === 0) flaw(raw.line, `<${tag}> is empty; give it <Item>s.`);
-        return { type: raw.type, arrow: arrowOf(raw, incoming), children, line: raw.line };
+        return { type: raw.type, step: stepOf(raw), arrow: arrowOf(raw, incoming), children, line: raw.line };
       }
       case 'bars': {
         for (const t of texts) err(t.line, `Text "${t.text.trim().slice(0, 30)}" sits directly in <Bars>; use <Bar label="…" value="…" />.`);
@@ -770,7 +883,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
         }
         if (bars.length === 0) flaw(raw.line, '<Bars> is empty; give it <Bar label="…" value="…" /> elements.');
         if (bars.length > VISUAL_LIMITS.bars) flaw(raw.line, `<Bars> has ${bars.length} bars; keep it to ${VISUAL_LIMITS.bars}, or use a Mermaid xychart.`);
-        return { type: 'bars', title: str(raw, 'title', VISUAL_LIMITS.title), unit: str(raw, 'unit', VISUAL_LIMITS.badge), arrow: arrowOf(raw, incoming), bars, line: raw.line };
+        return { type: 'bars', title: str(raw, 'title', VISUAL_LIMITS.title), unit: str(raw, 'unit', VISUAL_LIMITS.badge), step: stepOf(raw), arrow: arrowOf(raw, incoming), bars, line: raw.line };
       }
       case 'image': {
         for (const c of [...elements, ...texts]) flaw(c.line, '<Image> holds nothing; write <Image src="file:…" caption="…" />.');
@@ -779,7 +892,60 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
         else if (!src.startsWith('file:')) err(raw.attrs.get('src')!.line, `src="${src}" must be file:<path>, an image in your folder.`);
         else if (!IMAGE_EXT.test(src)) err(raw.attrs.get('src')!.line, `src="${src}" is not an image (png, jpg, gif, webp, svg).`);
         if (!src || !src.startsWith('file:') || !IMAGE_EXT.test(src)) return null;
-        return { type: 'image', src, caption: str(raw, 'caption', VISUAL_LIMITS.text), arrow: arrowOf(raw, incoming), line: raw.line };
+        return { type: 'image', src, caption: str(raw, 'caption', VISUAL_LIMITS.text), step: stepOf(raw), arrow: arrowOf(raw, incoming), line: raw.line };
+      }
+      case 'steps': {
+        for (const t of texts) err(t.line, `Text "${t.text.trim().slice(0, 30)}" sits directly in <Steps>; put captions in <Step> and the parts in Cards.`);
+        const outer = scope;
+        if (outer.steps) err(raw.line, `<Steps> can't go inside another <Steps> (line ${outer.steps.line}); use one and number the steps through.`);
+        const captions: string[] = [];
+        for (const c of elements.filter((e) => e.type === 'step')) {
+          counted(c);
+          checkAttrs(c);
+          for (const e of elementsOf(c)) err(e.line, `<Step> holds its caption's text only; put <${tagOf(e)}> among the parts of the <Steps>.`);
+          const caption = bodyOf(c, 'a <Step>', VISUAL_LIMITS.text);
+          if (!caption) flaw(c.line, '<Step> is empty; write what happens at that step.');
+          captions.push(caption ?? '');
+        }
+        if (captions.length === 0) flaw(raw.line, '<Steps> has no <Step> captions; write one <Step> per step, in order.');
+        const parts = elements.filter((e) => e.type !== 'step');
+        if (parts.length === 0) flaw(raw.line, '<Steps> has nothing to step through; put the parts after the <Step> captions, with step="n" on what shows from step n.');
+        scope = outer.steps ? outer : { ...outer, steps: { count: Math.max(1, captions.length), line: raw.line } };
+        const children: VisualNode[] = [];
+        for (const c of parts) {
+          if (!BLOCKS.has(c.type)) misplaced(c, 'Steps');
+          else {
+            const node = convert(c, depth, false);
+            if (node) children.push(node);
+          }
+        }
+        scope = outer;
+        // Nested by mistake: the inner one draws as its parts (the error above says why).
+        if (outer.steps) return { type: 'column', arrows: false, children, line: raw.line };
+        return { type: 'steps', captions, children, line: raw.line };
+      }
+      case 'linked': {
+        for (const t of texts) err(t.line, `Text "${t.text.trim().slice(0, 30)}" sits directly in <Linked>; put it in a Card.`);
+        const outer = scope;
+        if (outer.linked) err(raw.line, `<Linked> can't go inside another <Linked> (line ${outer.linked.line}); one is enough, with a name for each group of parts.`);
+        const linked = outer.linked ?? { uses: new Map<string, { line: number; parts: number }>(), line: raw.line };
+        scope = { ...outer, linked };
+        const children: VisualNode[] = [];
+        for (const c of elements) {
+          if (!BLOCKS.has(c.type)) misplaced(c, 'Linked');
+          else {
+            const node = convert(c, depth, false);
+            if (node) children.push(node);
+          }
+        }
+        scope = outer;
+        if (outer.linked) return { type: 'column', arrows: false, children, line: raw.line };
+        if (elements.length === 0) flaw(raw.line, '<Linked> is empty.');
+        else if (linked.uses.size === 0) flaw(raw.line, '<Linked> has no named parts; give the parts that go together the same link="name" (on Code, links="42=name").');
+        for (const [name, use] of linked.uses) {
+          if (use.parts < 2) flaw(use.line, `link name "${name}" is used by one part only; give the part it goes with the same name (link="${name}" on a Card or Item, links="42=${name}" on a Code line), or leave it out.`);
+        }
+        return { type: 'linked', children, line: raw.line };
       }
       default: {
         // row / column
@@ -798,7 +964,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean } = {})
           const node = convert(c, depth + 1, branch || (arrows && i > 0));
           if (node) children.push(node);
         });
-        return { type: container, arrows, arrow: arrowOf(raw, incoming), children, line: raw.line };
+        return { type: container, arrows, step: stepOf(raw), arrow: arrowOf(raw, incoming), children, line: raw.line };
       }
     }
   };
@@ -829,7 +995,7 @@ function elementType(name: string): ElementType | null {
 export function walkVisual(nodes: VisualNode[], fn: (n: VisualNode | VisualItem) => void): void {
   const visit = (n: VisualNode | VisualItem) => {
     fn(n);
-    if (n.type === 'row' || n.type === 'column' || n.type === 'card' || n.type === 'tree' || n.type === 'timeline' || n.type === 'item') {
+    if (n.type === 'row' || n.type === 'column' || n.type === 'card' || n.type === 'tree' || n.type === 'timeline' || n.type === 'item' || n.type === 'steps' || n.type === 'linked') {
       (n.children as (VisualNode | VisualItem)[]).forEach(visit);
     }
     if ((n.type === 'card' || n.type === 'item') && n.more) for (const p of n.more.parts) if (p.type === 'code') visit(p);

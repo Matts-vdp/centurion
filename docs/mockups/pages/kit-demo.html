@@ -195,6 +195,25 @@
 </Column>
 </script>
     </c-visual>
+    <p class="why-line">Steps and Linked work the same way: step through it, and point at a card or a line.</p>
+    <c-visual>
+<script type="text/x-visual">
+<Steps>
+  <Step>A resumed process starts with the cost counters of the earlier one in its total.</Step>
+  <Step>`ownCost` gives this process its weighted share of that total.</Step>
+  <Linked>
+    <Row>
+      <Card step="1" link="total" title="The total" meta="restored" />
+      <Card step="2" link="share" title="This process's share" tone="ok" />
+    </Row>
+    <Code file="src/agent.ts" line="48" links="48=share, 49=total">
+      export function ownCost(result: SDKResultMessage): number {
+        const total = result.total_cost_usd ?? 0;
+    </Code>
+  </Linked>
+</Steps>
+</script>
+    </c-visual>
   </section>
 
   <section id="own-cost">
