@@ -4,32 +4,28 @@ For how something works, why something happened, or what an investigation found.
 
 ## Opens with
 
-The answer in one sentence: the cause, the mechanism, the finding. Then the one fact or number that proves it, and the assumptions the answer rests on that you didn't check, numbered. A reader who stops here should already know the answer and what it hangs on. On a page longer than two screens, a short list of the sections follows.
+The answer in one sentence (the cause, the mechanism, the finding), the one fact or number that proves it, and the assumptions it rests on. A reader who stops here knows the answer and what it hangs on.
 
 ## Body
 
-- **Only the slice that matters.** The path through the system that explains this answer, not the whole system.
-- **The mechanism drawn** where it has a shape: a flow, a sequence, numbers over time. A sequence is often best stepped through.
+- **Only the slice that matters:** the path through the system that explains this answer, not the whole system.
+- **The mechanism drawn** where it has a shape: a flow, a sequence, numbers over time.
 - **The code that proves it,** a few lines with `<c-code>`, each with one sentence on what it shows.
-- **How sure each finding is,** where it stands: checked (by a test, a log, a run, the code at a line) or marked as a guess. Numbered findings (`F1`, `F2`) when there are several, so the user can answer one.
-- Findings that compare go in aligned rows; findings that connect go in a diagram.
+- Several findings get IDs (`F1`, `F2`); findings that compare go in aligned rows, findings that connect in a diagram.
 
 ## Ends with
 
-What was left out and where to look next, in a few lines. Sources in one quiet line, not under every point.
+What was left out and where to look next, in a few lines. Sources in one quiet line.
 
 ## Pitfalls
 
 - Telling the investigation as a story ("first I looked at…"). Give the result, then the evidence.
-- A grid of short paragraphs for findings. It is still a wall of text.
-- Whole functions pasted where three lines prove the point.
 - Facts and guesses mixed in one list, or a guess that reads like a fact.
-- Topic headings ("How it happens", "Analysis"): each heading says what its section shows.
 - A diagram of the whole architecture when one path matters.
 
 ## Visuals that fit
 
-**A sequence to step through**, for how a request flows or how a bug happens. One picture that builds up, one caption per step. Define the `#arrow` marker once in `<defs>`.
+**A sequence to step through**, for how a request flows or how a bug happens (define the `#arrow` marker once in `<defs>`).
 
 ```html
 <c-steps>
@@ -53,7 +49,7 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 </style>
 ```
 
-**Numbers to scale, linked to the code.** A wrong number is clearer as a bar that is visibly too long than as a sentence. Link the bar to the line that computes it. For lines that are in the repo, give `<c-code>` a `links` attribute (`links="383=cost"`) so they join the link. Paste only code that is no longer in the repo, like the old line in this example.
+**Numbers to scale, linked to the code:** a wrong number is clearer as a bar that is visibly too long. Lines still in the repo join the link through `<c-code links="383=cost">`; the pasted line here is an old one.
 
 ```html
 <c-linked>
@@ -92,7 +88,6 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 </head>
 <body>
 <main>
-  <!-- Headings are claims: what the section shows, not its topic. Read alone, they tell the story. -->
   <header><h1>Why resumed chats counted their cost twice</h1>
     <p class="answer">The answer in one sentence, then the fact that proves it.</p>
     <ol class="assume"><li>Assumes …, which I didn't check.</li></ol></header>

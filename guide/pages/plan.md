@@ -4,32 +4,28 @@ For work the user should approve before it starts: a feature, a refactor, a chan
 
 ## Opens with
 
-The goal and the change, one sentence each: what will be true afterwards, and what you will do to get there. Then the **assumptions** the plan rests on, numbered, one line each: what you believe about the code, the users or the constraints and didn't check. They come before the steps, so the user can correct one before reading the rest ("2 is wrong: …"). Then, if anything needs the user before work can start, say so in one line. A plan longer than two screens lists its sections after that.
+The goal and the change, one sentence each: what will be true afterwards, and what you will do to get there. Then the assumptions, before the steps, so the user can correct one before reading on. Then, if anything needs the user before work can start, one line.
 
 ## Body
 
-- **What changes**, drawn: the structure before and after, or a tree of what is touched. The reader should see the size of the change before reading any step.
-- **Steps as a real sequence,** numbered because their order matters. Each step is one line: what it does, where (files, or the repo with `data-repo` so it has the hue the app shows), and how you'll know it's done. Mark which steps can run at the same time and which wait for another.
-- Only the detail a reviewer needs to approve. Implementation notes go in a closed `<details>` under their step.
+- **What changes, drawn:** the structure before and after, or a tree of what is touched, so the reader sees the size of the change before any step.
+- **Numbered steps,** one line each: what it does, where (files, or the repo with `data-repo`), and how you'll know it's done. Mark which can run at the same time and which wait. Over about 7 steps, group them into phases.
+- Only the detail a reviewer needs to approve; implementation notes go in a closed `<details>` under their step.
 
 ## Ends with
 
-- **Risks**, each in one row with what you would do about it. A risk without a response is a question: ask it.
+- **Risks**, each with what you would do about it. A risk without a response is a question: ask it.
 - **Open questions** as `<c-decision>` blocks, each option saying what it changes in the plan.
 - What is deliberately left out, in one line.
 
 ## Pitfalls
 
-- Steps that are really topics ("Testing", "Docs"). A step is something done, with an end.
-- A wall of steps: more than about 7 gets grouped into phases.
-- Risks listed without consequences or responses.
-- Restating the goal in a summary at the end.
+- Steps that are topics ("Testing", "Docs"). A step is something done, with an end.
 - Assumptions hidden inside steps or risks, where the user can't answer them one by one.
-- Numbering things that have no order.
 
 ## Visuals that fit
 
-**Before and after, side by side.** Draw both with the same layout so only the difference stands out; outline new parts in the accent, draw removed parts dashed. The pair stacks in a narrow panel.
+**Before and after, side by side,** in the same layout: new parts outlined in the accent, removed parts dashed.
 
 ```html
 <figure class="ba">
@@ -48,7 +44,7 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 </style>
 ```
 
-**A tree of what is touched**, when the change is spread over files. Quiet git letters, not colours, and a few words per file on why.
+**A tree of what is touched**, when the change spreads over files: quiet git letters, not colours, and a few words per file.
 
 ```html
 <ul class="tree">
@@ -89,7 +85,6 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
     <p class="goal"><b>Change</b>What you will do.</p>
     <p class="assume-label">This plan assumes</p>
     <ol class="assume"><li>Something you believe and didn't check, in one line.</li></ol></header>
-  <!-- Headings are claims: what the section shows, not its topic. Risks is a fixed list and keeps its label. -->
   <section><h2>Pages get their own origin; the API stays put</h2><!-- before/after or a tree --></section>
   <section><h2>Five steps; 2 and 3 can run at the same time</h2><ol class="steps">
     <li><b>Tool and checks</b> in <code>src/display.ts</code> of <span class="repo" data-repo="centurion">centurion</span><br><small>Done when the checks catch a boxed paragraph</small></li>

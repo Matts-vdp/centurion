@@ -4,34 +4,27 @@ For one or more choices the user has to make: options to compare, open questions
 
 ## Opens with
 
-A title that names what is being decided, and one line on why it needs deciding now and what it blocks. The first question follows right away. With several questions, a short list of them first, each with its state (`Open`, `Answered`) and linked to it.
+A title that names what is being decided, and one line on why it needs deciding now and what it blocks. The first question follows right away; with several, list them first, each with its state, linked to it.
 
 ## Body
 
 One `<c-decision>` per question.
-- Only what the options don't already say goes above them: the constraint, the one fact that decides it.
-- Facts aligned under every option, with the same names in the same order. Costs as visible as benefits.
-- Recommend where you can. In the question's `<p>`, one line each: why, what speaks against it, and what would make you choose differently. Don't make options look equal when one is clearly better, and don't invent a weak option to fill a row.
-- **Assumptions** your recommendation rests on and you didn't check go right under it, numbered, one line each, so the user can correct one instead of the whole answer.
-- Up to about four options. Keep their order across versions and add new ones at the end, so the letters keep their meaning.
-- When the options differ in how something works, show it: a sketch per option, or one picture above them all. A small picture of where things go often decides faster than three facts.
+- Above the options, only what they don't already say: the constraint, the one fact that decides it.
+- Recommend where you can, with the reasons in the question's `<p>` or a short list (as in the skeleton) and the assumptions right under it. Don't make options look equal when one is clearly better, and don't invent a weak option to fill a row.
+- When the options differ in how something works, show it: a sketch per option, or one picture above them all.
 
 ## Ends with
 
-Each option ends with what happens after it (a `Then` fact). Below the open questions, a **Settled** list, left out until something is settled: when the user has answered a question, move it there in the next version as one line with the answer, unless the answer needs a follow-up question first. That's your call, not the kit's.
+A **Settled** list below the open questions, left out until something is settled. When the user has answered a question, move it there in the next version as one line with the answer, unless the answer needs a follow-up question first.
 
 ## Pitfalls
 
 - A paragraph of background before the question.
-- Facts that differ in name or order between options, so they don't read across.
-- The recommendation hidden at the end, or shown as a preselected answer.
-- A recommendation with no downside named, or resting on an assumption the page doesn't state.
-- Writing an Other field or remark box: the kit adds them.
-- Options as columns at panel width with more than two options.
+- The recommendation hidden at the end, or resting on an assumption the page doesn't state.
 
 ## Visuals that fit
 
-**A flow sketch per option**, when options differ in where something travels. Same three nodes in the same place in every option, only the path changes; the kit tints it in the option's hue.
+**A flow sketch per option**, when options differ in where something travels: the same nodes in the same place in every option, only the path changes.
 
 ```html
 <c-sketch><svg viewBox="0 0 200 56" role="img" aria-label="App reads Redis; Auth only on a miss">
@@ -45,7 +38,7 @@ Each option ends with what happens after it (a `Then` fact). Below the open ques
 </svg></c-sketch>
 ```
 
-**A shared scale across options**, when they differ by a number (cost, latency, size): one bar per option, all on the same axis, so the difference is seen, not read. Inside an option the bar takes the option's hue from `var(--hue-bg)`; outside the decision, give it `data-option="<key>"`.
+**A shared scale across options**, when they differ by a number (cost, latency, size): one bar per option on the same axis, in the option's hue (`var(--hue-bg)`, with `data-option` outside the decision).
 
 ## Skeleton
 

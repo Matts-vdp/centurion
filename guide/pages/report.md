@@ -4,31 +4,29 @@ For what several tracks, experts or steps did: the end of a round, a status upda
 
 ## Opens with
 
-Three lines, each starting with its state: what is **done**, what is **not done** (and why, in a few words), and what **needs the user**. If nothing needs the user, say that. A reader who stops here knows whether to act.
+Three lines, each starting with its state: what is **done**, what is **not done** (and why, in a few words), and what **needs the user** (or that nothing does). A reader who stops here knows whether to act.
 
 ## Body
 
-- **One row per track or item:** a short ID (`T1`, `T2`, stable across versions) the user can refer to, its name, its repo with `data-repo` (so it has the hue the app shows), its state as a dot with a word, the result in one line, and a link to its findings or branch. Numbers that matter (duration, cost, tests passed) in a mono column on the right.
+- **One row per track or item:** an ID (`T1`, `T2`), its name, its repo with `data-repo`, its state as a dot with a word, the result in one line, and a link to its findings or branch. Numbers that matter (duration, cost, tests passed) in a mono column on the right.
 - Rows in the order the reader acts on them: needs you, failed, running, done.
-- Detail per track only where it changes what the user does next; the rest is behind the link or in a closed `<details>`.
-- When timing matters (what ran in parallel, what waited for what), draw it.
-- Where a result rests on something an expert assumed and didn't check, say so in its row ("assumes the old token format is gone"), so the user can catch it before acting on it.
+- Detail only where it changes what the user does next; the rest behind the link or in a closed `<details>`.
+- When timing matters (what ran in parallel, what waited), draw it.
+- A result resting on something an expert assumed and didn't check says so in its row ("assumes the old token format is gone").
 
 ## Ends with
 
-The next steps, each one line saying who does it. A choice among next steps is a `<c-decision>`.
+The next steps, each one line saying who does it. A choice among them is a `<c-decision>`.
 
 ## Pitfalls
 
-- Stat tiles ("4 tracks · 3 done · 1 failed") instead of the three opening lines.
-- A card per track with a paragraph inside.
 - Copying each expert's findings into the page. Summarise in a line and link.
-- State only as colour, or colour used for repos and states at once on the same element.
+- Hue for repos and states on the same element.
 - Leaving out what failed, or burying it under what went well.
 
 ## Visuals that fit
 
-**Tracks on a time axis, to scale**, when the round's story is its timing. Each bar runs from the track's start to its end, in the repo's hue (`data-repo` on the lane); the state is a dot with a word on the right, so hue and state never compete. A gap before a bar shows what it waited for.
+**Tracks on a time axis, to scale**, when the round's story is its timing: each bar from the track's start to its end in the repo's hue, the state as a dot with a word on the right, and a gap before a bar for what it waited for.
 
 ```html
 <figure class="lanes">
@@ -75,7 +73,6 @@ The next steps, each one line saying who does it. A choice among next steps is a
 <main>
   <header><h1>Round 2: token refresh</h1>
     <ul class="status"><li><b>Done</b>…</li><li><b>Not done</b>…</li><li><b>Needs you</b>…</li></ul></header>
-  <!-- Headings are claims: what the section shows. Next is a fixed list and keeps its label. -->
   <section><h2>Two tracks done; api waits on the new token format</h2><div class="rows">
     <div><span class="id">T1</span><span>Name</span><span class="repo" data-repo="auth">auth</span><span>State, and the result in one line · <a href="…">findings</a></span><span class="num">12 min</span></div>
   </div></section>

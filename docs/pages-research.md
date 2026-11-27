@@ -144,7 +144,7 @@ This touches the rule **"decisions never mix with chat"**: question sets and pla
 
 This is the part that makes or breaks the feature, so it is drafted here before any code.
 
-**The guide itself is written** in `guide/pages/`: `base.md` is the `show_page` description every agent carries; `page_guide` returns `design.md` (design principles), `components.md` (the kit's tags) and the pattern file (`decision.md`, `plan.md`, `explanation.md`, `review.md`, `report.md`), each with its skeleton. The sections below are the decisions it follows.
+**The guide itself is written** in `guide/pages/`: `base.md` is the `show_page` description every agent carries; `page_guide` returns `design.md` (design principles), `components.md` (the kit's tags) and the pattern file (`decision.md`, `plan.md`, `explanation.md`, `review.md`, `report.md`), each with its skeleton. Each rule is stated once: `base.md` for the few hard rules, `design.md` for the look, a pattern only for what is specific to it (a test session showed the repetition cost about 1.5k tokens per call). The sections below are the decisions it follows.
 
 ### 6.1 When to make a page
 

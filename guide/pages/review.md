@@ -4,35 +4,31 @@ For a review of a change, a pull request, a design or a document.
 
 ## Opens with
 
-The verdict in one line (ready, ready after fixes, not ready) and the one to three findings that decide it, each as a single line that links to its place on the page. Then what the verdict assumes and you couldn't check (how it's deployed, who calls it, what the change is for), numbered, one line each.
+The verdict in one line (ready, ready after fixes, not ready), the one to three findings that decide it, each a single line linking to its place, and the assumptions the verdict rests on.
 
 ## Body
 
-Findings by severity, the ones that block first. Each finding:
-- has a short ID (`R1`, `R2`) the user and you can refer to; keep IDs stable across versions;
-- starts with what is wrong, in a few words, then why it matters (what breaks, for whom, when);
-- says how sure you are: seen in a test or a run, or read from the code only;
-- sits next to the code it is about, with `<c-code>` and the line marked;
-- ends with the fix, or the options for it when there is a real choice (a `<c-decision>`).
+Findings by severity, blocking ones first. Each finding:
+- has an ID (`R1`, `R2`);
+- starts with what is wrong, in a few words, then what breaks, for whom, when;
+- says whether it was seen in a test or run, or read from the code only;
+- sits next to its code, with `<c-code>` and the line marked;
+- ends with the fix, or a `<c-decision>` when there is a real choice.
 
-Minor points (naming, style) go in one compact list at the end, not as full findings. Say what is good only where it is worth keeping or copying.
+Severity is a word (`Blocks`, `Should fix`, `Minor`), not only a colour. Minor points (naming, style) go in one compact list at the end. Praise only what is worth keeping or copying.
 
 ## Ends with
 
-What to check by hand (what you couldn't run or see), and what was not reviewed. When the user replies about findings, answer for every ID in the next version: fixed, deferred with a reason, or rejected with a reason.
+What to check by hand (what you couldn't run or see), and what was not reviewed. When the user replies about findings, the next version answers every ID: fixed, deferred or rejected, with a reason.
 
 ## Pitfalls
 
-- The verdict at the bottom.
 - Every finding the same size, so the blocking one drowns.
-- Findings without the code, or with a whole file pasted.
-- Severity shown only by colour: write the word (`Blocks`, `Should fix`, `Minor`).
-- Praise and nits padding out the page.
 - A finding that reads as certain when you only read the code.
 
 ## Visuals that fit
 
-**Where on the path it goes wrong**, when a finding is about flow: the request path as a short row of nodes, with the finding marked on the step where it happens and its ID beside it. The reader sees which callers are affected without reading.
+**Where on the path it goes wrong**, for a finding about flow: the request path as a row of nodes, the finding marked where it happens, with its ID.
 
 ```html
 <svg class="path" viewBox="0 0 600 72" role="img" aria-label="R1: the retry skips the token refresh between API and Auth">
@@ -50,7 +46,7 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
 </style>
 ```
 
-**Before and after, measured to scale**, when a finding is about size or speed: two bars on one axis, so a regression is seen at once.
+**Before and after, to scale**, for a finding about size or speed: two bars on one axis.
 
 ```html
 <div class="measure">
