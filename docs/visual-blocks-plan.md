@@ -1,0 +1,169 @@
+# Visual blocks: one way to explain, in the reply and on pages
+
+Agents have two ways to show things: `show_visual` (a small visual in the transcript, written in our own markup and drawn by the UI, `docs/visuals-research.md`) and `show_page` (an HTML page beside the chat, built on the kit, `docs/pages-research.md`). They overlap a lot, they were built in different styles, and the inline one doesn't do its job well: agents call `show_visual` first and write a short caption after it, so the visual is never part of the explanation, and it can only draw what the markup offers.
+
+This plan brings the two together. An explanation is prose with visual blocks where they help, written in the reply itself. A page is a document beside the chat, built from the same components. There is one set of components, one parser, one renderer, one guide, and one way for answers to get back to the agent. Sections 1 and 2 give the reasons and the decisions, section 3 the design, section 4 the steps and their status.
+
+Status: planned, no step started.
+
+## 1. Where we are
+
+| | `show_visual` | `show_page` |
+|---|---|---|
+| Where | In the reply, as its own block | In a panel beside the chat |
+| Written as | Our markup (`Row`, `Card`, `Tree`, `Code`…), a tool call | Free HTML plus kit elements (`c-decision`, `c-code`, `c-steps`, `c-linked`) in a file |
+| Drawn by | The UI (`Visual.tsx`), no model code runs | The page itself, in a sandbox (`srcdoc` in the panel, the pages origin in a tab) |
+| Checks | Exact parse errors in the same turn, code excerpts compared with the file | Text checks (density, banned CSS, unknown components) and the layout check from the panel |
+| Answers | None (clicking a card was "later") | Answers and notes as chips with the next message |
+| Guide | About 1,900 tokens in the tool description, in every agent's context | Short rules in the description, the rest from `page_guide` on demand |
+
+**The overlap.** Two names for the same idea (`<Code file line mark>` and `<c-code file lines mark>`, Tree and Timeline next to the kit's blocks), two check pipelines, two link schemes, two guides. The agent learns two dialects for one job.
+
+**Why visuals come first.** Not the UI: `ui/src/blocks.ts` keeps prose and visual blocks in the order they arrive, so text, visual, text already renders. The prompts cause it. `prompts/orchestrator.md` says to show things with `show_visual` "instead of describing it in prose" and to keep the text around it short, and the tool's description and result say not to repeat its contents. Together that reads as: call the tool, then add a caption. And every visual in the middle of a reply costs a model call, so models avoid it.
+
+**Questions sit apart from what they are about.** An `ask_user` set is one block after the visuals, where a page can put each question next to its option sketch. That is one of the reasons a page often feels better than a reply.
+
+## 2. Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Merge inline visuals and pages into one? | **No, two places stay.** | They answer different needs: an inline visual is part of the explanation and moves on with the chat; a page is a document the user works on across turns (versions, answers, edits in place). Claude's inline visuals and its artifacts make the same split. |
+| What is shared? | **Everything below the placement:** one set of components, one parser (`src/visual.ts`), one renderer, one set of checks, one answer path, one guide. | Two dialects for one job cost the agent context and attention, and two implementations drift. |
+| Inline: our markup or HTML? | **Our markup** (JSX-like tags with string attributes, never run). | The UI draws it, so it is part of the transcript (search, selection, copy, focus, theme), questions are React components that feed the existing question sets and chips, errors are exact, it costs few tokens, and the design rules hold because the agent can't break them. Model HTML can't run in the UI's origin (it holds the API token), so every HTML block needs its own frame. |
+| Tool call or part of the reply? | **Fenced blocks in the reply text** (` ```visual id=… `), like Mermaid. This reverses the "tool call" decision in `visuals-research.md` section 4. | The agent places a visual where it belongs in its story instead of before it, without a model call per visual. The blocks are also in the reply's text, so an orchestrator reading an expert's reply with `get_expert_output` sees them; tool calls it never saw. Fences, not free tags in prose: a stray `<` in a sentence would break free tags. |
+| Errors without a tool result? | **Forgiving when drawing, strict when checking.** The manager checks the turn's blocks when the turn would end; a Stop hook sends the errors back, with one retry. A corrected block (same `id`) replaces the broken one in place. | The agent still fixes its mistakes in the same turn, and its text is never cut: the hook only runs once the reply is finished. |
+| Questions | **Inline `Ask` / `Choice` is preferred; `ask_user` stays** as the quick way to ask. | Questions next to the visual they are about, without losing the easy path. |
+| Free-form drawing | **HTML blocks** (` ```html id=… `) in a sandboxed frame, as an escape hatch. SVG drawing goes through them; there is no separate `Sketch` element. | Pages already have the sandbox, the kit, the theme tokens and the layout report, so this is a small step. The risk is the agent reaching for HTML first; guard rails in 3.6. |
+| Guidance | **A guide tool, `visual_guide`,** with about 200 tokens always in context. `page_guide` becomes part of it. | An agent that only writes text doesn't carry 1,900 tokens of markup rules, and the guide can be richer than a tool description (patterns for replies too). `page_guide` already proves the approach. |
+| Visual blocks in `.md` files (findings, the Files panel) | **Out of scope for now.** | Files are read by other programs; the current rule keeps markup out of them. |
+
+## 3. Design
+
+### 3.1 Blocks in the reply
+
+```visual id=flow
+<Row arrows>
+  <Card title="Server" />
+  <Card title="Auth" arrow="checks the token" />
+</Row>
+```
+
+- The `Markdown` component draws ` ```visual ` and ` ```html ` blocks in the transcript only; in the Files panel they stay code blocks (out of scope above).
+- `id` is a short name, unique within the turn. Without one, a block gets its position as id and can't be replaced.
+- `show_visual` is removed from the `display` server. Its calls in old transcripts are still drawn (`blocks.ts` keeps the `visual` block for them).
+
+### 3.2 Checking and fixing
+
+1. The agent writes its reply as usual: text, a visual, more text, a question. Messages arrive whole, so nothing is checked mid-sentence.
+2. **Drawing is forgiving.** The UI uses the same parser in a lenient mode: unknown attributes are dropped, a tag left open closes at the end of its parent, long titles are cut with an ellipsis, an unknown element draws as a plain card with its text. The errors seen in testing (unknown attributes, long titles) become small flaws instead of a failed block.
+3. **Checking is strict.** When the agent ends its turn, a Stop hook (`AgentRuntime`, with the agent's folders for `file:` links and `Code` excerpts) parses every block of the turn with the strict rules, plus pagecheck's text checks for HTML blocks. Fine: the turn ends, which is the normal case.
+4. **Errors go back once.** The hook blocks the stop with the errors and their line numbers, and says: reply with only the corrected blocks, same ids, no other text. The agent keeps its whole context (cached), so it is one short call. A second failure is not sent back (the hook input says when it is already a retry), so it can't loop.
+5. **The UI puts the fix in place.** A later block with the same id replaces the earlier one where it stands, like page versions; both stay in Claude's session file, the UI only draws the latest. A correction message with only replacement blocks shows nothing; any stray text in it shows as a quiet event line. While the turn runs, a block the UI parser finds broken shows "Drawing…" instead of a half-drawn version. If the fix fails too, the block draws as far as it can, with "Couldn't draw part of this" and a source toggle (as Mermaid does now).
+6. **The turn's reply is the story, not the correction.** `finishTurn` takes `result.result`, the last assistant text, which after a correction is only the fixed blocks. The manager records the reply as the main message with the corrected blocks put in, so `get_expert_output`, notifications and the last replies in the state file get the whole explanation.
+7. If the guide wasn't loaded in this conversation and a block fails, the error message also says to call `visual_guide`. A correct block written from memory is fine.
+
+### 3.3 One set of components
+
+| Kind | Components |
+|---|---|
+| Existing | Row, Column, Card, Tree / Item, Timeline, More, Code, Bars, Image |
+| New | **Ask / Choice** (a question with options, placed under what it is about), **Steps / Step** (step through a sequence, Back and Next in the block), **Linked** (parts that light up together, mostly cards with `Code` lines; within one block) |
+| Merged from the kit | `c-code` becomes `Code`, `c-decision` becomes `Ask`, `c-steps` becomes `Steps`, `c-linked` becomes `Linked` |
+
+```visual id=steps
+<Steps>
+  <Step>Request arrives</Step>
+  <Step>Token is checked</Step>
+  <Row>
+    <Card step="1" title="Server" />
+    <Card step="2" title="Auth" />
+  </Row>
+</Steps>
+```
+
+```visual id=expiry
+<Linked>
+  <Card link="check" title="Expiry check" />
+  <Code file="src/auth.ts" line="40" links="42=check">…</Code>
+</Linked>
+```
+
+The limits, the icon list and the error messages stay in `src/visual.ts`; the new elements get theirs there too.
+
+### 3.4 One renderer
+
+- Framework-free DOM code with one small stylesheet on the theme tokens, next to the parser (both without Node dependencies).
+- `Visual.tsx` mounts it in the transcript; `kit.js` bundles it and draws `<c-visual>` elements on pages, whose content is the same markup.
+- Links (`expert:`, `file:path:line`, URLs), chips and answers leave the renderer as events. The transcript handles them directly (the link events in `fileStore.ts`, the chips in `pageStore.ts`); on a page, `bridge.js` forwards them.
+- Built before the new components, so none is built twice. `Visual.tsx`'s current drawing code goes.
+
+### 3.5 Answers
+
+- The `Ask` blocks of a reply become that turn's question set, created by the manager when it checks the blocks (3.2). Its status, the Needs you count and **Send answers** work as they do for `ask_user` sets; Start and Send still deliver only the structured choice (decisions never mix with chat).
+- `ask_user` stays. The guide says to prefer inline `Ask` when the question belongs to a visual or a paragraph.
+- Clicking a card or item adds a chip to the composer ("about: Option B") instead of sending at once. This answers question 1 of `visuals-research.md` section 7.
+
+### 3.6 HTML blocks
+
+- ` ```html id=… ` in the reply, drawn in a sandboxed frame on the pages origin (the panel's `srcdoc` approach), with `page.css`, the kit and the theme tokens, so shared components work inside it. Scripts run (sliders, small explorers); no network, no token.
+- The frame mounts when it scrolls into view and takes its height from the bridge, so a long history doesn't load dozens of frames.
+- Checks: pagecheck's text checks (banned CSS, size limit, unknown components) in the Stop hook, reported like other block errors.
+- The guide: HTML only for what the components can't draw (an interactive explorer, a custom drawing); everything else uses components. The "Never" list of pages applies.
+- In testing, count how often agents pick HTML where a component would do. If it is often, tighten the guide or warn in the check.
+
+### 3.7 Guidance
+
+Much of the page guide applies to replies too:
+
+| Part | Inline components | HTML blocks | Pages |
+|---|---|---|---|
+| Writing (reading order, writing, making disagreement easy), the budget, the "Never" list | yes | yes | yes |
+| "Explain each topic the way that suits it", headings as claims, a recommendation with what speaks against it | yes (claims become lead-in sentences) | yes | yes |
+| Patterns: decision, plan, explanation, review, report | yes, written with components | yes | yes |
+| Component reference | yes | yes | yes |
+| Typography, layout, colour, raw diagrams and charts | no, the app draws components | yes | yes |
+| One page per topic, editing in place, the file location, skeletons, contents | no | no | yes |
+
+Three layers:
+
+1. **Always in context, about 200 tokens**, in place of the visuals part of `prompts/orchestrator.md` and `prompts/expert.md` and of the long `show_visual` description: when a visual beats text, that ` ```visual ` and ` ```html ` blocks and pages exist, a visual is a figure in the explanation (a lead-in, the visual, what it means; several small ones beat one big one up front), and "before your first visual in this conversation, call `visual_guide`". This layer has to sell visuals, or agents forget them; it is what step 0 and later testing tune.
+2. **`visual_guide({ task, pattern?, target?, html? })`** in the `display` server. It always returns the shared writing rules and the component reference; `pattern` adds that pattern (a short answer with one visual skips it); `html: true` adds the design part (typography, layout, colour, raw SVG); `target: "page"` adds the page-only part and the skeleton. The shared parts come once per conversation, with `full: true` to get them again, as `page_guide` does now. `page_guide` is removed; `show_page`'s description points to `visual_guide` with `target: "page"`.
+3. **The checks back it up** (3.2, point 7).
+
+Files: `guide/pages/` becomes `guide/writing.md`, `guide/components.md` (generated from the element list in `src/visual.ts`, so it can't drift, like `describeRoutes()`), `guide/patterns/*.md` (the five patterns, written for both targets), `guide/html.md` and `guide/page.md`. Per-chat replacements in `.centurion/prompts/` keep working per file.
+
+### 3.8 Pages
+
+- Pages stay HTML for layout, prose and free drawing; their components come from the shared set through `<c-visual>`.
+- `pagecheck` uses the shared checks, so a page's `Code` blocks are compared with their files too.
+- `c-code`, `c-decision`, `c-steps` and `c-linked` are retired; the kit's plain blocks (`c-lede`, `c-facts`, `c-compare`…) and `c-contents` stay page-only.
+
+## 4. Steps
+
+Each step ships on its own with its own commit. The docs it touches (`visuals-research.md`, `pages-research.md`, `ui-design.md`, `guide/`, `CLAUDE.md`, the README) are updated in the same commit.
+
+| # | Step | Status |
+|---|---|---|
+| 0 | **Prompt fix:** rewrite the visual parts of `prompts/orchestrator.md`, `prompts/expert.md` and the `show_visual` description and result so visuals are figures in the explanation; measure how much of the ordering it fixes | todo |
+| 1 | **Try the SDK Stop hook:** check that a hook callback can block the stop and pass a reason back, and what its input says on a retry. If it can't, the fallback is a `check_visual` tool the agent is told to call before finishing (weaker: it can skip it) | todo |
+| 2 | **Guidance as a tool:** `visual_guide`, the always-on part, `guide/` split as in 3.7, the component reference generated from `src/visual.ts`, `page_guide` folded in | todo |
+| 3 | **Fenced blocks in the reply** with the current React renderer: lenient and strict parsing, the Stop hook check, replacement by id, "Drawing…", the recorded reply (3.2), `show_visual` removed | todo |
+| 4 | **One renderer** (3.4), used by `Visual.tsx` and the kit's `<c-visual>` | todo |
+| 5 | **Answers:** inline `Ask` / `Choice` as the turn's question set, card chips | todo |
+| 6 | **`Steps` and `Linked`** as shared components | todo |
+| 7 | **HTML blocks** (3.6) | todo |
+| 8 | **Pages on the shared components** (3.8) | todo |
+
+## 5. Risks
+
+- **The Stop hook is unverified** in the Agent SDK. Step 1 settles it before anything depends on it.
+- **Agents forget visuals** once the guide isn't in context. The always-on part has to be good; test with Haiku as for `show_visual`.
+- **HTML first.** Agents may pick HTML because it is the most flexible. Guide, checks and measuring in 3.6.
+- **Corrections in the transcript.** A visible flash of "Drawing…" and an extra call on errors. The lenient parser keeps errors rare.
+- **The renderer rewrite** (step 4) touches the transcript and the kit at once; do it before the new components and keep the current look.
+- **Old transcripts** keep their `show_visual` calls; the `visual` block path stays for them.
+
+## 6. Open questions
+
+1. Does a correction message with stray text deserve an event line, or should it be dropped entirely?
+2. Should an `Ask` in a reply also be allowed in experts' replies, or only chats', given that experts' questions now go to the user directly?
