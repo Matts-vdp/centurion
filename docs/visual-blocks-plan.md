@@ -2,7 +2,7 @@
 
 Agents have two ways to show things: `show_visual` (a small visual in the transcript, written in our own markup and drawn by the UI, `docs/visuals-research.md`) and `show_page` (an HTML page beside the chat, built on the kit, `docs/pages-research.md`). They overlap a lot, they were built in different styles, and the inline one doesn't do its job well: agents call `show_visual` first and write a short caption after it, so the visual is never part of the explanation, and it can only draw what the markup offers.
 
-This plan brings the two together. An explanation is prose with visual blocks where they help, written in the reply itself. A page is a document beside the chat, built from the same components. There is one set of components, one parser, one renderer, one guide, and one way for answers to get back to the agent. Sections 1 and 2 give the reasons and the decisions, section 3 the design, section 4 the steps and their status.
+This plan brings the two together. An explanation is prose with visual blocks where they help, written in the reply itself. A page is a document beside the chat, built from the same components. There is one set of components, one parser, one renderer, one guide, and one way for answers to get back to the agent. Two smaller features belong with it: Mermaid diagrams drawn in the app's own style (3.9), and saving a page as a standalone HTML file (3.10). Sections 1 and 2 give the reasons and the decisions, section 3 the design, section 4 the steps and their status.
 
 Status: planned, no step started.
 
@@ -32,9 +32,11 @@ Status: planned, no step started.
 | Inline: our markup or HTML? | **Our markup** (JSX-like tags with string attributes, never run). | The UI draws it, so it is part of the transcript (search, selection, copy, focus, theme), questions are React components that feed the existing question sets and chips, errors are exact, it costs few tokens, and the design rules hold because the agent can't break them. Model HTML can't run in the UI's origin (it holds the API token), so every HTML block needs its own frame. |
 | Tool call or part of the reply? | **Fenced blocks in the reply text** (` ```visual id=… `), like Mermaid. This reverses the "tool call" decision in `visuals-research.md` section 4. | The agent places a visual where it belongs in its story instead of before it, without a model call per visual. The blocks are also in the reply's text, so an orchestrator reading an expert's reply with `get_expert_output` sees them; tool calls it never saw. Fences, not free tags in prose: a stray `<` in a sentence would break free tags. |
 | Errors without a tool result? | **Forgiving when drawing, strict when checking.** The manager checks the turn's blocks when the turn would end; a Stop hook sends the errors back, with one retry. A corrected block (same `id`) replaces the broken one in place. | The agent still fixes its mistakes in the same turn, and its text is never cut: the hook only runs once the reply is finished. |
-| Questions | **Inline `Ask` / `Choice` is preferred; `ask_user` stays** as the quick way to ask. | Questions next to the visual they are about, without losing the easy path. |
+| Questions | **Inline `Ask` / `Choice` is preferred in chats; `ask_user` stays** as the quick way to ask. **Experts use `ask_user` only.** | Questions next to the visual they are about, without losing the easy path. Experts' questions go to the user directly and are triaged by their chat; one structured tool keeps that simple. |
 | Free-form drawing | **HTML blocks** (` ```html id=… `) in a sandboxed frame, as an escape hatch. SVG drawing goes through them; there is no separate `Sketch` element. | Pages already have the sandbox, the kit, the theme tokens and the layout report, so this is a small step. The risk is the agent reaching for HTML first; guard rails in 3.6. |
 | Guidance | **A guide tool, `visual_guide`,** with about 200 tokens always in context. `page_guide` becomes part of it. | An agent that only writes text doesn't carry 1,900 tokens of markup rules, and the guide can be richer than a tool description (patterns for replies too). `page_guide` already proves the approach. |
+| Mermaid's look | **Styled to match the app:** our own CSS on top of the theme variables, plus tone classes agents can use. | The default Mermaid look doesn't fit `ui-design.md`; theme variables alone only change colours. |
+| Keeping a page | **Export as a standalone HTML file**, from the Page panel and with an agent tool, built on `bakePage`. | `bakePage` exists but nothing offers it: a page worked out with the user can't be committed or shared without Centurion. |
 | Visual blocks in `.md` files (findings, the Files panel) | **Out of scope for now.** | Files are read by other programs; the current rule keeps markup out of them. |
 
 ## 3. Design
@@ -58,7 +60,7 @@ Status: planned, no step started.
 2. **Drawing is forgiving.** The UI uses the same parser in a lenient mode: unknown attributes are dropped, a tag left open closes at the end of its parent, long titles are cut with an ellipsis, an unknown element draws as a plain card with its text. The errors seen in testing (unknown attributes, long titles) become small flaws instead of a failed block.
 3. **Checking is strict.** When the agent ends its turn, a Stop hook (`AgentRuntime`, with the agent's folders for `file:` links and `Code` excerpts) parses every block of the turn with the strict rules, plus pagecheck's text checks for HTML blocks. Fine: the turn ends, which is the normal case.
 4. **Errors go back once.** The hook blocks the stop with the errors and their line numbers, and says: reply with only the corrected blocks, same ids, no other text. The agent keeps its whole context (cached), so it is one short call. A second failure is not sent back (the hook input says when it is already a retry), so it can't loop.
-5. **The UI puts the fix in place.** A later block with the same id replaces the earlier one where it stands, like page versions; both stay in Claude's session file, the UI only draws the latest. A correction message with only replacement blocks shows nothing; any stray text in it shows as a quiet event line. While the turn runs, a block the UI parser finds broken shows "Drawing…" instead of a half-drawn version. If the fix fails too, the block draws as far as it can, with "Couldn't draw part of this" and a source toggle (as Mermaid does now).
+5. **The UI puts the fix in place.** A later block with the same id replaces the earlier one where it stands, like page versions; both stay in Claude's session file, the UI only draws the latest. A correction message shows nothing: its blocks go in place, and any stray text in it is dropped. While the turn runs, a block the UI parser finds broken shows "Drawing…" instead of a half-drawn version. If the fix fails too, the block draws as far as it can, with "Couldn't draw part of this" and a source toggle (as Mermaid does now).
 6. **The turn's reply is the story, not the correction.** `finishTurn` takes `result.result`, the last assistant text, which after a correction is only the fixed blocks. The manager records the reply as the main message with the corrected blocks put in, so `get_expert_output`, notifications and the last replies in the state file get the whole explanation.
 7. If the guide wasn't loaded in this conversation and a block fails, the error message also says to call `visual_guide`. A correct block written from memory is fine.
 
@@ -101,6 +103,7 @@ The limits, the icon list and the error messages stay in `src/visual.ts`; the ne
 
 - The `Ask` blocks of a reply become that turn's question set, created by the manager when it checks the blocks (3.2). Its status, the Needs you count and **Send answers** work as they do for `ask_user` sets; Start and Send still deliver only the structured choice (decisions never mix with chat).
 - `ask_user` stays. The guide says to prefer inline `Ask` when the question belongs to a visual or a paragraph.
+- **Chats only.** Experts use `ask_user`; an `Ask` in an expert's reply is a check error that says so. The components reference for experts leaves `Ask` out.
 - Clicking a card or item adds a chip to the composer ("about: Option B") instead of sending at once. This answers question 1 of `visuals-research.md` section 7.
 
 ### 3.6 HTML blocks
@@ -137,6 +140,28 @@ Files: `guide/pages/` becomes `guide/writing.md`, `guide/components.md` (generat
 - Pages stay HTML for layout, prose and free drawing; their components come from the shared set through `<c-visual>`.
 - `pagecheck` uses the shared checks, so a page's `Code` blocks are compared with their files too.
 - `c-code`, `c-decision`, `c-steps` and `c-linked` are retired; the kit's plain blocks (`c-lede`, `c-facts`, `c-compare`…) and `c-contents` stay page-only.
+- The standalone copy (3.10) inlines the renderer with `kit.js`, so `<c-visual>` blocks draw on load and `Steps` and `Linked` keep working; `Code` stays baked to the lines as they were.
+
+### 3.9 Mermaid in the app's style
+
+Today `ui/src/Mermaid.tsx` renders with `theme: 'base'` and fills `themeVariables` from `styles.css` (colours, the font, series hues for pies and xycharts). That gets the colours right but keeps Mermaid's shapes, weights and spacing, which don't fit `ui-design.md`.
+
+- **Our own CSS on the diagram,** through Mermaid's `themeCSS` and the SVG's own class names: rounded nodes with hairline borders on `--raised`, as the visuals' top-level cards; thinner edges with smaller arrowheads in `--text-3`; edge labels on the canvas colour without a box; subgraphs as a soft tile without a border, like a card with children; sequence actors as small cards, notes in the quiet tint; one type scale with the transcript. The same treatment for the diagram kinds agents use most: flowchart, sequence, state, class / ER, gantt.
+- **Tone classes:** `classDef`s for `good`, `bad`, `warn`, `running` and `accent` are added to every diagram, in the state hues and the accent, so agents mark meaning (`A:::bad`) the same way as `tone` on a Card. Colour only with meaning, as everywhere.
+- **Layout:** try the ELK layout (`@mermaid-js/layout-elk`, loaded with Mermaid) for flowcharts; take it only if it clearly beats the default on the mockups, since it adds to the lazy bundle.
+- **Mockup first:** `docs/mockups/mermaid-styles.html` with the same diagrams before and after, in light and dark, to pick the look before building it. `ui-design.md` gets a Mermaid section.
+- **Guide:** the components reference (3.7) names the tone classes and says which diagram kinds draw well.
+- The CSS keys on Mermaid's internal class names, which can change between versions; the mockup doubles as a check after a Mermaid upgrade.
+- Mermaid on pages and in HTML blocks is not part of this: it would mean inlining Mermaid (about 2 MB) into standalone copies. Revisit if agents ask for it.
+
+### 3.10 Exporting a page
+
+`bakePage` in `src/bake.ts` already makes a standalone copy (the kit's CSS with its fonts and `kit.js` inlined, `<c-code>` baked, no bridge; about 220 KB). Nothing offers it yet.
+
+- **In the Page panel:** a **Save as HTML** button next to *Open in a browser tab*. It downloads the version shown (current or an earlier one from the version menu) through `GET /api/agents/:id/page/export?path=…&version=…` (`Content-Disposition: attachment`, the page's file name). The route goes in the route table with its docs.
+- **For agents:** `export_page({ path, to, overwrite? })` in the `display` server writes the standalone copy to `to`, which must be an `.html` path inside one of the agent's roots (`resolveInside`) and outside `.centurion/pages/`. It refuses an existing file unless `overwrite`, and returns the size and the bake's warnings (excerpts it could not read). This is how an agent commits a plan page for others, for example to `docs/`.
+- **Answers:** the copy carries the answers given so far, so a kept decision page shows what was chosen; the kit's *Copy answers* bar stays for readers who answer in the copy. Notes, chips and versions are Centurion-only and are left out.
+- **Independent of steps 0–8:** it works on today's pages; step 8 extends the bake to `<c-visual>` (3.8).
 
 ## 4. Steps
 
@@ -152,7 +177,9 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 | 5 | **Answers:** inline `Ask` / `Choice` as the turn's question set, card chips | todo |
 | 6 | **`Steps` and `Linked`** as shared components | todo |
 | 7 | **HTML blocks** (3.6) | todo |
-| 8 | **Pages on the shared components** (3.8) | todo |
+| 8 | **Pages on the shared components** (3.8), the bake included | todo |
+| 9 | **Mermaid in the app's style** (3.9): mockup, `themeCSS`, tone classes, ELK tried. Independent; can go any time | todo |
+| 10 | **Export a page** (3.10): the route, Save as HTML in the panel, `export_page`. Independent; can go any time | todo |
 
 ## 5. Risks
 
@@ -162,8 +189,13 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 - **Corrections in the transcript.** A visible flash of "Drawing…" and an extra call on errors. The lenient parser keeps errors rare.
 - **The renderer rewrite** (step 4) touches the transcript and the kit at once; do it before the new components and keep the current look.
 - **Old transcripts** keep their `show_visual` calls; the `visual` block path stays for them.
+- **Mermaid upgrades** can rename the classes the CSS keys on (3.9).
 
-## 6. Open questions
+## 6. Settled questions
 
-1. Does a correction message with stray text deserve an event line, or should it be dropped entirely?
-2. Should an `Ask` in a reply also be allowed in experts' replies, or only chats', given that experts' questions now go to the user directly?
+1. Stray text in a correction message is dropped (3.2).
+2. Inline `Ask` is for chats; experts use `ask_user` (3.5).
+
+## 7. Open questions
+
+1. Should an exported decision page show the chosen answers as settled (no inputs), or keep them as answers a reader can change?
