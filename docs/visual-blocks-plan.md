@@ -4,7 +4,7 @@ Agents have two ways to show things: `show_visual` (a small visual in the transc
 
 This plan brings the two together. An explanation is prose with visual blocks where they help, written in the reply itself. A page is a document beside the chat, built from the same components. There is one set of components, one parser, one renderer, one guide, and one way for answers to get back to the agent. Two smaller features belong with it: Mermaid diagrams drawn in the app's own style (3.9), and saving a page as a standalone HTML file (3.10). Sections 1 and 2 give the reasons and the decisions, section 3 the design, section 4 the steps and their status.
 
-Status: planned, no step started.
+Status: step 1 done (the Stop hook works); the other steps are todo.
 
 ## 1. Where we are
 
@@ -63,6 +63,15 @@ Status: planned, no step started.
 5. **The UI puts the fix in place.** A later block with the same id replaces the earlier one where it stands, like page versions; both stay in Claude's session file, the UI only draws the latest. A correction message shows nothing: its blocks go in place, and any stray text in it is dropped. While the turn runs, a block the UI parser finds broken shows "Drawing…" instead of a half-drawn version. If the fix fails too, the block draws as far as it can, with "Couldn't draw part of this" and a source toggle (as Mermaid does now).
 6. **The turn's reply is the story, not the correction.** `finishTurn` takes `result.result`, the last assistant text, which after a correction is only the fixed blocks. The manager records the reply as the main message with the corrected blocks put in, so `get_expert_output`, notifications and the last replies in the state file get the whole explanation.
 7. If the guide wasn't loaded in this conversation and a block fails, the error message also says to call `visual_guide`. A correct block written from memory is fine.
+
+**Checked with the SDK (step 1)**, Agent SDK 0.3.318, Haiku, a streaming-input `query()` like `AgentRuntime`'s, with a `Stop` hook callback in `options.hooks`:
+- Returning `{ decision: 'block', reason }` keeps the turn going: the agent gets the reason, answers, and the turn ends with **one** `result` (`num_turns: 2`). The queue's one-message-per-turn rule holds.
+- `stop_hook_active` is `true` on the call after a block and `false` again in the next turn, so "one retry" is a check of that flag.
+- The input's `last_assistant_message` is the text of the **last** assistant message only. A reply with tool calls between its paragraphs has several, so the check uses the turn's assistant texts that `AgentRuntime` already sees in the stream.
+- `result.result` is the correction alone (point 6 is needed).
+- Haiku followed "only the corrected block, no other text" exactly.
+- **Live stream:** the reason arrives as a user message `Stop hook feedback:\n<reason>`, and Claude Code emits a `system` / `notification` message (`key: "stop-hook-error"`, "Stop hook error occurred · ctrl+o to see"). The UI hides both; the first must not render as a prompt from the user.
+- **History:** `getSessionMessages` has no feedback message: the broken reply and the correction are two assistant messages in a row. Replacement by id works on that, and fork and rewind cut points (prompt uuids) are not affected.
 
 ### 3.3 One set of components
 
@@ -170,7 +179,7 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 | # | Step | Status |
 |---|---|---|
 | 0 | **Prompt fix:** rewrite the visual parts of `prompts/orchestrator.md`, `prompts/expert.md` and the `show_visual` description and result so visuals are figures in the explanation; measure how much of the ordering it fixes | todo |
-| 1 | **Try the SDK Stop hook:** check that a hook callback can block the stop and pass a reason back, and what its input says on a retry. If it can't, the fallback is a `check_visual` tool the agent is told to call before finishing (weaker: it can skip it) | todo |
+| 1 | **Try the SDK Stop hook:** check that a hook callback can block the stop and pass a reason back, and what its input says on a retry. If it can't, the fallback is a `check_visual` tool the agent is told to call before finishing (weaker: it can skip it) | done: it works, findings at the end of 3.2 |
 | 2 | **Guidance as a tool:** `visual_guide`, the always-on part, `guide/` split as in 3.7, the component reference generated from `src/visual.ts`, `page_guide` folded in | todo |
 | 3 | **Fenced blocks in the reply** with the current React renderer: lenient and strict parsing, the Stop hook check, replacement by id, "Drawing…", the recorded reply (3.2), `show_visual` removed | todo |
 | 4 | **One renderer** (3.4), used by `Visual.tsx` and the kit's `<c-visual>` | todo |
@@ -183,7 +192,7 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 
 ## 5. Risks
 
-- **The Stop hook is unverified** in the Agent SDK. Step 1 settles it before anything depends on it.
+- **The Stop hook** works in SDK 0.3.318 (3.2). Its live messages (the feedback prompt, the "Stop hook error" notification) are Claude Code details that may change between SDK versions; recognise them in one place.
 - **Agents forget visuals** once the guide isn't in context. The always-on part has to be good; test with Haiku as for `show_visual`.
 - **HTML first.** Agents may pick HTML because it is the most flexible. Guide, checks and measuring in 3.6.
 - **Corrections in the transcript.** A visible flash of "Drawing…" and an extra call on errors. The lenient parser keeps errors rare.
