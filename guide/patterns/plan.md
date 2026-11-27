@@ -64,7 +64,7 @@ Before and after side by side, when the structure changes:
 
 ## On a page
 
-Steps as an `ol`, risks in a `dl.c-risks`, open questions as `<c-decision>` blocks, implementation notes in a closed `<details>` under their step.
+Steps as an `ol`, risks in a `dl.c-risks`, open questions as Ask in `<c-visual>`, implementation notes in a closed `<details>` under their step.
 
 ### Visuals that fit
 
@@ -90,15 +90,14 @@ Steps as an `ol`, risks in a `dl.c-risks`, open questions as `<c-decision>` bloc
 **A tree of what is touched**, when the change spreads over files: quiet git letters, not colours, and a few words per file.
 
 ```html
-<ul class="tree">
-  <li><code>src/</code><ul>
-    <li><i>A</i><code>pages.ts</code> serves pages on a second origin</li>
-    <li><i>M</i><code>display.ts</code> adds <code>show_page</code></li></ul></li>
-</ul>
-<style>
-  .tree, .tree ul { list-style: none; margin: 0; padding-left: 20px; }
-  .tree i { font: 12.5px var(--mono); font-style: normal; color: var(--text-3); margin-right: 8px; }
-</style>
+<c-visual>
+  <Tree>
+    <Item title="src" icon="folder">
+      <Item title="pages.ts" meta="Add">Serve pages on a second origin.</Item>
+      <Item title="display.ts" meta="Edit">Add show_page.</Item>
+    </Item>
+  </Tree>
+</c-visual>
 ```
 
 ### Skeleton
@@ -127,7 +126,12 @@ Steps as an `ol`, risks in a `dl.c-risks`, open questions as `<c-decision>` bloc
     <li><b>Tool and checks</b> in <code>src/display.ts</code> of <span class="repo" data-repo="centurion">centurion</span><br><small>Done when the checks catch a boxed paragraph</small></li>
   </ol></section>
   <section><h2>Risks</h2><dl class="c-risks"><dt>The risk</dt><dd>What we'd do</dd></dl></section>
-  <c-decision key="first-step" recommend="a">…</c-decision>
+  <c-visual>
+    <Ask key="first-step" title="Which step comes first?" recommend="checks">
+      <Choice key="checks" title="Add the checks">Validate the sample pages first.</Choice>
+      <Choice key="panel" title="Build the panel">Test the layout in the app first.</Choice>
+    </Ask>
+  </c-visual>
 </main>
 </body>
 </html>

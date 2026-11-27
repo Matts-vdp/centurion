@@ -61,51 +61,23 @@ Numbers to scale when a number is the point: `Bars`, with the wrong one `tone="b
 
 ## On a page
 
-The mechanism drawn or stepped through (`<c-steps>`), the code with `<c-code>`, findings in a `dl.c-facts`.
+Use Steps inside `<c-visual>` for the mechanism, Code for the evidence and a `dl.c-facts` for findings.
 
 ### Visuals that fit
 
-**A sequence to step through**, for how a request flows or how a bug happens (define the `#arrow` marker once in `<defs>`).
+Step through a request in one figure. Use Linked when a card and a line of code explain each other.
 
 ```html
-<c-steps>
-  <svg class="seq" viewBox="0 0 560 170" role="img" aria-label="An order with an expired token">
-    <text x="60" y="16">Browser</text><text x="280" y="16">API</text><text x="500" y="16">Auth</text>
-    <path class="life" d="M60 28V164M280 28V164M500 28V164"/>
-    <g data-step="1"><path class="msg" d="M60 60H274"/><text x="170" y="52">order + token</text></g>
-    <g data-step="2"><path class="msg" d="M280 100H494"/><text x="390" y="92">still valid?</text></g>
-    <g data-step="3"><path class="msg hot" d="M500 140H286"/><text x="390" y="132">expired, refreshed</text></g>
-  </svg>
-  <c-step>The browser sends the order with its token.</c-step>
-  <c-step>The API asks Auth whether the token is still valid.</c-step>
-  <c-step>It expired, so Auth refreshes it before the order goes on.</c-step>
-</c-steps>
-<style>
-  .seq { display: block; width: 100%; height: auto; }
-  .seq text { fill: var(--text-2); font: 500 12.5px var(--font); text-anchor: middle; }
-  .seq .life { stroke: var(--line); }
-  .seq .msg { stroke: var(--text-3); stroke-width: 1.5; marker-end: url(#arrow); }
-  .seq .hot { stroke: var(--failed); }
-</style>
-```
-
-**Numbers to scale, linked to the code:** a wrong number is clearer as a bar that is visibly too long. Lines still in the repo join the link through `<c-code links="383=cost">`; the pasted line here is an old one.
-
-```html
-<c-linked>
-  <div class="bars">
-    <span>Turn 3</span><i style="width:30%"></i><b>+0.15</b>
-    <span>Turn 4</span><i class="wrong" style="width:90%" data-link="cost"></i>
-    <b data-link="cost">+0.45 <small>should be +0.03</small></b>
-  </div>
-  <pre><span data-link="cost">const turnCost = total - this.lastTotalCost;</span></pre>
-</c-linked>
-<style>
-  .bars { display: grid; grid-template-columns: 56px minmax(0, 1fr) 128px; gap: 8px 12px; align-items: center; }
-  .bars i { height: 14px; border-radius: 3px; background: var(--fill-2); }
-  .bars i.wrong { background: var(--failed-soft); box-shadow: inset 0 0 0 1px var(--failed); }
-  .bars b { font: 400 13px var(--mono); } .bars small { display: block; color: var(--text-3); }
-</style>
+<c-visual>
+  <Steps>
+    <Step>The browser sends the order with its token.</Step>
+    <Step>The API checks expiry before sending the order.</Step>
+    <Row arrows>
+      <Card step="1" title="Browser" />
+      <Card step="2" title="API" arrow="order + token" />
+    </Row>
+  </Steps>
+</c-visual>
 ```
 
 ### Skeleton
@@ -129,7 +101,14 @@ The mechanism drawn or stepped through (`<c-steps>`), the code with `<c-code>`, 
     <ol class="c-assume"><li>Something you didn't check.</li></ol></header>
   <section><h2>A resumed process starts from the restored total</h2><!-- the mechanism, drawn or stepped through --></section>
   <section><h2>Line 383 subtracts a base of zero</h2>
-    <c-code file="src/agent.ts" lines="382-386" mark="383"></c-code>
+    <c-visual>
+      <Linked>
+        <Card title="Subtract the base" link="base" />
+        <Code lang="ts" links="1=base">
+const turnCost = total - this.lastTotalCost;
+        </Code>
+      </Linked>
+    </c-visual>
     <p>One sentence on what these lines show.</p></section>
   <section><h2>Two runs confirm it; one cause is still a guess</h2>
     <dl class="c-facts"><dt>F1 The fact</dt><dd>How it was checked</dd><dt>F2 The guess</dt><dd>A guess: why you think so</dd></dl></section>

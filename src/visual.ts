@@ -52,7 +52,7 @@ export type VisualLinked = { type: 'linked'; children: VisualNode[]; line: numbe
 
 export type VisualChoice = { type: 'choice'; key: string; title: string; text?: string; children: VisualNode[]; line: number };
 export type VisualAsk = {
-  type: 'ask'; key: string; title: string; recommend?: string; multiple: boolean; children: VisualChoice[]; line: number;
+  type: 'ask'; key: string; title: string; recommend?: string; settled?: string; multiple: boolean; children: VisualChoice[]; line: number;
 };
 
 /** Collapsed details: text and code, never boxes. */
@@ -283,12 +283,13 @@ export const VISUAL_ELEMENTS = {
   },
   ask: {
     tag: 'Ask',
-    summary: 'In chats, puts a question beside the visual or paragraph it belongs to. Holds one or more Choices. The user sends the reply’s answers together.',
+    summary: 'Puts a question beside the visual or paragraph it belongs to. Holds one or more Choices.',
     attrs: {
-      key: 'Required: a short name unique in this reply, returned with the answer.',
+      key: 'Required: a short name unique across the reply or page, returned with the answer.',
       title: `Required: the question, under ${VISUAL_LIMITS.title} characters.`,
       recommend: 'The key of a Choice to label Recommended. All choices start unselected.',
       multiple: 'Flag: the user can pick more than one Choice.',
+      settled: 'Pages only: show a settled answer in place. Give one or more comma-separated Choice keys, or the answer in words.',
     },
   },
   choice: {
@@ -394,7 +395,7 @@ export function splitFileLink(link: string): { path: string; line?: number } {
  * a tag left open closed at the end of its parent, an unknown icon or tone left out), and `errors` holds only
  * what could not be drawn as written: dropped elements or text, an unknown element (drawn as a plain card).
  */
-export function parseVisual(markup: string, options: { lenient?: boolean; allowAsk?: boolean } = {}): VisualParse {
+export function parseVisual(markup: string, options: { lenient?: boolean; allowAsk?: boolean; page?: boolean } = {}): VisualParse {
   const errors: VisualIssue[] = [];
   const warnings: VisualIssue[] = [];
   const err = (line: number, message: string) => {
@@ -893,7 +894,10 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
         const hasRecommended = children.some((c) => c.key === recommend);
         if (raw.attrs.has('recommend') && !hasRecommended) flaw(raw.line, 'recommend must name a <Choice> key in this <Ask>.');
         const multiple = flag(raw, 'multiple');
-        return key && title && children.length ? { type: 'ask', key, title, multiple, recommend: hasRecommended ? recommend : undefined, children, line: raw.line } : null;
+        const settled = options.page ? str(raw, 'settled') : undefined;
+        if (raw.attrs.has('settled') && !options.page) flaw(raw.line, 'settled on <Ask> is for pages.');
+        if (raw.attrs.has('settled') && options.page && !settled) flaw(raw.line, 'settled on <Ask> needs Choice keys or the answer in words.');
+        return key && title && children.length ? { type: 'ask', key, title, multiple, recommend: hasRecommended ? recommend : undefined, ...(settled ? { settled } : {}), children, line: raw.line } : null;
       }
       case 'card': {
         const given = raw.attrs.get('title')?.value;

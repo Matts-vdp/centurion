@@ -4,8 +4,14 @@
  * errors: the page is shown anyway, and the agent revises once.
  */
 
-/** The kit's tags (kit/kit.js). Others with a `c-` prefix are a typo or a guess. */
-export const KIT_TAGS = ['c-decision', 'c-option', 'c-fact', 'c-sketch', 'c-steps', 'c-step', 'c-linked', 'c-code', 'c-contents', 'c-visual'];
+import { mapPageVisuals, pageVisualSource } from './pagevisual.js';
+import { parseVisual, walkVisual } from './visual.js';
+import { checkReferences, type VisualReferences } from './visualcheck.js';
+
+/** The kit's tags for new pages. */
+export const KIT_TAGS = ['c-contents', 'c-visual'];
+const OLD_COMPONENTS: Record<string, string> = { 'c-decision': 'Ask', 'c-steps': 'Steps', 'c-linked': 'Linked', 'c-code': 'Code' };
+const OLD_TAGS = [...Object.keys(OLD_COMPONENTS), 'c-option', 'c-fact', 'c-sketch', 'c-step'];
 
 export const PAGE_BUDGET = {
   /** Running text before something else (a list, a table, a picture, code, a choice). The guide says about 60. */
@@ -23,6 +29,7 @@ export type PageIssue = { line: number; message: string };
 export type CheckOptions = {
   /** Tags the page may use besides the kit's (saved components in `.centurion/pages/kit/`). */
   extraTags?: string[];
+  references?: VisualReferences;
 };
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
@@ -34,13 +41,37 @@ const BREAKS = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'svg', 'img', 'figure'
 type Tag = { name: string; attrs: string; line: number; close: boolean; self: boolean };
 
 /** The page's warnings, by line. */
-export function checkPage(html: string, options: CheckOptions = {}): PageIssue[] {
+export async function checkPage(html: string, options: CheckOptions = {}): Promise<PageIssue[]> {
   const issues: PageIssue[] = [];
   const add = (line: number, message: string) => issues.push({ line, message });
   const lineAt = lineIndex(html);
-  // A <c-visual> holds visual markup, not HTML: its text is blanked (lines kept) so its tags aren't read as the page's.
-  html = blankVisuals(html);
-  const known = new Set([...KIT_TAGS, ...(options.extraTags ?? []).map((t) => t.toLowerCase())]);
+  const questionKeys = new Map<string, number[]>();
+  const question = (key: string, line: number) => {
+    const lines = questionKeys.get(key) ?? [];
+    lines.push(line);
+    questionKeys.set(key, lines);
+  };
+  const jobs: Promise<void>[] = [];
+  // Blank the visual markup for the HTML checks, keeping line numbers.
+  html = mapPageVisuals(html, ({ open, body, close, offset }) => {
+    const line = lineAt(offset);
+    if (!close) add(line, '<c-visual> needs a closing </c-visual>.');
+    const source = pageVisualSource(body);
+    const first = lineAt(offset + open.length + source.offset);
+    const parsed = parseVisual(source.markup, { page: true });
+    for (const issue of [...parsed.errors, ...parsed.warnings]) add(first + issue.line - 1, issue.message);
+    walkVisual(parsed.nodes, (node) => {
+      if (node.type !== 'ask') return;
+      const at = first + node.line - 1;
+      question(node.key, at);
+      if (node.children.length > PAGE_BUDGET.options) add(at, `<Ask> with ${node.children.length} options; group them or split the question past about ${PAGE_BUDGET.options}.`);
+    });
+    if (options.references) jobs.push(checkReferences(parsed.nodes, options.references).then(({ errors, warnings }) => {
+      for (const issue of [...errors, ...warnings]) add(first + issue.line - 1, issue.message);
+    }));
+    return open + body.replace(/[^\r\n]/g, ' ') + close;
+  });
+  const known = new Set([...KIT_TAGS, ...OLD_TAGS, ...(options.extraTags ?? []).map((t) => t.toLowerCase())]);
 
   // ---------- CSS: <style> blocks and style="" attributes ----------
   const css: { text: string; line: number }[] = [];
@@ -59,7 +90,7 @@ export function checkPage(html: string, options: CheckOptions = {}): PageIssue[]
     add(lineAt(m.index!), `<img src="${m[1]}">: files next to the page don't load in the panel. Draw it as inline SVG, or use a data: URI.`);
   }
   for (const m of html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)) {
-    if (/(^|\/)kit\/(kit|bridge|highlight)\.js/.test(m[1]) || /^(https?:)?\/\//.test(m[1])) continue;
+    if (/(^|\/)kit\/(kit|bridge|highlight|visual)\.js/.test(m[1]) || /^(https?:)?\/\//.test(m[1])) continue;
     add(lineAt(m.index!), `<script src="${m[1]}">: linked scripts don't load in the panel. Put the script inline.`);
   }
   for (const m of html.matchAll(/<link\b[^>]*\brel\s*=\s*["']?stylesheet[^>]*>/gi)) {
@@ -103,6 +134,10 @@ export function checkPage(html: string, options: CheckOptions = {}): PageIssue[]
         continue;
       }
       openTag(tag, known, add);
+      if (tag.name === 'c-decision') {
+        const key = attr(tag.attrs, 'key');
+        if (key) question(key, line);
+      }
       if (tag.name === 'li' && stack.length) {
         const list = findLastOf(stack, ['ul', 'ol']);
         if (list) list.items++;
@@ -145,11 +180,17 @@ export function checkPage(html: string, options: CheckOptions = {}): PageIssue[]
   if (pageWords > PAGE_BUDGET.pageWords) add(1, `About ${roundTo(pageWords)} words of prose on the page; the budget is about 500. Cut what the reader doesn't need to decide or understand.`);
   if (firstEmoji) add(firstEmoji, 'Emoji in the text. Use words, or the kit\'s hues and your own SVG marks.');
 
+  for (const [key, lines] of questionKeys) {
+    for (const line of lines.sort((a, b) => a - b).slice(1)) add(line, `Duplicate question key "${key}" on this page.`);
+  }
+  await Promise.all(jobs);
   return dedupe(issues).sort((a, b) => a.line - b.line);
 }
 
 function openTag(tag: Tag, known: Set<string>, add: (line: number, message: string) => void): void {
   const a = (n: string) => attr(tag.attrs, n);
+  const replacement = Object.hasOwn(OLD_COMPONENTS, tag.name) && OLD_COMPONENTS[tag.name];
+  if (replacement) add(tag.line, `<${tag.name}> is a legacy page component. Use <${replacement}> inside <c-visual>.`);
   if (tag.name.startsWith('c-') && !known.has(tag.name)) {
     add(tag.line, `<${tag.name}> is not a kit component (the kit has ${KIT_TAGS.map((t) => `<${t}>`).join(', ')}). Use your own element and class, without the c- prefix.`);
   }
@@ -280,9 +321,4 @@ function dedupe(issues: PageIssue[]): PageIssue[] {
 
 export function formatPageIssues(issues: PageIssue[]): string {
   return issues.map((i) => `- line ${i.line}: ${i.message}`).join('\n');
-}
-
-/** The page with the markup inside each <c-visual> turned into spaces, line breaks kept, so line numbers still hold. */
-export function blankVisuals(html: string): string {
-  return html.replace(/(<c-visual\b[^>]*>)([\s\S]*?)(<\/c-visual\s*>)/gi, (_, open: string, body: string, close: string) => open + body.replace(/[^\n]/g, ' ') + close);
 }

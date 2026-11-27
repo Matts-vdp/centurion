@@ -123,7 +123,7 @@ export type PageAnswer = {
   text?: string;
 };
 
-/** A question on the page (a `<c-decision>`), as the bridge reports it when the page is ready. */
+/** A question on the page, as the bridge reports it when the page is ready. */
 export type PageQuestion = { key: string; question: string };
 
 /**

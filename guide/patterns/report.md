@@ -42,7 +42,7 @@ When the story is the timing, a Timeline of what started and ended when.
 
 ## On a page
 
-Rows as a grid with `span.c-state` for the state and `data-repo` on repo names; the next steps as an `ol`, a choice among them a `<c-decision>`.
+Rows as a grid with `span.c-state` for the state and `data-repo` on repo names; the next steps as an `ol`, a choice among them an Ask inside `<c-visual>`.
 
 ### Visuals that fit
 
@@ -95,6 +95,12 @@ Rows as a grid with `span.c-state` for the state and `data-repo` on repo names; 
     <div><span class="id">T1</span><span>Name</span><span class="repo" data-repo="auth">auth</span><span><span class="c-state" data-state="done">Done</span> The result in one line · <a href="…">findings</a></span><span class="num">12 min</span></div>
   </div></section>
   <section><h2>Next</h2><ol><li>Who does what</li></ol></section>
+  <c-visual>
+    <Ask key="next-track" title="Which track should go next?">
+      <Choice key="api" title="API">Use the new token format.</Choice>
+      <Choice key="web" title="Web">Exercise the checkout retry.</Choice>
+    </Ask>
+  </c-visual>
 </main>
 </body>
 </html>

@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
+import { parseHTML } from 'linkedom';
 
 const { bakePage, kitDir } = await import('../src/bake.ts');
 const repo = path.resolve(import.meta.dirname, '..');
@@ -23,6 +25,17 @@ ${head}</head>
 ${body}
 </body>
 </html>`;
+
+function runKit(html) {
+  const { window, document } = parseHTML(html);
+  const clipboard = [];
+  const context = vm.createContext({ document, Node: window.Node, CustomEvent: window.CustomEvent, Event: window.Event,
+    navigator: { clipboard: { writeText: async (text) => clipboard.push(text) } }, setTimeout: () => {} });
+  context.window = context;
+  context.parent = context;
+  for (const script of document.querySelectorAll('script[data-c-kit]:not([type])')) vm.runInContext(script.textContent, context);
+  return { document, window, kit: context.CenturionKit, clipboard };
+}
 
 test('inlines the kit with fonts as data URIs and leaves the bridge out', async () => {
   const head = `<meta name="c-root" content="../..">
@@ -115,10 +128,8 @@ test('the demo page bakes without warnings', async () => {
   const demo = readFileSync(path.join(repo, 'docs', 'mockups', 'pages', 'kit-demo.html'), 'utf8');
   const { html, warnings } = await bakePage(demo, { root: repo });
   assert.deepEqual(warnings, []);
-  assert.equal([...bodyOf(html).matchAll(/<c-code [^>]*data-baked>/g)].length, 3);
-  assert.match(bodyOf(html), /<c-visual>\s*<script type="text\/x-visual">[\s\S]*?<\/script>\s*<script type="application\/json" data-c-code>\{"\d+":"\\u003cspan class=\\"hljs-keyword\\">export/, "the visual's excerpt baked");
+  assert.match(bodyOf(html), /<script type="application\/json" data-c-code>\{"code":\{[^\n]+\\u003cspan class=\\"hljs-keyword\\">export/, "the visual's excerpt baked");
   assert.match(bodyOf(html), /<pre><code class="language-ts"><span class="hljs-comment">/, 'pasted code baked with colours');
-  assert.ok(bodyOf(html).split('class="hljs-keyword"').length > 10, 'excerpts baked with colours');
   assert.ok(html.length < 400_000, `${html.length} bytes`);
 });
 
@@ -152,13 +163,77 @@ test('<c-visual>: the markup is wrapped, the renderer inlined before the kit, an
   const wrapped = /^<script type="text\/x-visual">([\s\S]*?)<\/script>/.exec(el);
   assert.ok(wrapped, 'the markup sits in a script element, so its tags are not HTML');
   assert.equal(wrapped[1], markup.replace('</script>', String.raw`<\/script>`).replace('<!--', String.raw`<\!--`), 'only what could end the element is escaped');
-  const lines = JSON.parse(/<script type="application\/json" data-c-code>([\s\S]*?)<\/script>/.exec(el)[1]);
-  assert.deepEqual(Object.keys(lines), ['4'], 'keyed by the Code element\'s line in the markup');
-  assert.match(lines[4], /^<span class="hljs-comment">\* open<\/span>\n<span class="hljs-comment">\*\/<\/span>$/, 'highlighted with the comment that opens above it, dedented like the excerpt');
+  const lines = JSON.parse(/<script type="application\/json" data-c-code>([\s\S]*?)<\/script>/.exec(el)[1]).code;
+  assert.deepEqual(Object.keys(lines).map((key) => JSON.parse(key)[0]), [4], 'key includes the Code element’s markup line');
+  assert.match(Object.values(lines)[0], /^<span class="hljs-comment">\* open<\/span>\n<span class="hljs-comment">\*\/<\/span>$/, 'highlighted with the comment that opens above it, dedented like the excerpt');
   const renderer = html.indexOf('globalThis.CenturionVisual');
   assert.ok(renderer > 0 && renderer < html.indexOf('window.CenturionKit = Kit'), 'the renderer comes before the kit');
   assert.match(bodyOf(html), /<p>After<\/p>/);
-  assert.equal((await bakePage(html, { root: dir })).html, html, 'baking again changes nothing');
+  assert.equal((await bakePage(html)).html, html, 'baking again needs no access to the files');
+});
+
+test('baked Code on the same markup line and file-backed Image render without any reads', async () => {
+  writeFileSync(path.join(dir, 'diagram.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const source = page('<c-visual><Code lang="ts">const a = 1;</Code><Code lang="ts">return a;</Code><Image src="file:diagram.svg" /></c-visual>');
+  const { html, warnings } = await bakePage(source, { root: dir });
+  assert.deepEqual(warnings, []);
+  assert.doesNotMatch(html, /registerLanguage/);
+  const { document } = runKit(html);
+  assert.deepEqual([...document.querySelectorAll('.hljs-keyword')].map((node) => node.textContent), ['const', 'return']);
+  assert.match(document.querySelector('.v-image img').getAttribute('src'), /^data:image\/svg\+xml;base64,/);
+});
+
+test('page Ask restores, changes and copies answers, and contents follow its state', async () => {
+  const source = page(`<c-contents></c-contents><h2>Section</h2><c-visual>
+<Ask key="cache" title="Where?"><Choice key="mem" title="Memory" /><Choice key="disk" title="Disk" /></Ask>
+<Ask key="done" title="Already picked?" settled="one,two"><Choice key="one" title="First" /><Choice key="two" title="Second" /></Ask>
+</c-visual>`);
+  const saved = [{ key: 'cache', question: 'Where?', choices: [{ key: 'mem', title: 'Memory' }], other: null, remarks: { mem: 'Fast' } }];
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  for (const exportAnswers of [undefined, saved]) {
+    const { html } = await bakePage(source, { answers: exportAnswers });
+    const { document, window, kit, clipboard } = runKit(html);
+    const contents = () => [...document.querySelectorAll('c-contents .c-state')].map((n) => n.textContent);
+    assert.deepEqual(plain(kit.decisions()), [{ key: 'cache', question: 'Where?' }]);
+    assert.deepEqual(contents(), [exportAnswers ? 'Answered' : 'Open', 'Settled']);
+    const changes = [];
+    kit.onChange((answers) => changes.push(plain(answers)));
+    if (!exportAnswers) kit.setAnswers([...saved, { key: 'done', choices: [{ key: 'one', title: 'First' }] }]);
+    assert.deepEqual(plain(kit.answers()), saved);
+    assert.deepEqual(contents(), ['Answered', 'Settled']);
+    assert.equal(changes.length, 0, 'restoration is quiet');
+    const [open, settled] = document.querySelectorAll('.v-ask');
+    assert.match(settled.textContent, /Settled.*First · Second/);
+    assert.equal(settled.querySelector('input'), null);
+    const mem = open.querySelector('input[value="mem"]');
+    assert.equal(mem.checked, true);
+    assert.equal(open.querySelector('input[aria-label="Remark on Memory"]').value, 'Fast');
+    mem.checked = false; // linkedom has no native radio group behavior
+    const disk = open.querySelector('input[value="disk"]');
+    disk.checked = true;
+    disk.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(changes.at(-1)[0].choices[0].key, 'disk');
+    document.querySelector('.c-bar button').click();
+    assert.match(clipboard[0], /Where\?: Disk/);
+    assert.doesNotMatch(clipboard[0], /Already picked/);
+    kit.setAnswers([]);
+    assert.deepEqual(contents(), ['Open', 'Settled']);
+  }
+});
+
+test('the four legacy tags still render and keep their interactions in a copy', async () => {
+  const source = page(`<c-decision key="old"><h2>Where?</h2><c-option key="a" title="Here"></c-option></c-decision>
+<c-steps><p data-step="1">First</p><p data-step="2">Second</p><c-step>Start</c-step><c-step>End</c-step></c-steps>
+<c-linked><span data-link="a">A</span><c-code file="src/a.ts" lines="2" links="2=a"></c-code></c-linked>`);
+  const { document, window, kit } = runKit((await bakePage(source, { root: dir })).html);
+  const pick = document.querySelector('c-option[key="a"] input');
+  pick.checked = true;
+  pick.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(kit.answers()[0].choices[0].title, 'Here');
+  const next = [...document.querySelectorAll('c-steps button')].find((b) => b.textContent === 'Next');
+  next.click();
+  assert.ok(document.querySelector('c-steps [data-step="2"]').hasAttribute('data-current'));
+  assert.equal(document.querySelector('c-linked c-code [data-line="2"]').getAttribute('data-link'), 'a');
 });
 
 test('a page without <c-visual> gets no renderer, and a linked one is dropped', async () => {

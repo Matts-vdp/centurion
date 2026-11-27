@@ -57,25 +57,11 @@ When the options differ in where something travels, one small flow per option, w
 
 ## On a page
 
-One `<c-decision>` per question, the reasons in a `dl.c-facts` and the assumptions in an `ol.c-assume` right under it (as in the skeleton). With several questions, a `<c-contents>` first. When the user has answered a question, mark it `settled` in the next version (it becomes one line where it is), unless the answer needs a follow-up question first.
+Put one `Ask` inside `<c-visual>` per question, with the reasons and assumptions nearby. With several questions, a `<c-contents>` first. When the user has answered a question, mark it `settled` in the next version (it becomes one line where it is), unless the answer needs a follow-up question first.
 
 ### Visuals that fit
 
-**A flow sketch per option**, when options differ in where something travels: the same nodes in the same place in every option, only the path changes.
-
-```html
-<c-sketch><svg viewBox="0 0 200 56" role="img" aria-label="App reads Redis; Auth only on a miss">
-  <rect class="s-fill" x="0" y="16" width="52" height="24" rx="5"/>
-  <rect class="s-fill" x="74" y="16" width="52" height="24" rx="5"/>
-  <rect class="s-line" x="148" y="16" width="52" height="24" rx="5"/>
-  <text class="s-text" x="26" y="32" text-anchor="middle">App</text>
-  <text class="s-text" x="100" y="32" text-anchor="middle">Redis</text>
-  <text class="s-text" x="174" y="32" text-anchor="middle">Auth</text>
-  <path class="s-line" d="M52 28H74"/><path class="s-line" d="M126 28H148" stroke-dasharray="3 3"/>
-</svg></c-sketch>
-```
-
-**A shared scale across options**, when they differ by a number (cost, latency, size): one bar per option on the same axis, in the option's hue (`var(--hue-bg)`, with `data-option` outside the decision).
+Use a small Row inside each Choice if the options differ in where something travels. Keep the same sequence of nodes in each option and label the edges that differ. Use Bars on one scale above the Ask if the options differ in cost, latency or size.
 
 ### Skeleton
 
@@ -97,28 +83,20 @@ One `<c-decision>` per question, the reasons in a `dl.c-facts` and the assumptio
     <p class="c-lede">Why this needs deciding now, and what it blocks.</p>
     <c-contents></c-contents>
   </header>
-  <c-decision key="cache" recommend="memory">
-    <h2>Where should refreshed tokens be cached?</h2>
-    <dl class="c-facts">
-      <dt>Why A</dt><dd>One process serves every request, so nothing needs sharing.</dd>
-      <dt>Against it</dt><dd>A restart drops every token, and the next requests all refresh at once.</dd>
-      <dt>I'd pick B if</dt><dd>You plan to run more than one API process.</dd>
-    </dl>
-    <ol class="c-assume">
-      <li>One API process in production.</li>
-      <li>A refresh burst after a restart is acceptable.</li>
-    </ol>
-    <c-option key="memory" title="In memory">
-      <c-fact name="Survives a restart">No</c-fact>
-      <c-fact name="Then">What you do next</c-fact>
-    </c-option>
-    <c-option key="redis" title="In Redis">…same facts…</c-option>
-  </c-decision>
-  <c-decision key="ttl" settled="hour"><!-- answered in an earlier version: one line -->
-    <h2>How long should a cached token live?</h2>
-    …
-    <c-option key="hour" title="One hour">…</c-option>
-  </c-decision>
+  <dl class="c-facts">
+    <dt>Why A</dt><dd>One process serves every request, so nothing needs sharing.</dd>
+    <dt>Against it</dt><dd>A restart drops every token.</dd>
+  </dl>
+  <ol class="c-assume"><li>One API process in production.</li></ol>
+  <c-visual>
+    <Ask key="cache" title="Where should refreshed tokens be cached?" recommend="memory">
+      <Choice key="memory" title="In memory">A restart drops the tokens. Add a map to the API.</Choice>
+      <Choice key="redis" title="In Redis">The tokens survive restarts. Add a Redis client.</Choice>
+    </Ask>
+    <Ask key="ttl" title="How long should a cached token live?" settled="hour">
+      <Choice key="hour" title="One hour" />
+    </Ask>
+  </c-visual>
 </main>
 </body>
 </html>

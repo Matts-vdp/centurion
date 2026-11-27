@@ -1,13 +1,16 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { resolveInside } from './confine.js';
+import { IMAGE_EXTENSIONS } from './files.js';
 import { packageRoot } from './paths.js';
-import { parseVisual, walkVisual, type VisualCode } from './visual.js';
-import { codeHtml } from './visualrender.js';
+import { blankVisuals, mapPageVisuals, pageVisualSource } from './pagevisual.js';
+import { parseVisual, walkVisual } from './visual.js';
+import { findFile } from './visualcheck.js';
+import { codeHtml, visualCodeKey } from './visualrender.js';
 
 /**
  * The standalone copy of a page (docs/pages-research.md 5.4): one HTML file that opens in any browser without
@@ -26,6 +29,8 @@ export const kitDir = path.join(packageRoot, 'kit');
 export interface BakeOptions {
   /** The folder <c-code file="…"> paths are relative to; they must resolve inside it. */
   root?: string;
+  /** The agent's roots for served and exported pages, searched in order. */
+  roots?: string[];
   /** Reads a <c-code> file instead of reading it inside `root`. */
   readFile?: (file: string) => Promise<string>;
   /** Another kit folder (tests). */
@@ -54,7 +59,7 @@ export interface PageAnswer {
 
 export interface BakeResult {
   html: string;
-  /** Excerpts that could not be read; they are baked as an error line. */
+  /** Referenced assets that could not be read. */
   warnings: string[];
 }
 
@@ -147,24 +152,16 @@ async function loadVisual(dir: string): Promise<string> {
   }
 }
 
-const VISUAL_ELEMENT = /(<c-visual\b[^>]*>)([\s\S]*?)(<\/c-visual\s*>)/gi;
-
 /**
  * Puts the markup of each <c-visual> in a <script type="text/x-visual">, so the browser doesn't read its tags as HTML
  * (and neither do the line marks or the bake's own matching). Already wrapped elements stay as they are; line breaks
  * are kept, so source lines still hold. `</script` and `<!--` in the markup are written `<\/script` and `<\!--`.
  */
 export function wrapVisuals(html: string): string {
-  return html.replace(VISUAL_ELEMENT, (whole, open: string, body: string, close: string) => {
-    if (/^\s*<script\b/i.test(body)) return whole;
+  return mapPageVisuals(html, ({ open, body, close }) => {
+    if (pageVisualSource(body).wrapped) return open + body + close;
     return `${open}<script type="text/x-visual">${body.replace(/<(\/script|!--)/gi, '<\\$1')}</script>${close}`;
   });
-}
-
-/** The markup inside a wrapped <c-visual>, or null. */
-function visualMarkup(inner: string): string | null {
-  const m = /<script type="text\/x-visual">([\s\S]*?)<\/script>/i.exec(inner);
-  return m ? m[1].replace(/<\\(\/script|!--)/gi, '<$1') : null;
 }
 
 /** A font from kit/fonts/, or straight from @fontsource in a checkout that hasn't run `npm run build:kit`. */
@@ -183,21 +180,29 @@ async function readFont(dir: string, name: string, source: string | undefined): 
 export async function bakePage(html: string, options: BakeOptions = {}): Promise<BakeResult> {
   const kit = await loadKit(options.kitDir ?? kitDir);
   const problems: (string | null)[] = [];
+  const roots = options.roots ?? (options.root ? [options.root] : []);
+  const asset = async (file: string) => {
+    const full = await findFile(roots, file);
+    if (!full) throw new Error('no such file in the agent’s folders');
+    if ((await stat(full)).size > 2_000_000) throw new Error('the file is too large');
+    return full;
+  };
   const read =
     options.readFile ??
     (async (file: string) => {
+      if (options.roots) return readFile(await asset(file), 'utf8');
       if (!options.root) throw new Error('no folder to read it from');
       return readFile(await resolveInside(options.root, file), 'utf8');
     });
 
-  let out = wrapVisuals(stripKit(html));
+  let out = mapPageVisuals(wrapVisuals(html), ({ open, body, close }) => open + body + close, stripKit);
 
   // <c-code> to static lines. Excerpts are leaves, so a non-greedy match to the closing tag is enough.
-  const codes = [...out.matchAll(/<c-code\b([^>]*)>([\s\S]*?)<\/c-code\s*>/gi)];
+  const codes = [...blankVisuals(out).matchAll(/<c-code\b([^>]*)>([\s\S]*?)<\/c-code\s*>/gi)];
   const baked = await Promise.all(
     codes.map(async (m, index) => {
       const attrs = parseAttrs(m[1]);
-      if ('data-baked' in attrs) return m[0];
+      if ('data-baked' in attrs) return out.slice(m.index, m.index + m[0].length);
       const file = attrs.file ?? '';
       const spec: CodeSpec = { lines: attrs.lines, mark: attrs.mark, links: attrs.links };
       let inner: string;
@@ -214,39 +219,70 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
       return `<c-code${m[1].replace(/\s*\/?\s*$/, '')} data-baked>${inner}</c-code>`;
     }),
   );
-  let i = 0;
-  out = out.replace(/<c-code\b([^>]*)>([\s\S]*?)<\/c-code\s*>/gi, () => baked[i++]);
+  for (const [i, m] of [...codes.entries()].reverse()) {
+    out = out.slice(0, m.index) + baked[i] + out.slice(m.index + m[0].length);
+  }
 
   // Pasted code with a language and plain text only (highlighted code has tags, so baking twice changes nothing).
-  out = out.replace(/(<pre\b[^>]*>\s*<code\b([^>]*)>)([^<]*)(<\/code\s*>)/gi, (whole, open: string, attrs: string, text: string, close: string) => {
+  const highlightPasted = (html: string) => html.replace(/(<pre\b[^>]*>\s*<code\b([^>]*)>)([^<]*)(<\/code\s*>)/gi, (whole, open: string, attrs: string, text: string, close: string) => {
     const lang = /(?:^|\s)language-(\S+)/.exec(parseAttrs(attrs).class ?? '')?.[1];
     const lit = lang ? kit.helpers.highlight(decodeEntities(text), lang) : null;
     return lit == null ? whole : `${open}${lit}${close}`;
   });
 
-  // <c-visual>: each Code element's highlighted lines, by its markup line, so a copy needs no highlighter or file.
-  const visuals = [...out.matchAll(VISUAL_ELEMENT)];
-  const bakedVisuals = await Promise.all(
-    visuals.map(async (m) => {
-      const inner = m[2].replace(/<script type="application\/json" data-c-code>[\s\S]*?<\/script>/gi, '');
-      const markup = visualMarkup(inner);
-      if (markup == null) return m[0];
-      const codes: VisualCode[] = [];
-      walkVisual(parseVisual(markup, { lenient: true }).nodes, (n) => {
-        if (n.type === 'code') codes.push(n);
+  // <c-visual>: embed highlighted Code and file-backed Image elements for offline rendering.
+  const visuals: Promise<{ html: string; warnings?: (string | null)[] }>[] = [];
+  const images = new Map<string, Promise<string>>();
+  const image = async (file: string) => {
+    const full = await asset(file);
+    const type = IMAGE_EXTENSIONS[path.extname(full).toLowerCase()];
+    if (!type) throw new Error('unsupported image type');
+    return `data:${type};base64,${(await readFile(full)).toString('base64')}`;
+  };
+  mapPageVisuals(out, ({ open, body, close }) => {
+    const bakeVisual = async () => {
+      const whole = open + body + close;
+      // Already baked: keep the snapshot, even if its source files are gone.
+      if (/<\/script\s*>\s*<script type="application\/json" data-c-code>/i.test(body)) return { html: whole };
+      const { markup } = pageVisualSource(body);
+      const data = { code: Object.create(null) as Record<string, string>, images: Object.create(null) as Record<string, string> };
+      const jobs: Promise<string | null>[] = [];
+      walkVisual(parseVisual(markup, { lenient: true, page: true }).nodes, (node) => {
+        if (node.type === 'code') {
+          jobs.push((async () => {
+            let file: string | undefined;
+            let warning: string | null = null;
+            if (node.file && node.start !== undefined) {
+              try { file = await read(node.file); }
+              catch (err) { warning = `<Code file="${node.file}">: ${err instanceof Error ? err.message : String(err)}`; }
+            }
+            const lit = codeHtml(node, (value, hint) => kit.helpers.highlightCode(value, hint), file);
+            if (lit != null) data.code[visualCodeKey(node)] = lit;
+            return warning;
+          })());
+        }
+        if (node.type === 'image') {
+          const file = node.src.slice(5).trim();
+          let reading = images.get(file);
+          if (!reading) { reading = image(file); images.set(file, reading); }
+          jobs.push(reading.then((url) => { data.images[file] = url; return null; },
+            (err: Error) => `<Image src="${node.src}">: ${err.message}`));
+        }
       });
-      const lines: Record<number, string> = {};
-      for (const code of codes) {
-        const file = code.file && code.start !== undefined ? await read(code.file).catch(() => null) : null;
-        const html = codeHtml(code, (text, hint) => kit.helpers.highlightCode(text, hint), file);
-        if (html != null) lines[code.line] = html;
-      }
-      const data = Object.keys(lines).length ? `<script type="application/json" data-c-code>${JSON.stringify(lines).replace(/</g, '\\u003c')}</script>` : '';
-      return `${m[1]}${inner}${data}${m[3]}`;
-    }),
-  );
+      const warnings = await Promise.all(jobs);
+      const json = JSON.stringify(data).replace(/</g, '\\u003c');
+      return { html: `${open}${body}<script type="application/json" data-c-code>${json}</script>${close}`, warnings };
+    };
+    visuals.push(bakeVisual());
+    return open + body + close;
+  });
+  const bakedVisuals = await Promise.all(visuals);
   let v = 0;
-  out = out.replace(VISUAL_ELEMENT, () => bakedVisuals[v++]);
+  out = mapPageVisuals(out, () => {
+    const visual = bakedVisuals[v++];
+    problems.push(...(visual.warnings ?? []));
+    return visual.html;
+  }, highlightPasted);
 
   const script = (js: string) => `<script data-c-kit>\n${js.replace(/<\/(script)/gi, '<\\/$1')}\n</script>\n`;
   // Before kit.js. Every "<" is escaped, so no remark can end the element.

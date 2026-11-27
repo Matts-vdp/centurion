@@ -56,7 +56,7 @@ Minor points as one compact list of rows:
 
 ## On a page
 
-One `<article>` per finding with an `h3` that carries its ID, the code with `<c-code>` and the line marked, a `<c-decision>` where there is a real choice.
+One `<article>` per finding with an `h3` that carries its ID, a Code excerpt with the line marked and an Ask where there is a real choice, both inside `<c-visual>`.
 
 ### Visuals that fit
 
@@ -121,7 +121,11 @@ One `<article>` per finding with an `h3` that carries its ID, the code with `<c-
     <article class="finding" id="r1"><h3>R1 · The retry skips the token refresh</h3>
       <p>Why it matters, in one or two sentences. <span class="sev">Blocks</span></p>
       <p class="sure">Seen in a failing run of the retry test.</p>
-      <c-code file="src/api/retry.ts" lines="40-46" mark="43"></c-code>
+      <c-visual>
+        <Code file="src/api/retry.ts" line="43" mark="43">
+return checkout(request);
+        </Code>
+      </c-visual>
       <p>The fix, or a decision below.</p></article></section>
   <section><h2>Check by hand</h2><ul><li>…</li></ul></section>
 </main>

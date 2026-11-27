@@ -48,13 +48,20 @@ test('every pattern has a reply part and a page part with a skeleton', async () 
     assert.ok(reply.includes('## In a reply') && !reply.includes('## On a page') && !reply.includes('<!doctype html>'), p);
     assert.ok(page.includes('## On a page') && page.includes('<!doctype html>') && !page.includes('## In a reply'), p);
     assert.ok(reply.includes('## Opens with') && page.includes('## Opens with'), p);
+    const skeleton = page.slice(page.indexOf('<!doctype html>'));
+    assert.match(skeleton, /<c-visual>/, p);
+    assert.doesNotMatch(page, /<c-(decision|code|linked|steps)\b/, p);
+    for (const m of page.matchAll(/^\s*<c-visual>([\s\S]*?)<\/c-visual>/gm)) {
+      const parsed = parseVisual(m[1], { page: true });
+      assert.deepEqual([...parsed.errors, ...parsed.warnings], [], p);
+    }
   }
 });
 
 test('parts per target', () => {
   assert.deepEqual(partsFor({}), ['writing', 'components']);
   assert.deepEqual(partsFor({ html: true }), ['writing', 'components', 'html']);
-  assert.deepEqual(partsFor({ target: 'page' }), ['writing', 'html', 'page']);
+  assert.deepEqual(partsFor({ target: 'page' }), ['writing', 'components', 'html', 'page']);
 });
 
 test('the shared parts go out once per conversation', async () => {
@@ -89,15 +96,18 @@ test('chats get inline questions and experts get the ask_user guidance', async (
   const expert = await assembleGuide(req, none, read, '', false);
   assert.match(expert.text, /Use `ask_user`/);
   assert.doesNotMatch(expert.text, /<Ask\b|<Choice\b|## Inline questions/);
+  const expertPage = await assembleGuide({ ...req, target: 'page' }, new Set(expert.sent), read, '', false);
+  assert.deepEqual(expertPage.sent, ['components', 'html', 'page']);
+  assert.match(expertPage.text, /<Ask key="cache"/);
 });
 
 test('a page gets the design and page parts, the skeleton and the saved components', async () => {
   const out = await assembleGuide({ task: 'a review', pattern: 'review', target: 'page' }, new Set(['writing']), read, '# Saved components\n\nNone yet.');
-  assert.deepEqual(out.sent, ['html', 'page']);
+  assert.deepEqual(out.sent, ['components', 'html', 'page']);
   assert.match(out.text, /^The page is for: a review\nWrite it to \.centurion\/pages/);
   assert.match(out.text, /The writing rules are the ones from your earlier/);
-  for (const part of ['# Designing HTML', '# Writing a page', '<c-decision', '# Review', '### Skeleton', '# Saved components']) assert.ok(out.text.includes(part), part);
-  assert.ok(!out.text.includes('# Visual components') && !out.text.includes('## In a reply'));
+  for (const part of ['# Visual components', '# Designing HTML', '# Writing a page', '<c-visual>', '# Review', '### Skeleton', '# Saved components']) assert.ok(out.text.includes(part), part);
+  assert.doesNotMatch(out.text, /<c-decision|## In a reply/);
 });
 
 test("a chat's replacement wins, per file", async () => {

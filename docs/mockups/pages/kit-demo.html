@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The page kit</title>
-<!-- c-code paths are relative to the repo root. In Centurion the server injects the kit; here the page loads it. -->
+<!-- Centurion and the bake inject the kit. This demo also opens from a local static server. -->
 <meta name="c-root" content="../../..">
 <link rel="stylesheet" href="../../../kit/page.css">
 <script src="../../../kit/highlight.js"></script>
@@ -12,201 +12,52 @@
 <script src="../../../kit/kit.js"></script>
 <script src="../../../kit/bridge.js"></script>
 <style>
-  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  section { display: grid; gap: 16px; }
-  section > header { display: grid; gap: 6px; }
-  .lede { color: var(--text-2); font-size: 16px; max-width: 58ch; }
-  .why-line { color: var(--text-2); max-width: 62ch; }
-
-  /* How a new version is made: four stations, drawn by this page. */
-  .vflow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-  .vstep { display: grid; gap: 6px; align-content: start; padding: 12px; border-radius: 10px; background: var(--sunken); font-size: 13px; transition: opacity 240ms, box-shadow 160ms; }
-  .vstep[data-current] { box-shadow: inset 0 0 0 1px var(--accent-line); }
-  .vstep b { font-weight: 500; font-size: 13.5px; }
-  .vstep .who { color: var(--text-3); font-size: 12px; }
-  .files { display: grid; gap: 4px; font: 11.5px var(--mono); color: var(--text-2); }
-  .files span { display: flex; gap: 6px; align-items: center; }
-  .files i { width: 9px; height: 11px; border-radius: 2px; box-shadow: inset 0 0 0 1.3px var(--text-3); }
-  .files .new i { box-shadow: inset 0 0 0 1.3px var(--accent); background: var(--accent-soft); }
-
-  /* The case for and against a recommendation, and what it assumes. */
-  .why { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; max-width: 68ch; font-size: 14px; }
-  .why dt { color: var(--text-3); }
-  .why dd { margin: 0; }
-  .assume { margin: 0; padding-left: 20px; font-size: 13.5px; color: var(--text-2); max-width: 68ch; }
-
-  /* A kept page's size on one scale, in each option's hue. */
-  .size { display: grid; grid-template-columns: 96px max-content; gap: 8px; align-items: center; }
-  .size i { height: 10px; border-radius: 3px; background: var(--hue-bg); box-shadow: inset 0 0 0 1px var(--hue-fg); }
-
-  /* How a turn's cost is counted: three rows that point at the code. */
-  .cost { display: grid; font-size: 14px; }
-  .cost > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 4px 16px; padding: 8px 8px; border-top: 1px solid var(--line); }
-  .cost > div:last-child { border-bottom: 1px solid var(--line); }
-  .cost b { font-weight: 500; }
-  .cost span { color: var(--text-2); }
-  .two-codes { display: grid; gap: 10px; }
-
-  /* Repos in the hue the app gives them. */
-  .tracks { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 0 16px; font-size: 14px; }
-  .tracks > div { display: contents; }
-  .tracks > div > * { padding: 8px 0; border-top: 1px solid var(--line); }
-  .tracks .id { font: 13px var(--mono); color: var(--text-3); }
-  .tracks .repo { color: var(--hue-fg); font-weight: 500; }
-  .st { color: var(--text-2); }
-  .st::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--st); vertical-align: 1px; }
-  .st.done { --st: var(--done); } .st.run { --st: var(--running); }
-
-  @media (max-width: 620px) {
-    .vflow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 32px; }
+  main > header, main > section { display: grid; gap: 12px; }
+  main > section > p { color: var(--text-2); max-width: 62ch; }
 </style>
 </head>
 <body>
 <main>
-  <header style="display:grid;gap:10px">
+  <header>
     <h1>The page kit</h1>
-    <p class="lede">Every component the kit ships, on real Centurion questions. Pick options, step through the flow, hover the cost parts, and press <kbd>Ctrl+I</kbd> to leave a note.</p>
+    <p class="c-lede">Pick where the fonts come from, then step through how Centurion prices a resumed turn.</p>
+    <c-contents></c-contents>
   </header>
 
-  <section id="fonts">
-    <c-decision key="fonts" recommend="bundled">
-      <h2>Where do a kept page's fonts come from?</h2>
-      <p>A kept page is a standalone copy committed for others to read, so it opens without Centurion or the network.</p>
-      <dl class="why">
-        <dt>Why A</dt><dd>It looks the same everywhere and works offline.</dd>
-        <dt>Against it</dt><dd>Every kept page carries about 125 KB of fonts.</dd>
-        <dt>I'd pick C if</dt><dd>Kept pages end up in a repo by the hundreds.</dd>
-      </dl>
-      <ol class="assume">
-        <li>Assumes kept pages are read on machines without IBM Plex.</li>
-        <li>Assumes a few dozen kept pages per repo at most.</li>
-      </ol>
-      <c-option key="bundled" title="Bundled with the kit">
-        <c-sketch><svg viewBox="0 0 96 64"><rect class="s-fill" x="22" y="10" width="52" height="44" rx="7"/><rect class="s-line" x="22" y="10" width="52" height="44" rx="7"/><text class="s-text" x="48" y="38" text-anchor="middle">Aa</text></svg></c-sketch>
-        <c-fact name="Offline">Yes</c-fact>
-        <c-fact name="Looks the same">Everywhere</c-fact>
-        <c-fact name="Kept page"><span class="size"><i style="width:96px"></i>220 KB</span></c-fact>
-      </c-option>
-      <c-option key="google" title="A Google Fonts link">
-        <c-sketch><svg viewBox="0 0 96 64"><path class="s-fill" d="M30 46h40a12 12 0 0 0 0-24 16 16 0 0 0-30-4 12 12 0 0 0-10 28z"/><path class="s-line" d="M30 46h40a12 12 0 0 0 0-24 16 16 0 0 0-30-4 12 12 0 0 0-10 28z"/></svg></c-sketch>
-        <c-fact name="Offline">No, falls back to system fonts</c-fact>
-        <c-fact name="Looks the same">When online</c-fact>
-        <c-fact name="Kept page"><span class="size"><i style="width:42px"></i>95 KB</span></c-fact>
-      </c-option>
-      <c-option key="system" title="System fonts only">
-        <c-sketch><svg viewBox="0 0 96 64"><rect class="s-fill" x="18" y="12" width="60" height="36" rx="4"/><rect class="s-line" x="18" y="12" width="60" height="36" rx="4"/><path class="s-line" d="M40 56h16M48 48v8"/><circle class="s-dot" cx="48" cy="30" r="3"/></svg></c-sketch>
-        <c-fact name="Offline">Yes</c-fact>
-        <c-fact name="Looks the same">No, it differs per machine</c-fact>
-        <c-fact name="Kept page"><span class="size"><i style="width:42px"></i>95 KB</span></c-fact>
-      </c-option>
-    </c-decision>
-  </section>
-
-  <section id="next">
-    <c-decision key="next-components" recommend="tree" multiple>
-      <h2>Which components should the kit add next?</h2>
-      <p>Pick any. Each is something pages wrote by hand in the sparring rounds.</p>
-      <c-option key="tree" title="Tree">
-        <c-fact name="For">Files a change touches</c-fact>
-        <c-fact name="Seen in">Plans, rounds three and four</c-fact>
-        <c-fact name="Effort">Small</c-fact>
-      </c-option>
-      <c-option key="timeline" title="Timeline">
-        <c-fact name="For">What happened when, in an investigation</c-fact>
-        <c-fact name="Seen in">The cost bug write-up</c-fact>
-        <c-fact name="Effort">Small</c-fact>
-      </c-option>
-      <c-option key="mermaid" title="Mermaid">
-        <c-fact name="For">Diagrams too big to draw by hand</c-fact>
-        <c-fact name="Seen in">Not yet</c-fact>
-        <c-fact name="Effort">Medium: about 1 MB to ship and inline</c-fact>
-      </c-option>
-    </c-decision>
-  </section>
-
-  <section id="versions">
-    <header>
-      <h2>How a new version of a page is made</h2>
-      <p class="why-line">The agent edits the page it wrote; the server keeps the old one.</p>
-    </header>
-    <c-steps>
-      <div class="vflow">
-        <div class="vstep" data-step="1"><span class="who">You</span><b>Answer and send</b><span>Your chips go out with your message.</span></div>
-        <div class="vstep" data-step="2"><span class="who">Agent</span><b>Edits the page</b><span><code>Edit</code> on the parts that change.</span></div>
-        <div class="vstep" data-step="3"><span class="who">Server, on show_page</span><b>Keeps the old one</b><span class="files"><span><i></i>plan.html</span><span class="new"><i></i>.versions/plan.v4.html</span></span></div>
-        <div class="vstep" data-step="4"><span class="who">Panel</span><b>Shows v5</b><span>Changed blocks are marked; v4 is in the menu.</span></div>
-      </div>
-      <c-step>You pick answers and add notes; they go out with your next message as chips above the composer.</c-step>
-      <c-step>The agent edits only what changes. It wrote the file, so it needs no Read first, and it never starts from scratch.</c-step>
-      <c-step>On <code>show_page</code> the server sees the file changed since it was last shown and moves that version to <code>.versions/</code>. The agent copies nothing.</c-step>
-      <c-step>The panel shows v5, marks the blocks that changed, and lists v4 in the version menu.</c-step>
-    </c-steps>
-  </section>
-
-  <section id="cost">
-    <header>
-      <h2>How a turn's cost is counted</h2>
-      <p class="why-line"><code>total_cost_usd</code> adds up over a process, so each turn counts the difference. Hover a part to find it in <code>src/agent.ts</code>.</p>
-    </header>
-    <c-linked>
-      <div class="cost">
-        <div data-link="start"><b>A process starts</b><span>The base is zero, and known unless the session was resumed.</span></div>
-        <div data-link="turn"><b>A turn ends</b><span>Its cost is the new total minus the base, or its own share after a resume.</span></div>
-        <div data-link="base"><b>The base moves</b><span>The total becomes the next turn's base.</span></div>
-      </div>
-      <div class="two-codes">
-        <c-code file="src/agent.ts" lines="318-324" links="320=start,323=start"></c-code>
-        <c-code file="src/agent.ts" lines="382-386" links="382-383=turn,384=base,386=base"></c-code>
-      </div>
-    </c-linked>
-  </section>
-
-  <section id="visual">
-    <header>
-      <h2>The same visual as in a reply</h2>
-      <p class="why-line">A <code>&lt;c-visual&gt;</code> holds the markup of a <code>```visual</code> block and is drawn by the same renderer. The server wraps the markup in a script element; written by hand, as here, it goes in one itself.</p>
-    </header>
+  <section>
+    <h2>Keeping a page</h2>
+    <dl class="c-facts">
+      <dt>Why bundle fonts</dt><dd>The page looks the same offline on every machine.</dd>
+      <dt>Cost</dt><dd>Every export carries its own font files.</dd>
+    </dl>
     <c-visual>
 <script type="text/x-visual">
-<Column arrows>
-  <Row arrows>
-    <Card title="Turn ends" icon="flag" meta="result">The process reports its total.</Card>
-    <Card title="ownCost" link="file:src/agent.ts:48" tone="accent" badge="After a resume" arrow="the total">Takes this process's share.
-      <More>`result.usage` counts only this process's calls, so the share is their weighted part of the total.</More>
-    </Card>
-  </Row>
-  <Code file="src/agent.ts" line="48" mark="49">
-    export function ownCost(result: SDKResultMessage): number {
-      const total = result.total_cost_usd ?? 0;
-  </Code>
-  <Row>
-    <Tree>
-      <Item title="src" icon="folder">
-        <Item title="agent.ts" icon="file-code" link="file:src/agent.ts:48">ownCost</Item>
-        <Item title="keepwarm.ts" icon="file-code" link="file:src/keepwarm.ts">pings priced the same way</Item>
-      </Item>
-    </Tree>
-    <Bars title="Cost of a resumed turn" unit="$">
-      <Bar label="total" value="0.31" />
-      <Bar label="own share" value="0.04" tone="ok" />
-    </Bars>
-  </Row>
-</Column>
+<Ask key="fonts" title="Where should an exported page get its fonts?" recommend="bundled">
+  <Choice key="bundled" title="Bundle IBM Plex">Keep the same type offline. Each page is larger.</Choice>
+  <Choice key="system" title="Use system fonts">Keep the copy smaller. Typography varies by machine.</Choice>
+</Ask>
+<Ask key="delivery" title="How should a kept page be shared?" settled="html">
+  <Choice key="html" title="Standalone HTML" />
+</Ask>
 </script>
     </c-visual>
-    <p class="why-line">Steps and Linked work the same way: step through it, and point at a card or a line.</p>
+  </section>
+
+  <section>
+    <h2>A resumed turn pays for its own calls</h2>
+    <p>Point at a card or its code line to see how the total and the turn's share relate.</p>
     <c-visual>
 <script type="text/x-visual">
 <Steps>
-  <Step>A resumed process starts with the cost counters of the earlier one in its total.</Step>
-  <Step>`ownCost` gives this process its weighted share of that total.</Step>
+  <Step>A resumed process starts with the earlier process's cost counters in its total.</Step>
+  <Step>ownCost gives the current process only its weighted share of that total.</Step>
   <Linked>
-    <Row>
-      <Card step="1" link="total" title="The total" meta="restored" />
-      <Card step="2" link="share" title="This process's share" tone="ok" />
+    <Row arrows>
+      <Card step="1" link="total" title="Restored total" />
+      <Card step="2" link="share" title="This process's share" tone="ok" arrow="weigh usage" />
     </Row>
-    <Code file="src/agent.ts" line="48" links="48=share, 49=total">
+    <Code file="src/agent.ts" line="49" mark="50" links="49=share, 50=total">
       export function ownCost(result: SDKResultMessage): number {
         const total = result.total_cost_usd ?? 0;
     </Code>
@@ -214,29 +65,21 @@
 </Steps>
 </script>
     </c-visual>
-  </section>
-
-  <section id="own-cost">
-    <header>
-      <h2>Pricing a resumed turn</h2>
-      <p class="why-line">After a resume the restored counters are in the total, so the turn gets its weighted share instead.</p>
-    </header>
-    <c-code file="src/agent.ts" lines="40-50" mark="46-47"></c-code>
-    <p class="why-line">Before the fix, line 383 charged a resumed turn with everything restored from the earlier process:</p>
-    <pre><code class="language-ts">// The old line: no base check, so the restored total counted again.
+    <p>The earlier calculation charged the first resumed turn with the whole restored total.</p>
+    <pre><code class="language-ts">// The restored total counted again.
 const turnCost = total - this.lastTotalCost;</code></pre>
   </section>
 
-  <section id="repos">
-    <header>
-      <h2>Repos keep the hue the app gives them</h2>
-      <p class="why-line">Rows say <code>data-repo="auth"</code>; the kit picks the same hue the sidebar shows.</p>
-    </header>
-    <div class="tracks">
-      <div><span class="id">T1</span><span class="repo" data-repo="auth">auth</span><span class="st done">Done: tokens refresh before they expire</span></div>
-      <div><span class="id">T2</span><span class="repo" data-repo="web">web</span><span class="st done">Done: the checkout retries once</span></div>
-      <div><span class="id">T3</span><span class="repo" data-repo="billing">billing</span><span class="st run">Running: waits on auth's new token format</span></div>
-    </div>
+  <section>
+    <h2>One question stays open for the next version</h2>
+    <c-visual>
+<script type="text/x-visual">
+<Ask key="next-example" title="Which example would you add?" multiple>
+  <Choice key="tree" title="A file tree">Show where the page gets its assets.</Choice>
+  <Choice key="timeline" title="A timeline">Show when the server keeps a version.</Choice>
+</Ask>
+</script>
+    </c-visual>
   </section>
 </main>
 </body>

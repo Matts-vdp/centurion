@@ -10,6 +10,7 @@
  *     mode     { mode: 'use' | 'comment' }                       the user switched inside the page (Ctrl+I)
  *     notes    { notes: Note[] }                                 the whole list, after every change
  *     answers  { answers: Answer[] }                             the answered decisions, after every change
+ *     answers-restored { answers: Answer[] }                     restored answers that still apply to this version
  *     scroll   { y }                                             where the reader is, after scrolling stops
  *     layout   { request, width, height, issues: Issue[] }       the answer to measure
  *     link     { link }                                          a file:, expert: or web link the reader clicked
@@ -17,7 +18,7 @@
  *     theme    { theme: 'light' | 'dark' | null }                sets data-theme on <html>; null follows the system
  *     mode     { mode: 'use' | 'comment' }                       switches the mode (the panel's Use | Comment)
  *     notes    { notes: Note[] }                                 restores notes after a reload (not echoed back)
- *     answers  { answers: Answer[] }                             restores answers after a reload (not echoed back)
+ *     answers  { answers: Answer[] }                             restores answers after a reload
  *     scroll   { y }                                             restores the scroll position after a reload
  *     measure  { request }                                       the layout check: once fonts and the kit are
  *                                                                ready, measure the render and answer with layout
@@ -106,6 +107,7 @@
       changed(false);
     } else if (m.type === 'answers' && Array.isArray(m.answers)) {
       kit.setAnswers(m.answers);
+      post('answers-restored', { answers: kit.answers() });
     } else if (m.type === 'scroll' && Number.isFinite(m.y)) {
       kit.whenReady(() => requestAnimationFrame(() => window.scrollTo(0, m.y)));
     } else if (m.type === 'measure' && typeof m.request === 'string') {

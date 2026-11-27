@@ -6,10 +6,11 @@ import { guideDir, packageVersion } from './paths.js';
 import { assembleGuide, GUIDE_PATTERNS, GUIDE_TARGETS, guideReader, type GuidePart, type GuideRequest } from './guide.js';
 import { checkPage } from './pagecheck.js';
 import { exportPage, exportTarget, MAX_PAGE_BYTES, recordVersion, servePage, type LayoutIssue, type LayoutReport } from './pages.js';
-import { resolveInside } from './files.js';
 import type { Manager } from './manager.js';
 import type { AgentRecord } from './types.js';
-import { parseVisual, splitFileLink, walkVisual, type VisualAsk, type VisualCode, type VisualIssue, type VisualNode } from './visual.js';
+import { parseVisual, splitFileLink, walkVisual, type VisualAsk, type VisualIssue } from './visual.js';
+import { checkReferences, findFile } from './visualcheck.js';
+import { blankVisuals } from './pagevisual.js';
 import { findVisualBlocks, resolveTurn } from './visualblocks.js';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
@@ -22,13 +23,13 @@ const PAGE_DESCRIPTION = `Opens an HTML page you wrote in a panel beside the cha
 
 **When.** When the user asks for a page. Unasked, only when it clearly beats a reply: a decision, a plan, an investigation, a review, a report on several tracks. Replies under about 150 words stay replies, and a picture or two goes in the reply as a visual.
 
-**First** call \`visual_guide({ task, pattern, target: "page" })\`: it returns the writing and design rules, the kit's components and the pattern with its skeleton. Write the page in \`.centurion/pages/<name>.html\` unless the repo's instructions name another place.
+**First** call \`visual_guide({ task, pattern, target: "page" })\`: it returns the writing and design rules, the visual components and the pattern with its skeleton. Write the page in \`.centurion/pages/<name>.html\` unless the repo's instructions name another place.
 
 **Then** fix what the result's warnings name, by editing the page in place. In your reply, say in one line what the page holds and what you need from the user; don't repeat the page.`;
 
 const GUIDE_DESCRIPTION = `Returns the guide for explaining with visuals and pages: the writing rules and the components reference (the visual markup), plus what you ask for. Call it before your first visual or page in a conversation, and again for a pattern or a page. The shared parts come only on the first call in a conversation; pass full: true when you no longer have them.`;
 
-const EXPORT_DESCRIPTION = `Writes a standalone copy of a page to keep or share, such as a plan to commit in docs/: one HTML file that opens in any browser without Centurion (the kit inlined, <c-code> excerpts baked as the lines are now). The answers the user has given on the page go along as current choices a reader can still change; notes and earlier versions stay out. The copy is generated: to change it, edit the page and export again.`;
+const EXPORT_DESCRIPTION = `Writes a standalone copy of a page to keep or share, such as a plan to commit in docs/: one HTML file that opens in any browser without Centurion (the kit inlined, Code excerpts baked as the lines are now). The answers the user has given on the page go along as current choices a reader can still change; notes and earlier versions stay out. The copy is generated: to change it, edit the page and export again.`;
 
 /** `show_page`, `visual_guide` and `export_page` (the `display` server's tools). Links are checked against that agent's experts and folders. */
 export function displayTools(manager: Manager, agentId: string) {
@@ -51,7 +52,7 @@ export function displayTools(manager: Manager, agentId: string) {
         .enum(GUIDE_PATTERNS)
         .optional()
         .describe("Adds the pattern for this kind of explanation: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). A short answer with one visual needs none."),
-      target: z.enum(GUIDE_TARGETS).optional().describe("reply (the default): visuals in your reply. page: a page for show_page; adds the design rules, the page rules, the kit's components and the skeleton."),
+      target: z.enum(GUIDE_TARGETS).optional().describe("reply (the default): visuals in your reply. page: a page for show_page; adds the design rules, the page rules and the skeleton."),
       html: z.boolean().optional().describe('Adds the design rules for HTML you write yourself (typography, layout, colour, raw SVG and charts). Implied by target: "page".'),
       full: z.boolean().optional().describe('Send the shared parts again (after a summary, or in a subagent that never got them).'),
     },
@@ -81,7 +82,12 @@ async function showPage(manager: Manager, agentId: string, given: string, title:
   if (size > MAX_PAGE_BYTES) return text(`${given} is ${Math.round(size / 1024)} KB; pages stay under ${MAX_PAGE_BYTES / 1024} KB. Cut it, or split it into pages.`, true);
 
   const source = await readFile(file, 'utf8');
-  const issues = [...checkPage(source, { extraTags: await savedTags(manager, agentId) }), ...(await checkPageLinks(manager, agentId, source, roots))].sort((a, b) => a.line - b.line);
+  const extraTags = await savedTags(manager, agentId);
+  const [pageIssues, links] = await Promise.all([
+    checkPage(source, { extraTags, references: { roots, expertExists: (name) => expertExists(manager, agentId, name) } }),
+    checkPageLinks(manager, agentId, blankVisuals(source), roots),
+  ]);
+  const issues = [...pageIssues, ...links].sort((a, b) => a.line - b.line);
   let served: string[];
   try {
     served = (await servePage(file, roots)).warnings;
@@ -147,7 +153,7 @@ async function checkPageLinks(manager: Manager, agentId: string, source: string,
     const line = source.slice(0, m.index).split('\n').length;
     if (link.startsWith('expert:')) {
       const name = link.slice(7).trim().toLowerCase();
-      if (!linkableAgents(manager, agentId).some((a) => a.id.toLowerCase() === name || a.name.toLowerCase() === name)) {
+      if (!expertExists(manager, agentId, name)) {
         out.push({ line, message: `${link}: no expert by that name or id in this chat.` });
       }
     } else {
@@ -195,7 +201,10 @@ function layoutText(report: LayoutReport | null, nobody: boolean): string {
 export async function checkReplyVisuals(manager: Manager, agentId: string, texts: string[], corrections: ReadonlySet<number> = new Set()): Promise<{ reason: string | null; asks: VisualAsk[] }> {
   const { blocks } = resolveTurn(texts.map((text) => ({ text })), corrections);
   if (!blocks.length) return { reason: null, asks: [] };
-  const allowAsk = manager.get(agentId).kind !== 'expert';
+  const rec = manager.get(agentId);
+  const allowAsk = rec.kind !== 'expert';
+  const parent = rec.parentId ? manager.get(rec.parentId) : null;
+  const roots = [rec.cwd, ...(parent && path.resolve(parent.cwd) !== path.resolve(rec.cwd) ? [parent.cwd] : [])];
   const reports: string[] = [];
   const asks = new Map<string, VisualAsk>();
   const ids = new Map<string, number>();
@@ -208,7 +217,7 @@ export async function checkReplyVisuals(manager: Manager, agentId: string, texts
     const parsed = parseVisual(b.source, { allowAsk });
     const issues: VisualIssue[] = [...parsed.errors];
     if (!issues.length) {
-      const checked = await checkReferences(manager, agentId, parsed.nodes);
+      const checked = await checkReferences(parsed.nodes, { roots, expertExists: (name) => expertExists(manager, agentId, name) });
       issues.push(...checked.errors, ...checked.warnings);
       walkVisual(parsed.nodes, (node) => {
         if (node.type !== 'ask') return;
@@ -289,96 +298,8 @@ export function linkableAgents(manager: Manager, agentId: string): AgentRecord[]
   return [root, ...manager.childrenOf(root.id)];
 }
 
-/** Links, code files and images must exist; code excerpts must match their file. */
-async function checkReferences(manager: Manager, agentId: string, nodes: VisualNode[]): Promise<{ errors: VisualIssue[]; warnings: VisualIssue[] }> {
-  const errors: VisualIssue[] = [];
-  const warnings: VisualIssue[] = [];
-  const rec = manager.get(agentId);
-  const parent = rec.parentId ? manager.get(rec.parentId) : null;
-  const roots = [rec.cwd, ...(parent && path.resolve(parent.cwd) !== path.resolve(rec.cwd) ? [parent.cwd] : [])];
-  const where = `your folder${roots.length > 1 ? 's' : ''}`;
-  const jobs: Promise<void>[] = [];
-
-  walkVisual(nodes, (n) => {
-    if ((n.type === 'card' || n.type === 'item') && n.link) {
-      const link = n.link;
-      if (link.startsWith('expert:')) {
-        const name = link.slice(7).trim().toLowerCase();
-        const found = linkableAgents(manager, agentId).some((a) => a.id.toLowerCase() === name || a.name.toLowerCase() === name);
-        if (!found) errors.push({ line: n.line, message: `${link}: no expert by that name or id in this chat.` });
-      } else if (link.startsWith('file:')) {
-        const { path: p } = splitFileLink(link);
-        jobs.push(
-          findFile(roots, p).then((found) => {
-            if (!found) errors.push({ line: n.line, message: `${link}: no such file in ${where}. Leave link off for code that doesn't exist yet.` });
-          }),
-        );
-      }
-    } else if (n.type === 'code' && n.file) {
-      jobs.push(checkCode(roots, where, n, errors, warnings));
-    } else if (n.type === 'image' && n.src) {
-      const p = n.src.slice(5).trim();
-      jobs.push(
-        findFile(roots, p).then((found) => {
-          if (!found) errors.push({ line: n.line, message: `${n.src}: no such image in ${where}.` });
-        }),
-      );
-    }
-  });
-  await Promise.all(jobs);
-  errors.sort((a, b) => a.line - b.line);
-  warnings.sort((a, b) => a.line - b.line);
-  return { errors, warnings };
-}
-
-/** The file must exist; with a line number, the excerpt must match the file there (a warning: it may have changed). */
-async function checkCode(roots: string[], where: string, code: VisualCode, errors: VisualIssue[], warnings: VisualIssue[]): Promise<void> {
-  const file = await findFile(roots, code.file!);
-  if (!file) {
-    errors.push({ line: code.line, message: `file="${code.file}": no such file in ${where}. Leave file off for code that doesn't exist yet.` });
-    return;
-  }
-  if (code.start === undefined || code.lang === 'diff') return;
-  try {
-    if ((await stat(file)).size > 2_000_000) return;
-    const lines = (await readFile(file, 'utf8')).replace(/\r\n?/g, '\n').split('\n');
-    if (code.start > lines.length) {
-      warnings.push({ line: code.line, message: `line="${code.start}" is past the end of ${code.file} (${lines.length} lines).` });
-      return;
-    }
-    const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
-    const wrong: number[] = [];
-    for (const [i, l] of code.code.split('\n').entries()) {
-      if (/^\s*(\.\.\.|…)\s*$/.test(l)) break; // an elision: the rest no longer lines up
-      if (norm(l) !== norm(lines[code.start - 1 + i] ?? '')) wrong.push(code.start + i);
-    }
-    if (wrong.length) {
-      warnings.push({
-        line: code.line,
-        message: `the code doesn't match ${code.file} at line${wrong.length > 1 ? 's' : ''} ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ', …' : ''}; copy the lines from the file and check line="…".`,
-      });
-    }
-  } catch {
-    // Unreadable: the existence check already passed.
-  }
-}
-
-/** The absolute path of a file in one of the roots, or null. */
-async function findFile(roots: string[], p: string): Promise<string | null> {
-  for (const root of roots) {
-    let rel = p;
-    if (path.isAbsolute(p)) {
-      rel = path.relative(root, p);
-      if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
-    }
-    try {
-      const full = await resolveInside(root, rel);
-      if ((await stat(full)).isFile()) return full;
-    } catch {
-      // Not in this root.
-    }
-  }
-  return null;
+function expertExists(manager: Manager, agentId: string, name: string): boolean {
+  return linkableAgents(manager, agentId).some((a) => a.id.toLowerCase() === name || a.name.toLowerCase() === name);
 }
 
 /** The `display` tool server for one agent. */

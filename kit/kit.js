@@ -3,6 +3,11 @@
  * them once the document is parsed. It is part of every page, standalone copies included (src/bake.ts inlines it);
  * Centurion's comment mode and host messages are in bridge.js, which is never part of a standalone copy.
  *
+ *   <c-visual>      shared visual markup drawn by kit/visual.js. Ask uses the page's answer store and bar.
+ *   <c-contents>    the page's h2 sections and questions, linked, with live question states.
+ *   Plain blocks need only page.css: p.c-lede, dl.c-facts, ol.c-assume, dl.c-risks, table.c-compare and span.c-state.
+ *
+ * Legacy tags used by saved pages:
  *   <c-decision key recommend [multiple] [layout="columns"]>   an <h2> question, an optional <p>, and options:
  *     <c-option key title>                                     outlined tiles with a letter in the option's hue
  *       <c-fact name>inline HTML</c-fact>                       facts aligned under the title (across, in columns)
@@ -11,10 +16,6 @@
  *   "Recommended" is a label, never a preselection. Each decision's answer is
  *   { key, question, choices: [{ key, title }], other: string | null, remarks: { [optionKey]: string } }.
  *   settled="key[,key]" (or the answer in words) shows an answered decision as one Settled line, with no inputs.
- *   <c-contents>    the page's h2 sections, linked, with each question's state (Open, Answered, Settled).
- *
- *   Plain blocks need no script, only page.css: p.c-lede, dl.c-facts, ol.c-assume, dl.c-risks, table.c-compare
- *   and span.c-state[data-state].
  *
  *   <c-steps>       elements with data-step="n" inside are ghosted until step n (data-current while it is the
  *                   step); <c-step> children are the captions in order. The kit adds Back, Next, dots and
@@ -24,9 +25,6 @@
  *                   those lines of the file, numbered, marked lines tinted, the path above. `links` gives lines a
  *                   data-link for a surrounding <c-linked>. Files load through CenturionKit.loadFile (relative to
  *                   <meta name="c-root">, else to the page). A baked copy carries the lines (data-baked).
- *
- *   <c-visual>      visual markup, as in a reply's ```visual block (Row, Card, Tree, Code…), drawn by the shared
- *                   renderer in kit/visual.js (loaded before this script). Links go out as a c-visual event.
  *
  *   With kit/highlight.js loaded first (the server adds it), <c-code> lines and pasted
  *   <pre><code class="language-ts"> are syntax highlighted; a baked copy carries the highlighted markup.
@@ -239,7 +237,7 @@
   const kept = load();
   const seeding = seed != null && kept.seed !== seed.raw;
   const stored = seeding ? {} : kept;
-  const state = { answers: stored.answers ?? {} }; // key -> { chosen: [optionKey], other: '', remarks: {} }
+  const state = { answers: Object.assign(Object.create(null), stored.answers) }; // key -> { chosen, other, remarks }
   /** Answers from the page's own widgets, set with CenturionKit.answer(): key -> { key, question, text }. */
   const custom = new Map(Object.entries(stored.custom ?? {}));
   const decisions = []; // { root, key, question, options: [{ key, title, node, input }], other, otherText }
@@ -259,20 +257,19 @@
   }
 
   function answerOf(d) {
-    const chosen = d.options.filter((o) => o.input.checked);
-    const otherChosen = d.other.input.checked;
-    if (!chosen.length && !otherChosen) return null;
     const s = state.answers[d.key] ?? {};
-    const remarks = {};
-    for (const o of chosen) {
-      const r = s.remarks?.[o.key]?.trim();
-      if (r) remarks[o.key] = r;
-    }
+    const chosen = d.options.filter((o) => d.visual ? s.chosen.includes(o.key) : o.input.checked);
+    const otherChosen = d.visual ? s.otherSelected : d.other.input.checked;
+    if (!chosen.length && !otherChosen) return null;
+    const remarks = Object.fromEntries(chosen.flatMap((o) => {
+      const r = Object.hasOwn(s.remarks ?? {}, o.key) ? s.remarks[o.key].trim() : '';
+      return r ? [[o.key, r]] : [];
+    }));
     return {
       key: d.key,
       question: d.question,
       choices: chosen.map((o) => ({ key: o.key, title: o.title })),
-      other: otherChosen ? d.otherText.value.trim() : null,
+      other: otherChosen ? (d.visual ? s.other : d.otherText.value).trim() : null,
       remarks,
     };
   }
@@ -304,19 +301,25 @@
     for (const d of decisions) {
       const a = byKey.get(d.key);
       const keys = new Set((a?.choices ?? []).map((c) => (typeof c === 'string' ? c : c.key)));
+      const s = state.answers[d.key]; // mutated in place: the option rows hold on to it
+      s.chosen = d.options.filter((o) => keys.has(o.key)).map((o) => o.key);
+      s.other = a?.other ?? '';
+      s.remarks = { ...(a?.remarks ?? {}) };
+      if (d.visual) {
+        s.otherSelected = a?.other != null;
+        continue;
+      }
       for (const o of d.options) o.input.checked = keys.has(o.key);
       d.other.input.checked = a?.other != null;
-      d.otherText.value = a?.other ?? '';
-      const s = state.answers[d.key]; // mutated in place: the option rows hold on to it
-      s.chosen = [...keys, ...(a?.other != null ? ['other'] : [])];
-      s.other = d.otherText.value;
-      s.remarks = { ...(a?.remarks ?? {}) };
+      d.otherText.value = s.other;
+      if (d.other.input.checked) s.chosen.push('other');
       for (const [okey, r] of d.remarkInputs ?? []) {
         r.input.value = s.remarks[okey] ?? '';
         r.show(Boolean(r.input.value));
       }
       syncDecision(d);
     }
+    for (const [figure, sync] of visualQuestions) sync(figure);
     emit(true);
   }
 
@@ -390,7 +393,7 @@
   };
   bar.counts.push(() => {
     if (!decisions.length) return null;
-    const b = h('b', { text: `${answers().length} of ${decisions.length}` });
+    const b = h('b', { text: `${decisions.filter(answerOf).length} of ${decisions.length}` });
     const span = h('span', {}, b, ' answered');
     return span;
   });
@@ -409,7 +412,7 @@
     }
   }
 
-  /* ---------- <c-decision> ---------- */
+  /* ---------- Legacy <c-decision> ---------- */
   function upgradeDecision(root, index) {
     if (root.hasAttribute('settled')) return upgradeSettled(root);
     const key = root.getAttribute('key') || `decision-${index + 1}`;
@@ -666,8 +669,8 @@
       return id;
     };
     const rows = [];
-    for (const heading of document.body.querySelectorAll('h2')) {
-      if (heading.closest('c-contents, [data-kit], [data-bridge]')) continue;
+    for (const heading of document.body.querySelectorAll('h2, [data-c-ask]')) {
+      if (heading.closest('c-contents, [data-bridge]') || (!heading.hasAttribute('data-c-ask') && heading.closest('[data-kit]'))) continue;
       heading.id ||= slug(words(heading));
       const link = h('a', { href: '#' + heading.id, text: words(heading) });
       link.addEventListener('click', (e) => {
@@ -676,8 +679,9 @@
       });
       const state = h('span', { class: 'c-state', 'data-kit': '' });
       const owner = heading.closest('c-decision');
-      const d = owner && decisions.find((x) => x.root === owner);
-      const settled = owner && settledDecisions.some((x) => x.root === owner);
+      const matches = (q) => q.visual ? q.heading === heading : owner && q.root === owner;
+      const d = decisions.find(matches);
+      const settled = settledDecisions.some(matches);
       rows.push({ d, settled, state, row: h('li', {}, link, d || settled ? state : null) });
     }
     const refresh = () => {
@@ -736,6 +740,7 @@
   }
 
   let visualStyle = false;
+  const visualQuestions = new Map();
   function upgradeVisual(root) {
     const V = globalThis.CenturionVisual;
     const markup = visualSource(root);
@@ -748,20 +753,49 @@
       document.head.append(h('style', { 'data-kit': '', 'data-c-visual': '', text: V.css }));
     }
     let baked = {};
-    try { baked = JSON.parse(root.querySelector(':scope > script[data-c-code]')?.textContent || '{}'); } catch { /* drawn without */ }
+    const data = root.querySelector(':scope > script[data-c-code]');
+    try { baked = JSON.parse(data?.textContent || '{}'); } catch { /* drawn without */ }
     const hosted = window.parent !== window;
+    const questions = new Map();
     const host = {
       describeLink: (link) => (hosted || /^https?:\/\//.test(link) ? V.defaultLinkInfo(link) : null),
       onEvent(event) {
+        if (event.type === 'answer' && questions.has(event.key)) {
+          Object.assign(state.answers[event.key], { chosen: event.choices, other: event.text, otherSelected: event.other, remarks: event.remarks });
+          emit();
+          return true;
+        }
         const e = new CustomEvent('c-visual', { detail: event, bubbles: true, cancelable: true });
         root.dispatchEvent(e);
         return e.defaultPrevented;
       },
       highlight: (text, hint) => highlightCode(text, hint),
-      codeHtml: (code) => baked[code.line] ?? null,
-      loadFile: (file) => Kit.loadFile(file),
+      codeHtml: (code) => baked.code?.[V.visualCodeKey?.(code)] ?? baked[code.line] ?? null,
+      imageUrl: (file) => Object.hasOwn(baked.images ?? {}, file) ? baked.images[file] : null,
+      loadFile: data ? undefined : (file) => Kit.loadFile(file),
+      pageQuestion(ask, heading) {
+        heading.setAttribute('data-c-ask', ask.key);
+        const options = ask.children.map(({ key, title }, i) => ({ key, title, hue: OPTION_HUES[i % 6] }));
+        const d = { visual: true, root, heading, key: ask.key, question: words(heading), options };
+        if (ask.settled) { settledDecisions.push(d); return; }
+        if (questions.has(d.key) || decisions.some((q) => q.key === d.key)) return;
+        decisions.push(d);
+        questions.set(d.key, d);
+        const s = (state.answers[d.key] ??= { chosen: [], other: '', remarks: {} });
+        if (s.otherSelected === undefined) {
+          s.otherSelected = s.chosen.includes('other');
+          s.chosen = s.chosen.filter((key) => key !== 'other');
+        }
+      },
+      question(key) {
+        if (!questions.has(key)) return undefined;
+        const s = state.answers[key];
+        return { mode: 'open', choices: s.chosen, text: s.other, other: s.otherSelected, remarks: s.remarks };
+      },
     };
-    root.replaceChildren(V.renderVisual(markup, { block: true, host }));
+    const figure = V.renderVisual(markup, { block: true, host });
+    root.replaceChildren(figure);
+    if (questions.size && V.syncVisualQuestions) visualQuestions.set(figure, V.syncVisualQuestions);
   }
 
   /** Highlighted HTML for code in a language, else the file's, or null. */
@@ -783,7 +817,7 @@
       for (const d of [...decisions, ...settledDecisions]) {
         if (dkey && d.key !== dkey) continue;
         const o = d.options.find((x) => x.key === okey);
-        if (o) { n.setAttribute('data-hue', o.node.dataset.hue); break; }
+        if (o) { n.setAttribute('data-hue', String(o.hue ?? o.node.dataset.hue)); break; }
       }
     }
   }
@@ -795,8 +829,10 @@
     for (const n of fresh('c-decision')) { n.setAttribute('data-kit-ready', ''); upgradeDecision(n, decisions.length); }
     for (const n of fresh('c-steps')) { n.setAttribute('data-kit-ready', ''); upgradeSteps(n); }
     for (const n of fresh('c-linked')) { n.setAttribute('data-kit-ready', ''); upgradeLinked(n); }
-    for (const n of fresh('c-contents')) { n.setAttribute('data-kit-ready', ''); upgradeContents(n); }
     for (const n of fresh('c-visual')) { n.setAttribute('data-kit-ready', ''); upgradeVisual(n); }
+    const anchor = (d) => d.heading ?? d.root;
+    decisions.sort((a, b) => anchor(a).compareDocumentPosition(anchor(b)) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+    for (const n of fresh('c-contents')) { n.setAttribute('data-kit-ready', ''); upgradeContents(n); }
     applyHues(scope);
     highlightPasted(scope);
     if (decisions.length) bar.wanted = true;

@@ -14,7 +14,7 @@ export const GUIDE_TARGETS = ['reply', 'page'] as const;
 export type GuideTarget = (typeof GUIDE_TARGETS)[number];
 
 /** The parts that come once per conversation. */
-export type GuidePart = 'writing' | 'components' | 'html' | 'page';
+export type GuidePart = 'writing' | 'components' | 'expertComponents' | 'html' | 'page';
 
 export type GuideRequest = { task: string; pattern?: GuidePattern; target?: GuideTarget; html?: boolean; full?: boolean };
 
@@ -39,16 +39,14 @@ export function fillComponents(template: string, allowAsk = true): string {
 }
 
 /**
- * The parts one call needs. A reply needs the writing rules and the components; `html` adds the design part; a
- * page adds the design part and the page part, and leaves the components out: pages can't draw them yet (step 8
- * of the plan), so the page part carries the kit's components instead.
+ * The parts one call needs. Both targets use the components. Expert replies get the reference without Ask.
  */
-export function partsFor(req: Pick<GuideRequest, 'target' | 'html'>): GuidePart[] {
+export function partsFor(req: Pick<GuideRequest, 'target' | 'html'>, allowReplyAsk = true): GuidePart[] {
   const page = req.target === 'page';
-  return ['writing', ...(page ? [] : (['components'] as const)), ...(page || req.html ? (['html'] as const) : []), ...(page ? (['page'] as const) : [])];
+  return ['writing', page || allowReplyAsk ? 'components' : 'expertComponents', ...(page || req.html ? (['html'] as const) : []), ...(page ? (['page'] as const) : [])];
 }
 
-const PART_NAMES: Record<GuidePart, string> = { writing: 'the writing rules', components: 'the components', html: 'the HTML design rules', page: 'the page rules and the kit' };
+const PART_NAMES: Record<GuidePart, string> = { writing: 'the writing rules', components: 'the components', expertComponents: 'the reply components', html: 'the HTML design rules', page: 'the page rules and the kit' };
 
 /**
  * The guide for one call. `sent`: the shared parts this conversation already got; they are left out unless
@@ -56,10 +54,11 @@ const PART_NAMES: Record<GuidePart, string> = { writing: 'the writing rules', co
  */
 export async function assembleGuide(req: GuideRequest, sent: ReadonlySet<GuidePart>, read: GuideReader, saved = '', allowAsk = true): Promise<{ text: string; sent: GuidePart[] }> {
   const target = req.target ?? 'reply';
-  const wanted = partsFor(req);
+  const wanted = partsFor(req, allowAsk);
   const fresh = wanted.filter((p) => req.full || !sent.has(p));
   const earlier = wanted.filter((p) => !fresh.includes(p));
-  const bodies = await Promise.all(fresh.map(async (p) => (p === 'components' ? fillComponents(await read('components'), allowAsk) : read(p))));
+  const bodies = await Promise.all(fresh.map(async (p) => p === 'components' || p === 'expertComponents'
+    ? fillComponents(await read('components'), p === 'components') : read(p)));
   const replyQuestions = allowAsk
     ? 'Prefer inline `Ask` with `Choice` options when the question belongs to a visual or paragraph. Use `ask_user` for standalone questions or triage.'
     : 'Use `ask_user` when you need the user to answer a question directly.';

@@ -184,7 +184,6 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
             if (input?.notes.length) post({ type: 'notes', notes: input.notes });
             if (input?.answers.length) {
               post({ type: 'answers', answers: input.answers });
-              reportAnswers(agent.id, path, input.answers); // again: the manager forgets them when it restarts
             }
             if (shown && input && input.title !== shown) pageInputs.update(agent.id, path, { title: shown });
             if (input && JSON.stringify(input.questions ?? []) !== JSON.stringify(questions.current)) pageInputs.update(agent.id, path, { questions: questions.current });
@@ -203,6 +202,7 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
           if (isLive && Array.isArray(m.notes)) pageInputs.update(agent.id, path, { notes: m.notes as never, title: t, version, questions: questions.current });
           break;
         case 'answers':
+        case 'answers-restored':
           if (isLive && Array.isArray(m.answers)) {
             pageInputs.update(agent.id, path, { answers: m.answers as never, title: t, version, questions: questions.current });
             reportAnswers(agent.id, path, m.answers as never);

@@ -137,7 +137,7 @@ What happens when, and a few numbers:
 
 ## Inline questions
 
-In chats, put an `Ask` where the reader needs to decide. Keep the keys stable when correcting a block. The user can pick options or answer in their own words. **Send answers** sends the questions answered so far from that reply together.
+Put an `Ask` where the reader needs to decide. Keep the keys stable. The user can pick options or answer in their own words. In a chat reply, **Send answers** sends the ready answers from the turn. On a page, answers go to the page chips and the standalone copy offers **Copy answers**.
 
 ```visual id=cache-choice
 <Ask key="cache" title="Where should refreshed tokens be cached?" recommend="memory">

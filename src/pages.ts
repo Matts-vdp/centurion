@@ -149,7 +149,7 @@ export async function servePage(file: string, roots: string[]): Promise<{ html: 
   const size = (await stat(file)).size;
   if (size > MAX_PAGE_BYTES) throw new FileError(413, `The page is larger than ${MAX_PAGE_BYTES / 1024} KB`);
   const source = await readFile(file, 'utf8');
-  const baked = await bakePage(markLines(wrapVisuals(source)), { hosted: true, readFile: (rel) => readFromRoots(roots, rel) });
+  const baked = await bakePage(markLines(wrapVisuals(source)), { hosted: true, roots });
   // The same policy as a meta tag, for the panel's srcdoc frame (a meta CSP can't sandbox; the frame's attribute does).
   const meta = `<meta http-equiv="Content-Security-Policy" content="${CSP.split('; ').filter((d) => !d.startsWith('sandbox')).join('; ')}">\n`;
   const head = /<head\b[^>]*>(\s*<meta\b[^>]*\bcharset\b[^>]*>)?/i.exec(baked.html);
@@ -162,7 +162,7 @@ export async function servePage(file: string, roots: string[]): Promise<{ html: 
 /** The page (or one of its versions) as a file of its own: no bridge, no line marks, `answers` as current choices. */
 export async function exportPage(file: string, roots: string[], answers: PageAnswer[] = []): Promise<BakeResult> {
   if ((await stat(file)).size > MAX_PAGE_BYTES) throw new FileError(413, `The page is larger than ${MAX_PAGE_BYTES / 1024} KB`);
-  return bakePage(await readFile(file, 'utf8'), { readFile: (rel) => readFromRoots(roots, rel), answers });
+  return bakePage(await readFile(file, 'utf8'), { roots, answers });
 }
 
 /**
@@ -197,21 +197,6 @@ export async function exportTarget(roots: string[], to: string): Promise<{ file:
     throw new FileError(400, `${to} is inside .centurion/pages/, where the pages themselves live. Keep a copy elsewhere, such as docs/.`);
   }
   return { file, exists };
-}
-
-/** A <c-code> file, relative to the agent's folder (then its other roots). */
-async function readFromRoots(roots: string[], rel: string): Promise<string> {
-  let last: unknown = null;
-  for (const root of roots) {
-    try {
-      const full = await resolveInside(root, rel);
-      if ((await stat(full)).size > 2_000_000) throw new Error('the file is too large');
-      return await readFile(full, 'utf8');
-    } catch (err) {
-      last = err;
-    }
-  }
-  throw last instanceof Error ? last : new Error(`no such file in the agent's folder`);
 }
 
 // ---------- the second origin ----------

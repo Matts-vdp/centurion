@@ -7,9 +7,9 @@ export function visualBundleOptions(root) {
     stdin: {
       contents: `
         import { parseVisual, VISUAL_ELEMENTS } from './src/visual.ts';
-        import { renderVisual, codeHtml, defaultLinkInfo, nameHue } from './src/visualrender.ts';
+        import { renderVisual, syncVisualQuestions, codeHtml, visualCodeKey, defaultLinkInfo, nameHue } from './src/visualrender.ts';
         import css from './src/visual.css';
-        globalThis.CenturionVisual = { version: 1, parseVisual, renderVisual, codeHtml, defaultLinkInfo, nameHue, css, elements: Object.keys(VISUAL_ELEMENTS) };
+        globalThis.CenturionVisual = { version: 1, parseVisual, renderVisual, syncVisualQuestions, codeHtml, visualCodeKey, defaultLinkInfo, nameHue, css, elements: Object.keys(VISUAL_ELEMENTS) };
       `,
       resolveDir: root,
       sourcefile: 'kit-visual-entry.js',

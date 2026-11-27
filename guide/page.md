@@ -9,75 +9,15 @@ A page is an HTML document beside the chat that the user reads, answers and comm
 - **Then** fix what `show_page`'s warnings name. In your reply, say in one line what the page holds and what you need from the user; don't repeat the page.
 - **Keeping a page** for others (in `docs/`, say): `export_page({ path, to })` writes a standalone copy that opens without Centurion; don't copy the file yourself.
 
-# The kit's components
+## Visuals on a page
 
-The kit already handles the bar at the bottom (Use and Comment modes, the count of answers and notes), the summary of answers, Copy answers, comment mode, the look of choices, and the marks on blocks that changed since the last version. Don't write any of these.
+Put the markup from the visual components reference directly inside `<c-visual>…</c-visual>`. The server wraps the markup for the browser. Use `Code` with a verbatim excerpt and its starting line. The server checks file links, excerpts and images against your folders.
 
-Components are tags inside ordinary HTML and never limit the page: where none fits, write your own markup, CSS and visuals on the tokens.
-
-## `<c-decision>`: a question with options
-
-```html
-<c-decision key="cache" recommend="memory">
-  <h2>Where should refreshed tokens be cached?</h2>
-  <p>Only what the options don't already say: why you recommend one, what speaks against it.</p>
-  <c-option key="memory" title="In memory">
-    <c-fact name="Survives a restart">No</c-fact>
-    <c-fact name="Then">I add a map in auth/cache.ts</c-fact>
-    <c-sketch><svg viewBox="0 0 200 56">…</svg></c-sketch>
-  </c-option>
-  <c-option key="redis" title="In Redis">…</c-option>
-</c-decision>
-```
-
-- `key` names the question and each option; answers come back by these keys, so keep them short and stable.
-- `recommend` holds the key of the option you recommend; the kit labels it and preselects nothing. Leave it out when you have no recommendation.
-- **Letters and hues follow the order of the options** (A, B, C, each with its own hue). Keep the order across versions and add new options at the end. Elsewhere on the page (a chart, a diagram), put `data-option="<key>"` on elements that show an option.
-- `multiple` allows more than one pick. `layout="columns"` puts options side by side: only for two options whose sketches compare at a glance.
-- **Facts** are short name and value pairs, with the same names in the same order under every option, costs as visible as benefits, ending with a `Then` fact: what happens after that choice.
-- **The sketch** (optional) is a small inline SVG with the classes `s-fill`, `s-line` (no fill), `s-dot` and `s-text` (position it yourself with `text-anchor`); the kit tints them with the option's hue. Every option's sketch has the same size and layout, so only the difference stands out.
-- The kit adds an **Other** answer, and a remark field inside the chosen option. Don't write them.
-- With more than about four options, group them or split the question.
-- **Once the user has answered,** add `settled="memory"` (the chosen key, `"a,b"` for several, or the answer in words for an Other answer) in the next version. The kit then shows the question as one Settled line in place, with no inputs, so don't remove, move or rewrite it.
+Keep each `Ask` key unique across the page and stable across versions. Answers and notes come back through the page chips. The kit adds Other and a remark field for each selected choice. When an answer is settled, keep the question in place and add `settled="memory"`, `settled="memory,redis"` or the answer in words. The question becomes a Settled line.
 
 ## `<c-contents>`: what the page holds
 
 An empty `<c-contents></c-contents>` on the first screen lists the page's `h2` sections, linked, and shows each question's state (`Open`, `Answered`, `Settled`) as the user answers. The kit writes the list, so it stays right across versions. Use it on pages longer than about two screens, or with more than one question.
-
-## `<c-steps>`: step through a sequence
-
-```html
-<c-steps>
-  <svg viewBox="0 0 640 160" role="img" aria-label="Order request through the API and Auth">
-    <g data-step="1">…browser sends the order…</g>
-    <g data-step="2">…API asks Auth…</g>
-  </svg>
-  <c-step>The browser sends the order with its token.</c-step>
-  <c-step>The API asks Auth whether the token is still valid.</c-step>
-</c-steps>
-```
-
-Elements with `data-step="n"` show faintly until step `n`, then fully; while step `n` is shown they carry `data-current` for your CSS. The kit adds Back, Next, the dots, the arrow keys and **Show all** (the whole picture with every caption as a list). One picture that builds up, 3 to 7 steps, one sentence per caption saying what changed. Draw it to read as a whole at step 1.
-
-## `<c-linked>`: parts that highlight together
-
-```html
-<c-linked>
-  <svg …><rect data-link="read" …/><rect data-link="check" …/></svg>
-  <pre><span data-link="read">const raw = readFileSync(file, 'utf8');</span>
-<span data-link="check">return configSchema.parse(raw);</span></pre>
-</c-linked>
-```
-
-Elements sharing a `data-link` value highlight together on hover or focus, and the kit makes them keyboard-reachable. Ties a picture or a sentence to the code behind it; 2 to 6 links, with the meaning visible without hovering.
-
-## `<c-code>`: lines from the repo
-
-```html
-<c-code file="src/agent.ts" lines="382-386" mark="383" links="383=cost"></c-code>
-```
-
-Shows those lines as they are in the repo now, numbered and highlighted, with `mark` lines (`12,14-15`) emphasised and long lines wrapped. `file` is relative to your folder, `lines` is one range, and `links` gives lines a `data-link` (`382-383=total,384=cost`) for a surrounding `<c-linked>`. Use it instead of pasting code, so it can't drift, and show only the lines that prove the point. Code that isn't in the repo (a proposed change, an old line) goes in `<pre><code class="language-ts">…</code></pre>`, escaped; the kit highlights it.
 
 ## Blocks: plain HTML with a kit class
 

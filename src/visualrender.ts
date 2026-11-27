@@ -22,10 +22,10 @@ export interface VisualLinkInfo {
 export type VisualEvent =
   | { type: 'link'; link: string }
   | { type: 'chip'; title: string }
-  | { type: 'answer'; key: string; choices: string[]; text: string }
+  | { type: 'answer'; key: string; choices: string[]; text: string; other?: boolean; remarks?: Record<string, string> }
   | { type: 'edit-answer'; key: string };
 
-export type VisualQuestionState = { mode: 'open' | 'answered' | 'chat'; choices: string[]; text: string };
+export type VisualQuestionState = { mode: 'open' | 'answered' | 'chat'; choices: string[]; text: string; other?: boolean; remarks?: Record<string, string> };
 
 export interface VisualHost {
   /** How a link reads; null draws it as plain text (an expert that isn't there, a file the page can't open). */
@@ -35,6 +35,8 @@ export interface VisualHost {
   cardChips?: boolean;
   /** Current question state. An unregistered question is a read-only figure. */
   question?(key: string): VisualQuestionState | undefined;
+  /** Registers a page question and its heading for answers and the table of contents. */
+  pageQuestion?(ask: VisualAsk, heading: HTMLElement): void;
   /** Highlighted HTML for code in a language (`lang`, else the file's), or null for plain text. */
   highlight?(text: string, hint: { lang?: string; file?: string }): string | null;
   /** HTML for a Code element's lines, made ahead of time (a baked page); wins over highlighting. */
@@ -144,6 +146,11 @@ export function codeHtml(code: VisualCode, highlight: VisualHost['highlight'], f
     }
   }
   return highlight(code.code, hint);
+}
+
+/** Baked highlight data distinguishes Code elements that share a markup line. */
+export function visualCodeKey(code: VisualCode): string {
+  return JSON.stringify([code.line, code.file, code.start, code.lang, code.code]);
 }
 
 /** A file path's last part. */
@@ -256,7 +263,7 @@ function pressable(el: HTMLElement, onPress: () => void, expanded?: boolean): vo
 export function renderVisual(markup: string, options: VisualOptions = {}): HTMLElement {
   const ctx = new Ctx(options.document ?? document, options.host ?? {});
   const { title, block = false, live = false } = options;
-  const parsed = parseVisual(markup, { lenient: block });
+  const parsed = parseVisual(markup, { lenient: block, page: !!ctx.host.pageQuestion });
   const broken = parsed.errors.length > 0;
   if (block && broken && live) return ctx.h('figure', { class: 'visual' }, ctx.h('div', { class: 'visual-drawing' }, 'Drawing…'));
 
@@ -349,13 +356,23 @@ let questionId = 0;
 
 function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
   const id = `visual-question-${++questionId}`;
-  const title = ctx.h('div', { class: 'v-ask-title', id }, ...ctx.inline(ask.title));
+  const page = !!ctx.host.pageQuestion;
+  const title = ctx.h('div', { class: 'v-ask-title', id, ...(page ? { role: 'heading', 'aria-level': '3' } : {}) }, ...ctx.inline(ask.title));
+  ctx.host.pageQuestion?.(ask, title);
+  if (ask.settled) {
+    const keys = ask.settled.split(',').map((key) => key.trim()).filter(Boolean);
+    const picks = keys.map((key) => ask.children.find((choice) => choice.key === key)?.title);
+    const text = picks.length && picks.every(Boolean) ? picks.join(' · ') : ask.settled;
+    return ctx.h('section', { class: 'v-ask', 'aria-labelledby': id }, title,
+      ctx.h('div', { class: 'v-answer-result' }, ctx.h('span', { class: 'c-state', 'data-state': 'done' }, 'Settled'), ...ctx.inline(text)));
+  }
   const choices = ctx.h('div', { class: 'v-choices', role: ask.multiple ? 'group' : 'radiogroup', 'aria-labelledby': id });
   const other = ctx.h('input', { type: 'text', class: 'v-answer-text', placeholder: 'Something else…', 'aria-label': `Other answer for ${ask.title}` });
+  const otherPick = page ? ctx.h('input', { type: ask.multiple ? 'checkbox' : 'radio', name: id }) : null;
   const summary = ctx.h('span', { class: 'v-answer-summary' });
   const edit = ctx.h('button', { type: 'button', class: 'v-answer-edit' });
   const result = ctx.h('div', { class: 'v-answer-result', hidden: true }, summary, edit);
-  const el = ctx.h('section', { class: 'v-ask', 'aria-labelledby': id }, title, choices, other, result);
+  const el = ctx.h('section', { class: 'v-ask', 'aria-labelledby': id }, title, choices, page ? null : other, result);
   const options = ask.children.map((choice, i) => {
     const input = ctx.h('input', { type: ask.multiple ? 'checkbox' : 'radio', name: id, value: choice.key });
     const head = ctx.h('label', { class: 'v-choice-head' }, input,
@@ -367,8 +384,31 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
       ...choice.children.map((child) => drawNode(child, true, ctx))) : null;
     const row = ctx.h('div', { class: 'v-choice' }, head, detail);
     choices.append(row);
-    return { choice, input, row };
+    const remark = page ? ctx.h('input', { type: 'text', class: 'v-answer-text', placeholder: 'Your remark', 'aria-label': `Remark on ${choice.title}`, hidden: true }) : null;
+    const addRemark = page ? ctx.h('button', { type: 'button', class: 'v-answer-edit', hidden: true }, 'Add a remark') : null;
+    if (remark && addRemark) {
+      addRemark.addEventListener('click', () => { addRemark.hidden = true; remark.hidden = false; remark.focus(); });
+      remark.addEventListener('blur', () => { if (!remark.value.trim()) { remark.hidden = true; addRemark.hidden = false; } });
+      row.append(ctx.h('div', { class: 'v-choice-detail', hidden: true }, addRemark, remark));
+    }
+    return { choice, input, row, remark, addRemark };
   });
+  const otherRow = otherPick && ctx.h('div', { class: 'v-choice' },
+    ctx.h('label', { class: 'v-choice-head' }, otherPick, ctx.h('span', { 'aria-hidden': 'true' }), ctx.h('span', { class: 'v-choice-title' }, 'Other')),
+    ctx.h('div', { class: 'v-choice-detail' }, other));
+  if (otherRow) choices.append(otherRow);
+  const syncSelections = () => {
+    for (const { input, row, remark, addRemark } of options) {
+      row.classList.toggle('selected', input.checked);
+      if (remark && addRemark) {
+        remark.parentElement!.hidden = !input.checked;
+        const show = !!remark.value.trim() || ctx.doc.activeElement === remark;
+        remark.hidden = !show;
+        addRemark.hidden = show;
+      }
+    }
+    otherRow?.classList.toggle('selected', !!otherPick?.checked);
+  };
   const update = () => {
     const state = ctx.host.question?.(ask.key);
     const folded = state?.mode === 'answered' || state?.mode === 'chat';
@@ -376,11 +416,13 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
     choices.hidden = folded;
     other.hidden = folded || !state;
     result.hidden = !folded;
-    for (const { choice, input, row } of options) {
+    for (const { choice, input, remark } of options) {
       input.checked = state?.choices.includes(choice.key) ?? false;
       input.disabled = !state;
-      row.classList.toggle('selected', input.checked);
+      if (remark) remark.value = state?.remarks && Object.hasOwn(state.remarks, choice.key) ? state.remarks[choice.key] : '';
     }
+    if (otherPick) { otherPick.checked = !!state?.other; otherPick.disabled = !state; }
+    syncSelections();
     const text = state?.text ?? '';
     if (other.value !== text) other.value = text;
     if (folded) {
@@ -391,11 +433,17 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
   };
   const answer = () => {
     const selected = options.filter(({ input }) => input.checked);
-    for (const { input, row } of options) row.classList.toggle('selected', input.checked);
-    ctx.host.onEvent?.({ type: 'answer', key: ask.key, choices: selected.map(({ choice }) => choice.key), text: other.value });
+    syncSelections();
+    const remarks = Object.fromEntries(options.flatMap(({ choice, remark }) => remark?.value ? [[choice.key, remark.value]] : []));
+    ctx.host.onEvent?.({ type: 'answer', key: ask.key, choices: selected.map(({ choice }) => choice.key), text: other.value,
+      ...(otherPick ? { other: otherPick.checked, remarks } : {}) });
   };
-  choices.addEventListener('change', answer);
-  other.addEventListener('input', answer);
+  choices.addEventListener('change', (event) => { if ((event.target as HTMLInputElement).type !== 'text') answer(); });
+  for (const { remark } of options) remark?.addEventListener('input', answer);
+  other.addEventListener('input', () => {
+    if (otherPick && other.value.trim()) otherPick.checked = true;
+    answer();
+  });
   edit.addEventListener('click', () => ctx.host.onEvent?.({ type: 'edit-answer', key: ask.key }));
   ctx.questions.push(update);
   update();
