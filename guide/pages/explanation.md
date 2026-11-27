@@ -1,0 +1,105 @@
+# Explanation page
+
+For how something works, why something happened, or what an investigation found. Also for research findings.
+
+## Opens with
+
+The answer in one sentence: the cause, the mechanism, the finding. Then the one fact or number that proves it. A reader who stops here should already know the answer.
+
+## Body
+
+- **Only the slice that matters.** The path through the system that explains this answer, not the whole system.
+- **The mechanism drawn** where it has a shape: a flow, a sequence, numbers over time. A sequence is often best stepped through.
+- **The code that proves it,** a few lines with `<c-code>`, each with one sentence on what it shows.
+- **What was checked apart from what is guessed.** Verified facts say how they were checked (a test, a log, a run). Guesses are marked as guesses, in one place.
+- Findings that compare go in aligned rows; findings that connect go in a diagram.
+
+## Ends with
+
+What was left out and where to look next, in a few lines. Sources in one quiet line, not under every point.
+
+## Pitfalls
+
+- Telling the investigation as a story ("first I looked at…"). Give the result, then the evidence.
+- A grid of short paragraphs for findings. It is still a wall of text.
+- Whole functions pasted where three lines prove the point.
+- Facts and guesses mixed in one list.
+- A diagram of the whole architecture when one path matters.
+
+## Visuals that fit
+
+**A sequence to step through**, for how a request flows or how a bug happens. One picture that builds up, one caption per step. Define the `#arrow` marker once in `<defs>`.
+
+```html
+<c-steps>
+  <svg class="seq" viewBox="0 0 560 170" role="img" aria-label="An order with an expired token">
+    <text x="60" y="16">Browser</text><text x="280" y="16">API</text><text x="500" y="16">Auth</text>
+    <path class="life" d="M60 28V164M280 28V164M500 28V164"/>
+    <g data-step="1"><path class="msg" d="M60 60H274"/><text x="170" y="52">order + token</text></g>
+    <g data-step="2"><path class="msg" d="M280 100H494"/><text x="390" y="92">still valid?</text></g>
+    <g data-step="3"><path class="msg hot" d="M500 140H286"/><text x="390" y="132">expired, refreshed</text></g>
+  </svg>
+  <c-step>The browser sends the order with its token.</c-step>
+  <c-step>The API asks Auth whether the token is still valid.</c-step>
+  <c-step>It expired, so Auth refreshes it before the order goes on.</c-step>
+</c-steps>
+<style>
+  .seq { display: block; width: 100%; height: auto; }
+  .seq text { fill: var(--text-2); font: 500 12.5px var(--font); text-anchor: middle; }
+  .seq .life { stroke: var(--line); }
+  .seq .msg { stroke: var(--text-3); stroke-width: 1.5; marker-end: url(#arrow); }
+  .seq .hot { stroke: var(--failed); }
+</style>
+```
+
+**Numbers to scale, linked to the code.** A wrong number is clearer as a bar that is visibly too long than as a sentence. Link the bar to the line that computes it. `<c-code>` lines can't carry `data-link`, so paste the lines you link.
+
+```html
+<c-linked>
+  <div class="bars">
+    <span>Turn 3</span><i style="width:30%"></i><b>+0.15</b>
+    <span>Turn 4</span><i class="wrong" style="width:90%" data-link="cost"></i>
+    <b data-link="cost">+0.45 <small>should be +0.03</small></b>
+  </div>
+  <pre><span data-link="cost">const turnCost = total - this.lastTotalCost;</span></pre>
+</c-linked>
+<style>
+  .bars { display: grid; grid-template-columns: 56px minmax(0, 1fr) 128px; gap: 8px 12px; align-items: center; }
+  .bars i { height: 14px; border-radius: 3px; background: var(--fill-2); }
+  .bars i.wrong { background: var(--failed-soft); box-shadow: inset 0 0 0 1px var(--failed); }
+  .bars b { font: 400 13px var(--mono); } .bars small { display: block; color: var(--text-3); }
+</style>
+```
+
+## Skeleton
+
+```html
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Resumed chats counted twice</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  section { display: grid; gap: 16px; }
+  .answer { font-size: 18px; max-width: 58ch; margin-top: 12px; }
+  .checked { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 24px; margin: 0; }
+  .checked dt { color: var(--text-2); }
+  .later { font-size: 13.5px; color: var(--text-3); }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Why resumed chats counted their cost twice</h1>
+    <p class="answer">The answer in one sentence, then the fact that proves it.</p></header>
+  <section><h2>How it happens</h2><!-- the mechanism, drawn or stepped through --></section>
+  <section><h2>Where in the code</h2>
+    <c-code file="src/agent.ts" lines="382-386" mark="383"></c-code>
+    <p>One sentence on what these lines show.</p></section>
+  <section><h2>What was checked</h2><dl class="checked"><dt>The fact</dt><dd>How it was checked</dd></dl>
+    <p>Guesses, marked as guesses.</p></section>
+  <p class="later">Left out: … · Next to look at: … · Sources: …</p>
+</main>
+</body>
+</html>
+```

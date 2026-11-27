@@ -124,6 +124,8 @@ This touches the rule **"decisions never mix with chat"**: question sets and pla
 
 This is the part that makes or breaks the feature, so it is drafted here before any code.
 
+**The guide itself is written** in `guide/pages/`: `base.md` is the `show_page` description every agent carries; `page_guide` returns `design.md` (design principles), `components.md` (the kit's tags) and the pattern file (`decision.md`, `plan.md`, `explanation.md`, `review.md`, `report.md`), each with its skeleton. The sections below are the decisions it follows.
+
 ### 6.1 When to make a page
 
 - **By default only when the user asks** (decided in round two). The tool stays available to every agent and is never blocked, so an agent may still make a page on its own when it clearly helps. A consuming repository can widen this in its own guidance or skills (for example "make a page for every plan").
