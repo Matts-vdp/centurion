@@ -1,8 +1,11 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { packageVersion } from './paths.js';
+import { packageVersion, pagesGuideDir } from './paths.js';
+import { checkPage } from './pagecheck.js';
+import { MAX_PAGE_BYTES, recordVersion, servePage, type LayoutReport } from './pages.js';
 import { resolveInside } from './files.js';
 import type { Manager } from './manager.js';
 import type { AgentRecord } from './types.js';
@@ -85,7 +88,17 @@ export function logout() {
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
 
-/** `show_visual` (the `display` server's tools). Links are checked against that agent's experts and folders. */
+/** The page patterns `page_guide` knows (guide/pages/<pattern>.md). */
+export const PAGE_PATTERNS = ['decision', 'plan', 'explanation', 'review', 'report'] as const;
+
+/** How long show_page waits for an open panel to render the page and measure it. */
+export const LAYOUT_WAIT_MS = 8000;
+
+const PAGE_DESCRIPTION = readFileSync(path.join(pagesGuideDir, 'base.md'), 'utf8').trim();
+
+const GUIDE_DESCRIPTION = `Returns the guide for writing a page before you call show_page: the design rules, the kit's components, and the pattern for this kind of page with its skeleton (as text: copy it into your file and fill it in). Patterns: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). Call it once per page, before writing it.`;
+
+/** `show_visual`, `show_page` and `page_guide` (the `display` server's tools). Links are checked against that agent's experts and folders. */
 export function displayTools(manager: Manager, agentId: string) {
   return [
   tool(
@@ -111,7 +124,123 @@ export function displayTools(manager: Manager, agentId: string) {
       return text(`Shown to the user. Don't repeat its contents in your text; add only what it doesn't say.${notes}`);
     },
   ),
+  tool(
+    'show_page',
+    PAGE_DESCRIPTION,
+    {
+      path: z.string().describe('The page: an .html file inside your folder (relative to it, or absolute), usually .centurion/pages/<name>.html.'),
+      title: z.string().optional().describe("A few words for the panel and the transcript. Optional: the page's <title> otherwise."),
+    },
+    async (args) => showPage(manager, agentId, args.path, args.title),
+  ),
+  tool(
+    'page_guide',
+    GUIDE_DESCRIPTION,
+    {
+      pattern: z.enum(PAGE_PATTERNS).describe('The kind of page.'),
+      task: z.string().describe('One line on what the page is for, such as "compare two caching options for the auth repo".'),
+    },
+    async (args) => text(await pageGuide(manager, agentId, args.pattern, args.task)),
+  ),
   ];
+}
+
+/** `show_page`: checks the file, keeps the shown version, opens it in the user's panel and reports what it found. */
+async function showPage(manager: Manager, agentId: string, given: string, title: string | undefined): Promise<ToolResult> {
+  const { roots } = manager.pageFoldersOf(agentId);
+  const file = await findFile(roots, given);
+  const where = `your folder${roots.length > 1 ? 's' : ''}`;
+  if (!file) return text(`${given}: no such file in ${where}. Write the page first (usually .centurion/pages/<name>.html), then call show_page with its path.`, true);
+  if (!/\.html?$/i.test(file)) return text(`${given} is not an .html file. Pages are HTML.`, true);
+  const size = (await stat(file)).size;
+  if (size > MAX_PAGE_BYTES) return text(`${given} is ${Math.round(size / 1024)} KB; pages stay under ${MAX_PAGE_BYTES / 1024} KB. Cut it, or split it into pages.`, true);
+
+  const source = await readFile(file, 'utf8');
+  const issues = checkPage(source, { extraTags: await savedTags(manager, agentId) });
+  let served: string[];
+  try {
+    served = (await servePage(file, roots)).warnings;
+  } catch (err) {
+    return text(`The page could not be prepared: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
+  const version = await recordVersion(file);
+  const name = title?.trim() || /<title\b[^>]*>([^<]*)<\/title>/i.exec(source)?.[1]?.trim() || null;
+  const layout = await manager.pages.show({ agentId, path: file, title: name, version }, LAYOUT_WAIT_MS);
+  const nobody = manager.pages.viewers() === 0;
+
+  const parts: string[] = [];
+  const warnings = [...issues.map((i) => `- line ${i.line}: ${i.message}`), ...served.map((w) => `- ${w}`)];
+  parts.push(
+    warnings.length
+      ? `Opened beside the chat (version ${version}), with warnings. Fix them by editing the page in place, then call show_page again:\n${warnings.join('\n')}`
+      : `Opened beside the chat (version ${version}).`,
+  );
+  parts.push(layoutText(layout, nobody));
+  parts.push("Don't repeat the page in your reply: say in one line what it holds and what you need from the user.");
+  return text(parts.join('\n\n'));
+}
+
+function layoutText(report: LayoutReport | null, nobody: boolean): string {
+  if (!report) {
+    return nobody
+      ? 'No page panel is open, so the layout was not checked; only the text checks ran.'
+      : `No page panel rendered the page within ${LAYOUT_WAIT_MS / 1000} s (the user may not be looking at this chat), so the layout was not checked; only the text checks ran.`;
+  }
+  const at = `${report.width} px wide (the panel)`;
+  if (!report.issues.length) return `Layout at ${at}: no overflow, clipped text or overlaps.`;
+  const lines = report.issues.slice(0, 12).map((i) => `- ${i.kind}: ${i.label}${i.line ? ` (line ${i.line})` : ''}${i.detail ? `: ${i.detail}` : ''}`);
+  if (report.issues.length > 12) lines.push(`- and ${report.issues.length - 12} more`);
+  return `Layout at ${at}, measured in the real render. Fix these:\n${lines.join('\n')}`;
+}
+
+/** `page_guide`: the design rules, the components and the pattern (the chat's own replacements first), and saved components. */
+async function pageGuide(manager: Manager, agentId: string, pattern: string, task: string): Promise<string> {
+  const { prompts, chat } = manager.pageFoldersOf(agentId);
+  const read = async (name: string) => {
+    for (const dir of [path.join(prompts, 'pages'), pagesGuideDir]) {
+      try {
+        return (await readFile(path.join(dir, `${name}.md`), 'utf8')).trim();
+      } catch {
+        // the next one
+      }
+    }
+    return '';
+  };
+  const [design, components, body] = await Promise.all([read('design'), read('components'), read(pattern)]);
+  const saved = await savedComponents(chat);
+  const kit = saved.length
+    ? `# Saved components\n\nIn .centurion/pages/kit/ of the chat's folder. Reuse them when they fit (copy their markup, styles and script into the page):\n${saved.map((s) => `- ${s.file}${s.summary ? `: ${s.summary}` : ''}`).join('\n')}`
+    : '# Saved components\n\nNone yet in .centurion/pages/kit/.';
+  const intro = `The page is for: ${task.trim()}\nWrite it to .centurion/pages/<name>.html (unless the repo's instructions name another place), then call show_page.`;
+  return [intro, design, components, body, kit].filter(Boolean).join('\n\n---\n\n');
+}
+
+/** Files in the chat's `.centurion/pages/kit/`, each with its first comment or heading as a summary, and the c- tags it defines. */
+async function savedComponents(chat: string): Promise<{ file: string; summary: string; tags: string[] }[]> {
+  const dir = path.join(chat, '.centurion', 'pages', 'kit');
+  let names: string[];
+  try {
+    names = (await readdir(dir)).filter((n) => /\.(html?|css|js|md)$/i.test(n)).sort().slice(0, 40);
+  } catch {
+    return [];
+  }
+  return Promise.all(
+    names.map(async (file) => {
+      let source = '';
+      try {
+        source = (await readFile(path.join(dir, file), 'utf8')).slice(0, 20_000);
+      } catch {
+        // unreadable
+      }
+      const summary = (/<!--\s*([^\n]*?)\s*(-->|\n)/.exec(source)?.[1] ?? /\/\*\*?\s*([^\n*]+)/.exec(source)?.[1] ?? /^#\s+(.+)$/m.exec(source)?.[1] ?? '').trim().slice(0, 140);
+      const tags = [...new Set([...source.matchAll(/<(c-[a-z][\w-]*)/gi), ...source.matchAll(/define\(\s*['"](c-[a-z][\w-]*)/gi)].map((m) => m[1].toLowerCase()))];
+      return { file, summary, tags };
+    }),
+  );
+}
+
+async function savedTags(manager: Manager, agentId: string): Promise<string[]> {
+  return (await savedComponents(manager.pageFoldersOf(agentId).chat)).flatMap((s) => s.tags);
 }
 
 /** The agents an `expert:` link may name: the caller's chat and every expert in it. */

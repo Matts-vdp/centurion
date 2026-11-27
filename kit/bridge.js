@@ -10,11 +10,18 @@
  *     mode     { mode: 'use' | 'comment' }                       the user switched inside the page (Ctrl+I)
  *     notes    { notes: Note[] }                                 the whole list, after every change
  *     answers  { answers: Answer[] }                             the answered decisions, after every change
+ *     scroll   { y }                                             where the reader is, after scrolling stops
+ *     layout   { request, width, height, issues: Issue[] }       the answer to measure
  *   host → page
  *     theme    { theme: 'light' | 'dark' | null }                sets data-theme on <html>; null follows the system
  *     mode     { mode: 'use' | 'comment' }                       switches the mode (the panel's Use | Comment)
  *     notes    { notes: Note[] }                                 restores notes after a reload (not echoed back)
  *     answers  { answers: Answer[] }                             restores answers after a reload (not echoed back)
+ *     scroll   { y }                                             restores the scroll position after a reload
+ *     measure  { request }                                       the layout check: once fonts and the kit are
+ *                                                                ready, measure the render and answer with layout
+ *
+ *   Issue   { kind: 'overflow' | 'clipped' | 'overlap', label, selector, line?, detail }
  *
  *   Note    { n, kind: 'element' | 'text', section, label?, quote?, selector, line?, text }
  *           an element note keeps a short label (its tag and first six words), a text note the selected words;
@@ -98,8 +105,112 @@
       changed(false);
     } else if (m.type === 'answers' && Array.isArray(m.answers)) {
       kit.setAnswers(m.answers);
+    } else if (m.type === 'scroll' && Number.isFinite(m.y)) {
+      kit.whenReady(() => requestAnimationFrame(() => window.scrollTo(0, m.y)));
+    } else if (m.type === 'measure' && typeof m.request === 'string') {
+      measureSoon(m.request);
     }
   });
+
+  // Where the reader is, so a reload (the agent edited the page) comes back to the same place.
+  let scrollTimer = 0;
+  window.addEventListener('scroll', () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => post('scroll', { y: Math.round(window.scrollY) }), 200);
+  }, { passive: true });
+
+  /* ---------- The layout check: what the real render shows (docs/pages-research.md 5.1) ---------- */
+  function measureSoon(request) {
+    kit.whenReady(() => {
+      const fonts = document.fonts?.ready ?? Promise.resolve();
+      fonts.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+        let issues;
+        try { issues = measure(); } catch (err) { issues = []; }
+        post('layout', { request, width: document.documentElement.clientWidth, height: document.documentElement.scrollHeight, issues });
+      })));
+    });
+  }
+
+  const visible = (el) => {
+    if (!el.getClientRects().length) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05;
+  };
+  const own = (el) => !el.closest('[data-bridge], .c-bar, script, style, template, head');
+  const where = (el) => {
+    const line = el.closest('[data-c-line]')?.getAttribute('data-c-line');
+    return { label: labelOf(el), selector: selectorOf(el), ...(line ? { line: Number(line) } : {}) };
+  };
+
+  function measure() {
+    const vw = document.documentElement.clientWidth;
+    const issues = [];
+    const seen = new Set();
+    const els = [...document.body.querySelectorAll('*')].filter((el) => own(el) && visible(el)).slice(0, 4000);
+
+    // Overflow: wider than the page, unless a scrolling box around it holds it.
+    const scrolls = (el) => { const o = getComputedStyle(el).overflowX; return o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip'; };
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      if (r.right <= vw + 1 || r.width === 0) continue;
+      let held = false;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (scrolls(p) && p.getBoundingClientRect().right <= vw + 1) { held = true; break; }
+        if (seen.has(p)) { held = true; break; }
+      }
+      if (held) continue;
+      seen.add(el);
+      issues.push({ kind: 'overflow', ...where(el), detail: `${Math.round(r.right - vw)} px past the right edge at ${vw} px` });
+      if (issues.length >= 8) break;
+    }
+
+    // Clipped text: a box that hides part of its own text.
+    for (const el of els) {
+      if (seen.has(el) || el.closest('details:not([open])')) continue;
+      const cs = getComputedStyle(el);
+      const hidesX = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.textOverflow === 'ellipsis';
+      const hidesY = cs.overflowY === 'hidden' || cs.overflowY === 'clip' || (cs.webkitLineClamp && cs.webkitLineClamp !== 'none');
+      if (!hidesX && !hidesY) continue;
+      if (el.clientWidth <= 2 || el.clientHeight <= 2 || !(el.innerText || '').trim()) continue;
+      const x = hidesX && el.scrollWidth > el.clientWidth + 1;
+      const y = hidesY && el.scrollHeight > el.clientHeight + 1;
+      if (!x && !y) continue;
+      seen.add(el);
+      issues.push({ kind: 'clipped', ...where(el), detail: x ? `text cut off on the right (${el.scrollWidth - el.clientWidth} px)` : `text cut off at the bottom (${el.scrollHeight - el.clientHeight} px)` });
+      if (issues.length >= 16) break;
+    }
+
+    // Overlaps: lines of text from different blocks drawn over each other (SVG text included).
+    const boxes = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let n = walker.nextNode(); n && boxes.length < 3000; n = walker.nextNode()) {
+      if (!n.textContent.trim()) continue;
+      const el = n.parentElement;
+      if (!el || !own(el) || !visible(el)) continue;
+      range.selectNodeContents(n);
+      const block = el.closest('text, p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, label, button, figcaption, summary, c-fact, c-step, pre, div, span') ?? el;
+      for (const r of range.getClientRects()) if (r.width > 1 && r.height > 1) boxes.push({ r, el, block });
+    }
+    boxes.sort((a, b) => a.r.top - b.r.top);
+    const flagged = new Set();
+    outer: for (let i = 0; i < boxes.length; i++) {
+      const a = boxes[i];
+      for (let j = i + 1; j < boxes.length && boxes[j].r.top < a.r.bottom; j++) {
+        const b = boxes[j];
+        if (a.block === b.block || a.block.contains(b.block) || b.block.contains(a.block)) continue;
+        const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        if (w <= 3 || h <= 3) continue;
+        if (flagged.has(a.block) || flagged.has(b.block)) continue;
+        flagged.add(a.block); flagged.add(b.block);
+        const other = where(b.block);
+        issues.push({ kind: 'overlap', ...where(a.block), detail: `drawn over ${other.label}${other.line ? ` (line ${other.line})` : ''}` });
+        if (issues.length >= 24) break outer;
+      }
+    }
+    return issues;
+  }
 
   function changed(send = true) {
     if (!hosted) {

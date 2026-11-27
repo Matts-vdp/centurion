@@ -39,6 +39,7 @@ import { SideChats, type SideChatEvent } from './sidechat.js';
 import { allFiles, isInside } from './files.js';
 import { StateStore, type State } from './state.js';
 import { createDisplayTools } from './display.js';
+import { PageHost } from './pages.js';
 import { createManagerTools } from './tools.js';
 import { agentEnvironment } from './env.js';
 import {
@@ -139,6 +140,9 @@ export class Manager extends EventEmitter<ManagerEvents> {
 
   /** Images of queued messages, one folder per agent, next to the state file. */
   private readonly uploadsDir: string;
+
+  /** Pages agents show beside the chat (`show_page`): their second origin and layout checks. */
+  readonly pages = new PageHost();
 
   constructor(private readonly config: Config) {
     super();
@@ -837,10 +841,16 @@ export class Manager extends EventEmitter<ManagerEvents> {
     }
   }
 
+  /** See `pageFolders`. */
+  pageFoldersOf(agentId: string): { roots: string[]; chat: string; prompts: string } {
+    return pageFolders(this, this.config, agentId);
+  }
+
   shutdown(): void {
     this.scheduler.dispose();
     this.warmer.dispose();
     this.sideChats.dispose();
+    this.pages.close();
     for (const rt of this.runtimes.values()) rt.dispose();
     this.store.writeNow(this.state());
   }
@@ -1583,6 +1593,22 @@ export type PromptPlaceholder = keyof typeof PROMPT_PLACEHOLDERS;
  * packaged one, else none. The default chat folder's replacements are `repoPromptsDir` (next to the config);
  * any other folder's are `<folder>/.centurion/prompts`.
  */
+/**
+ * The folders the page tools use for an agent: `roots` (its own folder, then its task folder or its chat's, as the
+ * Files panel has them), `chat` (its chat's folder, which holds `.centurion/pages/`) and `prompts` (the chat's
+ * prompt replacements, where `pages/<pattern>.md` overrides a packaged pattern).
+ */
+export function pageFolders(manager: Manager, config: Pick<Config, 'repoPromptsDir' | 'orchestratorFolder'>, agentId: string): { roots: string[]; chat: string; prompts: string } {
+  const rec = manager.get(agentId);
+  const parent = rec.parentId ? manager.get(rec.parentId) : undefined;
+  const roots = [rec.cwd];
+  const shared = rec.taskFolder ?? parent?.cwd;
+  if (shared && !samePath(shared, rec.cwd)) roots.push(shared);
+  const chat = (parent ?? rec).cwd;
+  const prompts = samePath(chat, config.orchestratorFolder) ? config.repoPromptsDir : path.join(chat, '.centurion', 'prompts');
+  return { roots, chat, prompts };
+}
+
 export function promptFile(
   config: Pick<Config, 'repoPromptsDir' | 'promptsDir' | 'orchestratorFolder'>,
   kind: string,

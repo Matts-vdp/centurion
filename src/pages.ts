@@ -1,0 +1,257 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { copyFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { bakePage } from './bake.js';
+import { FileError, isInside, resolveInside } from './confine.js';
+
+/**
+ * Pages (docs/pages-research.md 5): HTML files an agent writes and opens beside the chat with `show_page`.
+ * - Versions: `show_page` keeps every shown version as `.versions/<name>.v<n>.html` next to the page.
+ * - Serving: a second origin (another port on 127.0.0.1). A capability key per page and version grants reading
+ *   only that page, never the API. Each response is one self-contained document: the kit is inlined, <c-code> is
+ *   baked from the agent's folder, and elements carry `data-c-line` source lines. The file on disk stays as written.
+ * - Layout checks: after `show_page`, the tool waits briefly for an open panel to render the page and report what
+ *   it measured.
+ */
+
+/** The largest page `show_page` accepts and the server serves. */
+export const MAX_PAGE_BYTES = 600 * 1024;
+export const VERSIONS_DIR = '.versions';
+
+export type PageVersion = { n: number; mtime: number };
+
+/** A problem the panel measured in the real render. */
+export type LayoutIssue = { kind: 'overflow' | 'clipped' | 'overlap'; label: string; selector: string; line?: number; detail?: string };
+export type LayoutReport = { width: number; height: number; issues: LayoutIssue[] };
+
+/** The `page` event: an agent showed a page; open panels showing that agent open it, and one answers `request`. */
+export type PageShown = { agentId: string; path: string; title: string | null; version: number; request: string };
+
+/** A file and the folders its <c-code> excerpts may read from (the agent's roots, its own folder first). */
+type Grant = { file: string; roots: string[] };
+
+export function versionsDir(file: string): string {
+  return path.join(path.dirname(file), VERSIONS_DIR);
+}
+
+function versionName(file: string, n: number): string {
+  return `${path.basename(file, path.extname(file))}.v${n}.html`;
+}
+
+/** The kept versions of a page, oldest first. */
+export async function listVersions(file: string): Promise<PageVersion[]> {
+  const base = path.basename(file, path.extname(file));
+  const pattern = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.v(\\d+)\\.html$`);
+  let names: string[];
+  try {
+    names = await readdir(versionsDir(file));
+  } catch {
+    return [];
+  }
+  const out: PageVersion[] = [];
+  for (const name of names) {
+    const m = pattern.exec(name);
+    if (!m) continue;
+    try {
+      out.push({ n: Number(m[1]), mtime: (await stat(path.join(versionsDir(file), name))).mtimeMs });
+    } catch {
+      // gone meanwhile
+    }
+  }
+  return out.sort((a, b) => a.n - b.n);
+}
+
+export function versionFile(file: string, n: number): string {
+  return path.join(versionsDir(file), versionName(file, n));
+}
+
+/**
+ * Records the page as shown: when it differs from the last kept version (or none is kept), it is copied to the
+ * next `.versions/<name>.v<n>.html`. Returns the version number the file now is.
+ */
+export async function recordVersion(file: string): Promise<number> {
+  const versions = await listVersions(file);
+  const last = versions.at(-1);
+  if (last) {
+    const [now, kept] = await Promise.all([readFile(file), readFile(versionFile(file, last.n)).catch(() => null)]);
+    if (kept && now.equals(kept)) return last.n;
+  }
+  const n = (last?.n ?? 0) + 1;
+  await mkdir(versionsDir(file), { recursive: true });
+  await copyFile(file, versionFile(file, n));
+  return n;
+}
+
+/** The current file's version number: the last kept one when they are the same, else null (edited since). */
+export async function currentVersion(file: string, versions: PageVersion[]): Promise<number | null> {
+  const last = versions.at(-1);
+  if (!last) return null;
+  try {
+    const [now, kept] = await Promise.all([readFile(file), readFile(versionFile(file, last.n))]);
+    return now.equals(kept) ? last.n : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- source lines ----------
+
+/**
+ * Adds `data-c-line="n"` (the source line) to every element in the body, so notes can say where they are. Script,
+ * style, textarea and template contents and comments are left alone.
+ */
+export function markLines(html: string): string {
+  const body = /<body\b[^>]*>/i.exec(html);
+  const start = body ? body.index + body[0].length : 0;
+  let line = 1 + (html.slice(0, start).match(/\n/g)?.length ?? 0);
+  let out = html.slice(0, start);
+  const token = /<!--[\s\S]*?-->|<(script|style|textarea|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w-]*)(?=[\s/>])|[^<]+|</g;
+  token.lastIndex = start;
+  for (let m = token.exec(html); m; m = token.exec(html)) {
+    const raw = m[0];
+    if (m[2] && !/^(html|head|body)$/i.test(m[2])) out += `${raw} data-c-line="${line}"`;
+    else out += raw;
+    for (let i = raw.indexOf('\n'); i >= 0; i = raw.indexOf('\n', i + 1)) line++;
+  }
+  return out;
+}
+
+// ---------- the document the panel loads ----------
+
+const CSP = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  'img-src data: blob:',
+  'font-src data:',
+  'media-src data: blob:',
+  "connect-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+  // Also when the page is opened in its own tab: an opaque origin, scripts and forms only.
+  'sandbox allow-scripts allow-forms',
+].join('; ');
+
+/** The page as the panel shows it: line marks, then the kit inlined and <c-code> baked from the agent's roots. */
+export async function servePage(file: string, roots: string[]): Promise<{ html: string; warnings: string[] }> {
+  const size = (await stat(file)).size;
+  if (size > MAX_PAGE_BYTES) throw new FileError(413, `The page is larger than ${MAX_PAGE_BYTES / 1024} KB`);
+  const source = await readFile(file, 'utf8');
+  return bakePage(markLines(source), { hosted: true, readFile: (rel) => readFromRoots(roots, rel) });
+}
+
+/** A <c-code> file, relative to the agent's folder (then its other roots). */
+async function readFromRoots(roots: string[], rel: string): Promise<string> {
+  let last: unknown = null;
+  for (const root of roots) {
+    try {
+      const full = await resolveInside(root, rel);
+      if ((await stat(full)).size > 2_000_000) throw new Error('the file is too large');
+      return await readFile(full, 'utf8');
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last instanceof Error ? last : new Error(`no such file in the agent's folder`);
+}
+
+// ---------- the second origin ----------
+
+export class PageHost extends EventEmitter<{ shown: [PageShown] }> {
+  private readonly grants = new Map<string, Grant>();
+  private readonly keyOf = new Map<string, string>();
+  private readonly waits = new Map<string, (report: LayoutReport) => void>();
+  private server: http.Server | null = null;
+  port = 0;
+  /** How many UIs are connected (set by the API server); with none, nothing can render a page. */
+  viewers: () => number = () => 0;
+
+  /** Starts the pages origin. `port` 0 picks a free one. */
+  listen(host: string, port: number): Promise<number> {
+    if (this.server) return Promise.resolve(this.port);
+    const server = http.createServer((req, res) => void this.handle(req, res));
+    this.server = server;
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        const addr = server.address();
+        this.port = typeof addr === 'object' && addr ? addr.port : port;
+        resolve(this.port);
+      });
+    });
+  }
+
+  close(): void {
+    this.server?.close();
+    this.server = null;
+  }
+
+  /** The capability key for one file (a page or one of its kept versions). */
+  keyFor(file: string, roots: string[]): string {
+    const id = path.resolve(file);
+    let key = this.keyOf.get(id);
+    if (!key) {
+      key = randomBytes(18).toString('base64url');
+      this.keyOf.set(id, key);
+    }
+    this.grants.set(key, { file: id, roots });
+    return key;
+  }
+
+  /** Announces a shown page and waits up to `ms` for a panel to report its layout; null when none did. */
+  async show(shown: Omit<PageShown, 'request'>, ms: number): Promise<LayoutReport | null> {
+    const request = randomUUID();
+    const wait = this.viewers() > 0 && ms > 0
+      ? new Promise<LayoutReport | null>((resolve) => {
+          const timer = setTimeout(() => {
+            this.waits.delete(request);
+            resolve(null);
+          }, ms);
+          this.waits.set(request, (report) => {
+            clearTimeout(timer);
+            this.waits.delete(request);
+            resolve(report);
+          });
+        })
+      : Promise.resolve(null);
+    this.emit('shown', { ...shown, request });
+    return wait;
+  }
+
+  /** A panel's measurements for a `show` request. False when nobody waits for it (late, or answered already). */
+  report(request: string, report: LayoutReport): boolean {
+    const done = this.waits.get(request);
+    if (!done) return false;
+    done(report);
+    return true;
+  }
+
+  private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const m = /^\/p\/([A-Za-z0-9_-]{24})\/?$/.exec(url.pathname);
+    const grant = m ? this.grants.get(m[1]) : undefined;
+    const plain = { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' };
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || !grant) {
+      res.writeHead(404, plain).end('Not found');
+      return;
+    }
+    try {
+      if (!grant.roots.some((r) => isInside(path.resolve(r), grant.file))) throw new FileError(403, 'Outside the agent’s folders');
+      const { html } = await servePage(grant.file, grant.roots);
+      res
+        .writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': CSP,
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+          'cache-control': 'no-store',
+        })
+        .end(req.method === 'HEAD' ? undefined : html);
+    } catch (err) {
+      const status = err instanceof FileError ? err.status : (err as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 500;
+      res.writeHead(status, plain).end(err instanceof Error ? err.message : String(err));
+    }
+  }
+}

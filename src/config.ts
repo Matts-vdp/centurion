@@ -14,6 +14,13 @@ export const configSchema = z.strictObject({
     .default('127.0.0.1')
     .describe('Interface the API and UI listen on. Keep 127.0.0.1 unless you use plain `docker -p` (then 0.0.0.0).'),
   port: z.number().int().min(0).max(65535).default(4317).describe('Port the API and UI listen on.'),
+  pagesPort: z
+    .number()
+    .int()
+    .min(0)
+    .max(65535)
+    .default(0)
+    .describe("Port of the pages origin, which serves agents' pages (show_page) apart from the UI, on the same interface. 0 picks a free port at startup."),
   token: z
     .string()
     .default('')

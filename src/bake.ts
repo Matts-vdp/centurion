@@ -26,6 +26,11 @@ export interface BakeOptions {
   readFile?: (file: string) => Promise<string>;
   /** Another kit folder (tests). */
   kitDir?: string;
+  /**
+   * The copy the panel shows (docs/pages-research.md 5.3) instead of a standalone one: the highlighter goes in
+   * before kit.js (for code a page's own script makes) and the bridge after it.
+   */
+  hosted?: boolean;
 }
 
 export interface BakeResult {
@@ -45,18 +50,23 @@ interface KitHelpers {
   highlight(text: string, lang: string): string | null;
 }
 
-const cache = new Map<string, Promise<{ css: string; js: string; helpers: KitHelpers }>>();
+type Kit = { css: string; js: string; helpers: KitHelpers; bridge: string; highlighter: string | null };
+
+const cache = new Map<string, Promise<Kit>>();
 
 /** The kit's inlined stylesheet and script, and kit.js's own helpers (run in a VM, so the markup has one source). */
-function loadKit(dir: string): Promise<{ css: string; js: string; helpers: KitHelpers }> {
+function loadKit(dir: string): Promise<Kit> {
   let entry = cache.get(dir);
   if (!entry) {
     entry = (async () => {
-      const [css, js, fontsJson] = await Promise.all([
+      const [css, js, fontsJson, bridge] = await Promise.all([
         readFile(path.join(dir, 'page.css'), 'utf8'),
         readFile(path.join(dir, 'kit.js'), 'utf8'),
         readFile(path.join(dir, 'fonts.json'), 'utf8'),
+        readFile(path.join(dir, 'bridge.js'), 'utf8'),
       ]);
+      const bundle = path.join(dir, 'highlight.js');
+      const highlighter = existsSync(bundle) ? await readFile(bundle, 'utf8') : null;
       const fonts = (JSON.parse(fontsJson) as { fonts: Record<string, string> }).fonts;
       const data = new Map<string, string>();
       for (const name of new Set([...css.matchAll(/url\(\s*['"]?fonts\/([^'")\s]+)['"]?\s*\)/g)].map((m) => m[1]))) {
@@ -68,7 +78,7 @@ function loadKit(dir: string): Promise<{ css: string; js: string; helpers: KitHe
       vm.createContext(context);
       await loadHighlighter(dir, context);
       vm.runInContext(js, context, { filename: path.join(dir, 'kit.js') });
-      return { css: inlined, js, helpers: context.CenturionKit as KitHelpers };
+      return { css: inlined, js, helpers: context.CenturionKit as KitHelpers, bridge, highlighter };
     })();
     entry.catch(() => cache.delete(dir));
     cache.set(dir, entry);
@@ -154,9 +164,12 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
     return lit == null ? whole : `${open}${lit}${close}`;
   });
 
+  const script = (js: string) => `<script data-c-kit>\n${js.replace(/<\/(script)/gi, '<\\/$1')}\n</script>\n`;
   const inject =
     `<style data-c-kit>\n${kit.css}\n</style>\n` +
-    `<script data-c-kit>\n${kit.js.replace(/<\/(script)/gi, '<\\/$1')}\n</script>\n`;
+    (options.hosted && kit.highlighter ? script(kit.highlighter) : '') +
+    script(kit.js) +
+    (options.hosted ? script(kit.bridge) : '');
   out = injectHead(out, inject);
   return { html: out, warnings: problems.filter((p): p is string => !!p) };
 }

@@ -14,6 +14,7 @@ import { commitFileDiff, DIFF_SIDES, diffSideText, fileDiff, gitBranches, gitCom
 import { conflictFile } from './gitconflict.js';
 import { APPLY_ACTIONS, applyPartial, cancelNetwork, commit, createBranch, deleteBranch, discardPaths, finishOperation, gitEvents, GitError, mergeBranch, preparedMergeMessage, rebaseBranch, rebaseSafety, remoteAction, resolveConflict, resolveSimpleConflicts, stagePaths, switchBranch, undoCommit, unstagePaths, updateFromDefault, type ApplyAction } from './gitwrite.js';
 import { isInside } from './confine.js';
+import { currentVersion, listVersions, versionFile, type LayoutIssue } from './pages.js';
 import { EFFORT_LEVELS, IMAGE_TYPES, type EffortLevel, type ImageData, type PermissionDecision } from './types.js';
 import { preview } from './cron.js';
 
@@ -60,6 +61,8 @@ export function startServer(manager: Manager, config: Config): http.Server {
   manager.on('message', (data) => {
     if (forward(data.message)) broadcast('message', data);
   });
+  manager.pages.on('shown', (shown) => broadcast('page', shown));
+  manager.pages.viewers = () => clients.size;
   gitEvents.on('write', ({ top }: { top: string }) => broadcast('git', { repo: top, agentIds: agentsInRepo(manager, top) }));
 
   const authorized = (req: http.IncomingMessage, url: URL): boolean => {
@@ -123,6 +126,7 @@ export function startServer(manager: Manager, config: Config): http.Server {
     }
   });
 
+  manager.pages.listen(config.host, config.pagesPort).catch((err) => console.error(`Pages could not listen on port ${config.pagesPort}: ${err.message}`));
   server.listen(config.port, config.host, () => {
     const shown = config.host === '0.0.0.0' ? 'localhost' : config.host;
     const token = config.token ? `?token=${encodeURIComponent(config.token)}` : '';
@@ -349,6 +353,34 @@ export const routes: Route[] = [
       const roots = rootsOf(manager, params.id);
       return { roots: await Promise.all(roots.map(async (r) => ({ ...r, git: (await repoInfo(r.path)) !== null }))) };
     },
+  },
+  {
+    method: 'GET',
+    path: '/api/agents/:id/page',
+    summary: "A page the agent showed (`show_page`): where the pages origin serves it, and its kept versions. The key grants reading only that file",
+    query: '`path`: the absolute path of an .html file inside the agent’s folders; `version?`: a kept version',
+    result: '`{ path, name, port, key, versions: [{ n, mtime }], current }`: load `http://<host>:<port>/p/<key>` in a frame sandboxed with `allow-scripts allow-forms`; `current` is the version the file is now, or null when it was edited since it was last shown',
+    handler: (ctx) => pageInfo(ctx),
+  },
+  {
+    method: 'POST',
+    path: '/api/agents/:id/page/layout',
+    summary: "A page panel's layout measurements for a `page` event's `request`, which the waiting `show_page` returns to the agent",
+    body: '`{ request, width, height, issues: [{ kind: "overflow" | "clipped" | "overlap", label, selector, line?, detail? }] }`',
+    result: '`{ taken }`: false when nobody waits for it any more',
+    handler: ({ manager, body }) => ({
+      taken: manager.pages.report(str(body.request, 'request'), {
+        width: Math.round(Number(body.width) || 0),
+        height: Math.round(Number(body.height) || 0),
+        issues: list(body.issues ?? [], 'issues').slice(0, 50).map((i) => ({
+          kind: (['overflow', 'clipped', 'overlap'].includes(i.kind) ? i.kind : 'overflow') as LayoutIssue['kind'],
+          label: String(i.label ?? '').slice(0, 200),
+          selector: String(i.selector ?? '').slice(0, 300),
+          ...(Number.isInteger(i.line) ? { line: i.line } : {}),
+          ...(i.detail ? { detail: String(i.detail).slice(0, 200) } : {}),
+        })),
+      }),
+    }),
   },
   {
     method: 'GET',
@@ -844,6 +876,10 @@ export const SSE_EVENTS: { name: string; data: string }[] = [
     data: "`{ id, agentId, type, ... }`: a side chat's progress: `delta` (`text`, streamed answer text), `tool` (`name`, `detail`: a read-only tool step), `done` (`costUsd` of this answer, `totalCostUsd` of the side chat), `error` (`error`) and `closed`",
   },
   {
+    name: 'page',
+    data: '`{ agentId, path, title, version, request }`: an agent showed a page; a panel showing that agent opens it, and one posts its layout for `request` to `POST .../page/layout`',
+  },
+  {
     name: 'git',
     data: "`{ repo, agentIds }`: a git write ran in the repository whose top folder is `repo` (also when it failed); `agentIds` are the agents with a folder in it, whose git views should refresh",
   },
@@ -897,6 +933,32 @@ function rootsOf(manager: Manager, id: string): { name: string; path: string }[]
   const shared = rec.taskFolder ?? parent?.cwd;
   if (shared && path.resolve(shared) !== path.resolve(rec.cwd)) roots.push(shared);
   return roots.map((p) => ({ name: path.basename(p) || p, path: p }));
+}
+
+/** `GET .../page`: the page must be an .html file inside one of the agent's folders. */
+async function pageInfo({ manager, params, url }: RouteContext) {
+  const given = str(url.searchParams.get('path'), 'path');
+  const file = path.resolve(given);
+  const { roots } = manager.pageFoldersOf(params.id);
+  if (!path.isAbsolute(given) || !roots.some((r) => isInside(path.resolve(r), file))) throw new HttpError(403, "The page must be inside the agent's folders");
+  if (!/\.html?$/i.test(file)) throw new HttpError(400, 'Pages are .html files');
+  const versions = await listVersions(file);
+  const v = url.searchParams.get('version');
+  let served = file;
+  if (v) {
+    const n = Number(v);
+    if (!versions.some((x) => x.n === n)) throw new HttpError(404, `No version ${v} of that page`);
+    served = versionFile(file, n);
+  }
+  if (!manager.pages.port) throw new HttpError(503, 'The pages origin is not listening');
+  return {
+    path: file,
+    name: path.basename(file),
+    port: manager.pages.port,
+    key: manager.pages.keyFor(served, roots),
+    versions,
+    current: await currentVersion(file, versions),
+  };
 }
 
 /** The root folder (`?root=`, an index into the agent's roots) and the relative `?path=` of a file route. */
