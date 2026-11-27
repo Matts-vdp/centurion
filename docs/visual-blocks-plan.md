@@ -35,7 +35,7 @@ Status: steps 0 (folded into 2), 1 (the Stop hook works), 2 (`visual_guide`) and
 | Questions | **Inline `Ask` / `Choice` is preferred in chats; `ask_user` stays** as the quick way to ask. **Experts use `ask_user` only.** | Questions next to the visual they are about, without losing the easy path. Experts' questions go to the user directly and are triaged by their chat; one structured tool keeps that simple. |
 | Free-form drawing | **HTML blocks** (` ```html id=… `) in a sandboxed frame, as an escape hatch. SVG drawing goes through them; there is no separate `Sketch` element. | Pages already have the sandbox, the kit, the theme tokens and the layout report, so this is a small step. The risk is the agent reaching for HTML first; guard rails in 3.6. |
 | Guidance | **A guide tool, `visual_guide`,** with about 200 tokens always in context. `page_guide` becomes part of it. | An agent that only writes text doesn't carry 1,900 tokens of markup rules, and the guide can be richer than a tool description (patterns for replies too). `page_guide` already proves the approach. |
-| Mermaid's look | **Styled to match the app:** our own CSS on top of the theme variables, plus tone classes agents can use. | The default Mermaid look doesn't fit `ui-design.md`; theme variables alone only change colours. |
+| Mermaid's look | **Soft cards through CSS overrides.** | Rounded surfaces, clearer labels and quieter lines bring Mermaid into the transcript's visual style. |
 | Mermaid on pages | **Yes, drawn by the app:** the page holds the source, the bridge asks the app to draw it, and the SVG goes back into the page; exports carry the drawn SVG. | Hand-drawn SVG for sequences, states and data models is a lot of output and agents place boxes badly. Drawing in the app keeps Mermaid (about 2 MB) out of pages and their copies, and gives pages the same look as replies. |
 | Keeping a page | **Export as a standalone HTML file**, from the Page panel and with an agent tool, built on `bakePage`. | `bakePage` exists but nothing offers it: a page worked out with the user can't be committed or shared without Centurion. |
 | Visual blocks in `.md` files (findings, the Files panel) | **Out of scope for now.** | Files are read by other programs; the current rule keeps markup out of them. |
@@ -156,11 +156,9 @@ Files: `guide/pages/` becomes `guide/writing.md`, `guide/components.md` (generat
 
 Today `ui/src/Mermaid.tsx` renders with `theme: 'base'` and fills `themeVariables` from `styles.css` (colours, the font, series hues for pies and xycharts). That gets the colours right but keeps Mermaid's shapes, weights and spacing, which don't fit `ui-design.md`.
 
-- **Our own CSS on the diagram,** through Mermaid's `themeCSS` and the SVG's own class names: rounded nodes with hairline borders on `--raised`, as the visuals' top-level cards; thinner edges with smaller arrowheads in `--text-3`; edge labels on the canvas colour without a box; subgraphs as a soft tile without a border, like a card with children; sequence actors as small cards, notes in the quiet tint; one type scale with the transcript. The same treatment for the diagram kinds agents use most: flowchart, sequence, state, class / ER, gantt.
-- **Tone classes:** `classDef`s for `good`, `bad`, `warn`, `running` and `accent` are added to every diagram, in the state hues and the accent, so agents mark meaning (`A:::bad`) the same way as `tone` on a Card. Colour only with meaning, as everywhere.
-- **Layout:** try the ELK layout (`@mermaid-js/layout-elk`, loaded with Mermaid) for flowcharts; take it only if it clearly beats the default on the mockups, since it adds to the lazy bundle.
-- **Mockup first:** `docs/mockups/mermaid-styles.html` with the same diagrams before and after, in light and dark, to pick the look before building it. `ui-design.md` gets a Mermaid section.
-- **Guide:** the components reference (3.7) names the tone classes and says which diagram kinds draw well.
+- **Soft cards is the chosen style** across diagram types. Use Mermaid's `themeCSS` hook to style its generated SVG. Keep Mermaid's current source syntax, layout and rendering. Design in dark mode first and check light mode too.
+- Use rounded nodes on `--raised`, hairline borders, quiet connectors, legible edge labels and soft group panels. Give sequence participants clearer labels and make lifelines recede. Use the transcript type scale and preserve the shapes, line patterns and marks that carry meaning in each diagram type.
+- **Design reference.** `docs/mockups/mermaid-styles.html` shows CSS variants on Mermaid renders. The hand-placed State and Sequence studies illustrate typography and visual emphasis. Use those details where the generated SVG supports them. Add the Mermaid style to `ui-design.md` when it ships.
 - The CSS keys on Mermaid's internal class names, which can change between versions; the mockup doubles as a check after a Mermaid upgrade.
 - Mermaid on pages is step 11 (3.11), drawn by the app rather than inlined into the page. Mermaid inside HTML blocks is not planned.
 
@@ -201,7 +199,7 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 | 6 | **`Steps` and `Linked`** as shared components | todo |
 | 7 | **HTML blocks** (3.6) | todo |
 | 8 | **Pages on the shared components** (3.8), the bake included | todo |
-| 9 | **Mermaid in the app's style** (3.9): mockup, `themeCSS`, tone classes, ELK tried. Independent; can go any time | todo (the user takes this one) |
+| 9 | **Mermaid in the app's style** (3.9). Apply Soft cards through CSS overrides. Independent | design picked. Implementation todo (the user takes this one) |
 | 10 | **Export a page** (3.10): the route, Save as HTML in the panel, `export_page`. Independent; can go any time | done: `GET .../page/export`, the panel's button (below 480 px its title bar takes two rows to fit it) and `export_page`; answers reported to the manager and written into the copy, still changeable |
 | 11 | **Mermaid on pages** (3.11): drawn by the app through the bridge, kept for tabs and exports, the guide. After step 9 | todo |
 
