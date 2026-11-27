@@ -513,6 +513,14 @@
     e.preventDefault();
     post('link', { link: href });
   });
+  // A <c-visual>'s links (kit.js turns them into a c-visual event) go the same way.
+  document.addEventListener('c-visual', (e) => {
+    const event = e.detail;
+    if (!hosted || event?.type !== 'link' || typeof event.link !== 'string') return;
+    if (!/^(file:|expert:|https?:\/\/)/i.test(event.link)) return;
+    e.preventDefault();
+    post('link', { link: event.link });
+  });
   document.addEventListener('mouseup', (e) => {
     if (mode !== 'comment' || e.target.closest('[data-bridge]') || e.target.closest(CONTROLS)) return;
     const sel = window.getSelection();

@@ -8,6 +8,7 @@
 <meta name="c-root" content="../../..">
 <link rel="stylesheet" href="../../../kit/page.css">
 <script src="../../../kit/highlight.js"></script>
+<script src="../../../kit/visual.js"></script>
 <script src="../../../kit/kit.js"></script>
 <script src="../../../kit/bridge.js"></script>
 <style>
@@ -159,6 +160,41 @@
         <c-code file="src/agent.ts" lines="382-386" links="382-383=turn,384=base,386=base"></c-code>
       </div>
     </c-linked>
+  </section>
+
+  <section id="visual">
+    <header>
+      <h2>The same visual as in a reply</h2>
+      <p class="why-line">A <code>&lt;c-visual&gt;</code> holds the markup of a <code>```visual</code> block and is drawn by the same renderer. The server wraps the markup in a script element; written by hand, as here, it goes in one itself.</p>
+    </header>
+    <c-visual>
+<script type="text/x-visual">
+<Column arrows>
+  <Row arrows>
+    <Card title="Turn ends" icon="flag" meta="result">The process reports its total.</Card>
+    <Card title="ownCost" link="file:src/agent.ts:48" tone="accent" badge="After a resume" arrow="the total">Takes this process's share.
+      <More>`result.usage` counts only this process's calls, so the share is their weighted part of the total.</More>
+    </Card>
+  </Row>
+  <Code file="src/agent.ts" line="48" mark="49">
+    export function ownCost(result: SDKResultMessage): number {
+      const total = result.total_cost_usd ?? 0;
+  </Code>
+  <Row>
+    <Tree>
+      <Item title="src" icon="folder">
+        <Item title="agent.ts" icon="file-code" link="file:src/agent.ts:48">ownCost</Item>
+        <Item title="keepwarm.ts" icon="file-code" link="file:src/keepwarm.ts">pings priced the same way</Item>
+      </Item>
+    </Tree>
+    <Bars title="Cost of a resumed turn" unit="$">
+      <Bar label="total" value="0.31" />
+      <Bar label="own share" value="0.04" tone="ok" />
+    </Bars>
+  </Row>
+</Column>
+</script>
+    </c-visual>
   </section>
 
   <section id="own-cost">

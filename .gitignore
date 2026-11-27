@@ -9,3 +9,5 @@ handoffs/
 kit/fonts/
 # The page kit's highlighter, bundled from highlight.js by npm run build:kit
 kit/highlight.js
+# The page kit's visual renderer, bundled from src/visual*.ts by npm run build:kit
+kit/visual.js

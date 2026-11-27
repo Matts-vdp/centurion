@@ -25,6 +25,9 @@
  *                   data-link for a surrounding <c-linked>. Files load through CenturionKit.loadFile (relative to
  *                   <meta name="c-root">, else to the page). A baked copy carries the lines (data-baked).
  *
+ *   <c-visual>      visual markup, as in a reply's ```visual block (Row, Card, Tree, Code…), drawn by the shared
+ *                   renderer in kit/visual.js (loaded before this script). Links go out as a c-visual event.
+ *
  *   With kit/highlight.js loaded first (the server adds it), <c-code> lines and pasted
  *   <pre><code class="language-ts"> are syntax highlighted; a baked copy carries the highlighted markup.
  *
@@ -33,7 +36,7 @@
  *
  * window.CenturionKit is the API the bridge and pages use: answers(), setAnswers(), answer(key, question, text)
  * (a page's own widget reports its answer; it goes to the host and into Copy answers like a decision's),
- * onChange(), exportText(), addExport(), loadFile, codeMarkup(), bar, upgrade(), whenReady().
+ * onChange(), exportText(), addExport(), loadFile, codeMarkup(), highlightCode(), bar, upgrade(), whenReady().
  */
 (() => {
   'use strict';
@@ -717,6 +720,56 @@
     }
   }
 
+  /* ---------- <c-visual> ---------- */
+  /**
+   * The same markup as a ```visual block in a reply, drawn by the shared renderer (kit/visual.js, from
+   * src/visualrender.ts). The server and the bake put the markup in a <script type="text/x-visual"> inside the
+   * element (wrapVisuals in src/bake.ts), so the browser doesn't read its tags as HTML; a baked copy also carries
+   * the highlighted lines of its Code elements (<script type="application/json" data-c-code>, by markup line).
+   * Links go out as a `c-visual` event on the element (the bridge sends them to the host); without a host only web
+   * links work.
+   */
+  function visualSource(root) {
+    const script = root.querySelector(':scope > script[type="text/x-visual"]');
+    if (script) return script.textContent.replace(/<\\(\/script|!--)/gi, '<$1');
+    return root.textContent;
+  }
+
+  let visualStyle = false;
+  function upgradeVisual(root) {
+    const V = globalThis.CenturionVisual;
+    const markup = visualSource(root);
+    if (!V) {
+      root.replaceChildren(h('pre', { class: 'c-visual-source', 'data-kit': '', text: markup.trim() }));
+      return;
+    }
+    if (!visualStyle) {
+      visualStyle = true;
+      document.head.append(h('style', { 'data-kit': '', 'data-c-visual': '', text: V.css }));
+    }
+    let baked = {};
+    try { baked = JSON.parse(root.querySelector(':scope > script[data-c-code]')?.textContent || '{}'); } catch { /* drawn without */ }
+    const hosted = window.parent !== window;
+    const host = {
+      describeLink: (link) => (hosted || /^https?:\/\//.test(link) ? V.defaultLinkInfo(link) : null),
+      onEvent(event) {
+        const e = new CustomEvent('c-visual', { detail: event, bubbles: true, cancelable: true });
+        root.dispatchEvent(e);
+        return e.defaultPrevented;
+      },
+      highlight: (text, hint) => highlightCode(text, hint),
+      codeHtml: (code) => baked[code.line] ?? null,
+      loadFile: (file) => Kit.loadFile(file),
+    };
+    root.replaceChildren(V.renderVisual(markup, { block: true, host }));
+  }
+
+  /** Highlighted HTML for code in a language, else the file's, or null. */
+  function highlightCode(text, hint = {}) {
+    const lang = language(hint.lang) ?? (hint.file ? languageOf(hint.file) : null);
+    return lang ? highlight(text, lang) : null;
+  }
+
   /* ---------- Identity hues on the page's own elements ---------- */
   /**
    * data-repo="auth" (a folder name or path) gets the repo's hue as the app shows it; data-option="memory" (or
@@ -743,6 +796,7 @@
     for (const n of fresh('c-steps')) { n.setAttribute('data-kit-ready', ''); upgradeSteps(n); }
     for (const n of fresh('c-linked')) { n.setAttribute('data-kit-ready', ''); upgradeLinked(n); }
     for (const n of fresh('c-contents')) { n.setAttribute('data-kit-ready', ''); upgradeContents(n); }
+    for (const n of fresh('c-visual')) { n.setAttribute('data-kit-ready', ''); upgradeVisual(n); }
     applyHues(scope);
     highlightPasted(scope);
     if (decisions.length) bar.wanted = true;
@@ -759,6 +813,7 @@
     },
     codeMarkup,
     highlight,
+    highlightCode,
     repoHue,
     parseRange,
     parseSet,

@@ -116,6 +116,7 @@ test('the demo page bakes without warnings', async () => {
   const { html, warnings } = await bakePage(demo, { root: repo });
   assert.deepEqual(warnings, []);
   assert.equal([...bodyOf(html).matchAll(/<c-code [^>]*data-baked>/g)].length, 3);
+  assert.match(bodyOf(html), /<c-visual>\s*<script type="text\/x-visual">[\s\S]*?<\/script>\s*<script type="application\/json" data-c-code>\{"\d+":"\\u003cspan class=\\"hljs-keyword\\">export/, "the visual's excerpt baked");
   assert.match(bodyOf(html), /<pre><code class="language-ts"><span class="hljs-comment">/, 'pasted code baked with colours');
   assert.ok(bodyOf(html).split('class="hljs-keyword"').length > 10, 'excerpts baked with colours');
   assert.ok(html.length < 400_000, `${html.length} bytes`);
@@ -132,4 +133,45 @@ test('answers are written into the copy as data, before the kit, and only when t
   assert.doesNotMatch((await bakePage(page(body), { root: dir, answers: [] })).html, /<script[^>]*data-c-answers>/);
   assert.equal((await bakePage(html, { root: dir, answers })).html, html, 'baking a copy again changes nothing');
   assert.doesNotMatch((await bakePage(html, { root: dir })).html, /<script[^>]*data-c-answers>/, "another bake doesn't keep old answers");
+});
+
+test('<c-visual>: the markup is wrapped, the renderer inlined before the kit, and Code baked with its colours', async () => {
+  writeFileSync(path.join(dir, 'src', 'c.ts'), '/*\n * open\n */\nconst x = 1;\n');
+  const markup = `
+<Column>
+  <Card title="A &amp; B" link="file:src/c.ts:4">Says </script> and <!-- this --> as text.</Card>
+  <Code file="src/c.ts" line="2">
+     * open
+     */
+  </Code>
+</Column>
+`;
+  const { html, warnings } = await bakePage(page(`<c-visual>${markup}</c-visual><p>After</p>`), { root: dir });
+  assert.deepEqual(warnings, []);
+  const el = /<c-visual>([\s\S]*?)<\/c-visual>/.exec(bodyOf(html))[1];
+  const wrapped = /^<script type="text\/x-visual">([\s\S]*?)<\/script>/.exec(el);
+  assert.ok(wrapped, 'the markup sits in a script element, so its tags are not HTML');
+  assert.equal(wrapped[1], markup.replace('</script>', String.raw`<\/script>`).replace('<!--', String.raw`<\!--`), 'only what could end the element is escaped');
+  const lines = JSON.parse(/<script type="application\/json" data-c-code>([\s\S]*?)<\/script>/.exec(el)[1]);
+  assert.deepEqual(Object.keys(lines), ['4'], 'keyed by the Code element\'s line in the markup');
+  assert.match(lines[4], /^<span class="hljs-comment">\* open<\/span>\n<span class="hljs-comment">\*\/<\/span>$/, 'highlighted with the comment that opens above it, dedented like the excerpt');
+  const renderer = html.indexOf('globalThis.CenturionVisual');
+  assert.ok(renderer > 0 && renderer < html.indexOf('window.CenturionKit = Kit'), 'the renderer comes before the kit');
+  assert.match(bodyOf(html), /<p>After<\/p>/);
+  assert.equal((await bakePage(html, { root: dir })).html, html, 'baking again changes nothing');
+});
+
+test('a page without <c-visual> gets no renderer, and a linked one is dropped', async () => {
+  const { html } = await bakePage(page('<p>Hi</p>', '<script src="../../kit/visual.js"></script>'), { root: dir });
+  assert.doesNotMatch(html, /Centurion visual blocks for the page kit|src="[^"]*kit\/visual\.js"/);
+});
+
+test('the hosted copy wraps visuals before line marks, so their tags are not marked', async () => {
+  const { markLines } = await import('../src/pages.ts');
+  const { wrapVisuals } = await import('../src/bake.ts');
+  const source = page('<c-visual>\n<Card title="x" />\n</c-visual>');
+  const marked = markLines(wrapVisuals(source));
+  assert.match(marked, /<c-visual data-c-line="\d+">/);
+  assert.match(marked, /<Card title="x" \/>/, 'the markup is untouched');
+  assert.equal(wrapVisuals(marked), marked, 'wrapping twice changes nothing');
 });

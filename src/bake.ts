@@ -3,19 +3,23 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
+import { pathToFileURL } from 'node:url';
 import { resolveInside } from './confine.js';
 import { packageRoot } from './paths.js';
+import { parseVisual, walkVisual, type VisualCode } from './visual.js';
+import { codeHtml } from './visualrender.js';
 
 /**
  * The standalone copy of a page (docs/pages-research.md 5.4): one HTML file that opens in any browser without
  * Centurion, the repo or the network. The kit's stylesheet (with its fonts as data URIs) and kit.js are inlined,
  * <c-code> excerpts are baked to the lines as they are now, syntax highlighted like pasted
- * <pre><code class="language-…"> blocks, and the bridge and the highlighter are left out.
+ * <pre><code class="language-…"> blocks, and the bridge and the highlighter are left out. A page with <c-visual>
+ * elements also gets the visual renderer (kit/visual.js), and their Code elements their highlighted lines.
  */
 
 /**
- * The page kit's folder: page.css, kit.js, bridge.js, fonts.json, fonts/ (copied by scripts/kit-fonts.mjs) and
- * highlight.js (bundled by scripts/kit-highlight.mjs).
+ * The page kit's folder: page.css, kit.js, bridge.js, fonts.json, fonts/ (copied by scripts/kit-fonts.mjs),
+ * highlight.js (bundled by scripts/kit-highlight.mjs) and visual.js (bundled by scripts/kit-visual.mjs).
  */
 export const kitDir = path.join(packageRoot, 'kit');
 
@@ -63,9 +67,10 @@ interface CodeSpec {
 interface KitHelpers {
   codeMarkup(file: string, text: string, spec: CodeSpec): string;
   highlight(text: string, lang: string): string | null;
+  highlightCode(text: string, hint: { lang?: string; file?: string }): string | null;
 }
 
-type Kit = { css: string; js: string; helpers: KitHelpers; bridge: string; highlighter: string | null };
+type Kit = { css: string; js: string; helpers: KitHelpers; bridge: string; highlighter: string | null; visual: () => Promise<string> };
 
 const cache = new Map<string, Promise<Kit>>();
 
@@ -93,7 +98,8 @@ function loadKit(dir: string): Promise<Kit> {
       vm.createContext(context);
       await loadHighlighter(dir, context);
       vm.runInContext(js, context, { filename: path.join(dir, 'kit.js') });
-      return { css: inlined, js, helpers: context.CenturionKit as KitHelpers, bridge, highlighter };
+      let visual: Promise<string> | null = null;
+      return { css: inlined, js, helpers: context.CenturionKit as KitHelpers, bridge, highlighter, visual: () => (visual ??= loadVisual(dir)) };
     })();
     entry.catch(() => cache.delete(dir));
     cache.set(dir, entry);
@@ -122,6 +128,45 @@ async function loadHighlighter(dir: string, context: vm.Context): Promise<void> 
   }
 }
 
+/**
+ * kit/visual.js, the visual renderer for <c-visual>: the built bundle, or the same bundle made in memory with esbuild
+ * in a checkout that hasn't run `npm run build:kit`.
+ */
+async function loadVisual(dir: string): Promise<string> {
+  const bundle = path.join(dir, 'visual.js');
+  if (existsSync(bundle)) return readFile(bundle, 'utf8');
+  try {
+    const { build } = await import('esbuild');
+    const options = (await import(pathToFileURL(path.join(packageRoot, 'scripts', 'kit-visual-options.mjs')).href)) as {
+      visualBundleOptions(root: string): Parameters<typeof build>[0];
+    };
+    const out = await build({ ...options.visualBundleOptions(packageRoot), write: false, logLevel: 'silent' });
+    return out.outputFiles![0].text;
+  } catch {
+    throw new Error('The visual renderer is missing: run npm run build:kit');
+  }
+}
+
+const VISUAL_ELEMENT = /(<c-visual\b[^>]*>)([\s\S]*?)(<\/c-visual\s*>)/gi;
+
+/**
+ * Puts the markup of each <c-visual> in a <script type="text/x-visual">, so the browser doesn't read its tags as HTML
+ * (and neither do the line marks or the bake's own matching). Already wrapped elements stay as they are; line breaks
+ * are kept, so source lines still hold. `</script` and `<!--` in the markup are written `<\/script` and `<\!--`.
+ */
+export function wrapVisuals(html: string): string {
+  return html.replace(VISUAL_ELEMENT, (whole, open: string, body: string, close: string) => {
+    if (/^\s*<script\b/i.test(body)) return whole;
+    return `${open}<script type="text/x-visual">${body.replace(/<(\/script|!--)/gi, '<\\$1')}</script>${close}`;
+  });
+}
+
+/** The markup inside a wrapped <c-visual>, or null. */
+function visualMarkup(inner: string): string | null {
+  const m = /<script type="text\/x-visual">([\s\S]*?)<\/script>/i.exec(inner);
+  return m ? m[1].replace(/<\\(\/script|!--)/gi, '<$1') : null;
+}
+
 /** A font from kit/fonts/, or straight from @fontsource in a checkout that hasn't run `npm run build:kit`. */
 async function readFont(dir: string, name: string, source: string | undefined): Promise<Buffer> {
   const copied = path.join(dir, 'fonts', name);
@@ -145,7 +190,7 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
       return readFile(await resolveInside(options.root, file), 'utf8');
     });
 
-  let out = stripKit(html);
+  let out = wrapVisuals(stripKit(html));
 
   // <c-code> to static lines. Excerpts are leaves, so a non-greedy match to the closing tag is enough.
   const codes = [...out.matchAll(/<c-code\b([^>]*)>([\s\S]*?)<\/c-code\s*>/gi)];
@@ -179,6 +224,30 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
     return lit == null ? whole : `${open}${lit}${close}`;
   });
 
+  // <c-visual>: each Code element's highlighted lines, by its markup line, so a copy needs no highlighter or file.
+  const visuals = [...out.matchAll(VISUAL_ELEMENT)];
+  const bakedVisuals = await Promise.all(
+    visuals.map(async (m) => {
+      const inner = m[2].replace(/<script type="application\/json" data-c-code>[\s\S]*?<\/script>/gi, '');
+      const markup = visualMarkup(inner);
+      if (markup == null) return m[0];
+      const codes: VisualCode[] = [];
+      walkVisual(parseVisual(markup, { lenient: true }).nodes, (n) => {
+        if (n.type === 'code') codes.push(n);
+      });
+      const lines: Record<number, string> = {};
+      for (const code of codes) {
+        const file = code.file && code.start !== undefined ? await read(code.file).catch(() => null) : null;
+        const html = codeHtml(code, (text, hint) => kit.helpers.highlightCode(text, hint), file);
+        if (html != null) lines[code.line] = html;
+      }
+      const data = Object.keys(lines).length ? `<script type="application/json" data-c-code>${JSON.stringify(lines).replace(/</g, '\\u003c')}</script>` : '';
+      return `${m[1]}${inner}${data}${m[3]}`;
+    }),
+  );
+  let v = 0;
+  out = out.replace(VISUAL_ELEMENT, () => bakedVisuals[v++]);
+
   const script = (js: string) => `<script data-c-kit>\n${js.replace(/<\/(script)/gi, '<\\/$1')}\n</script>\n`;
   // Before kit.js. Every "<" is escaped, so no remark can end the element.
   const answers = options.answers?.length
@@ -188,6 +257,7 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
     `<style data-c-kit>\n${kit.css}\n</style>\n` +
     answers +
     (options.hosted && kit.highlighter ? script(kit.highlighter) : '') +
+    (visuals.length ? script(await kit.visual()) : '') +
     script(kit.js) +
     (options.hosted ? script(kit.bridge) : '');
   out = injectHead(out, inject);
@@ -207,7 +277,7 @@ function stripKit(html: string): string {
 }
 
 function isKitRef(url: string | null | undefined): boolean {
-  return !!url && /(^|\/)kit\/(page\.css|highlight\.js|kit\.js|bridge\.js)([?#].*)?$/.test(url);
+  return !!url && /(^|\/)kit\/(page\.css|highlight\.js|visual\.js|kit\.js|bridge\.js)([?#].*)?$/.test(url);
 }
 
 /** Puts `text` at the top of <head>, after a leading <meta charset> so the encoding stays in the first bytes. */

@@ -224,7 +224,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 }
 
 /* ---------- Components (kit.js upgrades them; until then they are plain blocks) ---------- */
-c-decision, c-option, c-steps, c-step, c-linked, c-code, c-sketch, c-contents { display: block; }
+c-decision, c-option, c-steps, c-step, c-linked, c-code, c-sketch, c-contents, c-visual { display: block; }
 c-fact { display: block; }
 [data-kit][hidden] { display: none !important; }
 

@@ -5,7 +5,7 @@
  */
 
 /** The kit's tags (kit/kit.js). Others with a `c-` prefix are a typo or a guess. */
-export const KIT_TAGS = ['c-decision', 'c-option', 'c-fact', 'c-sketch', 'c-steps', 'c-step', 'c-linked', 'c-code', 'c-contents'];
+export const KIT_TAGS = ['c-decision', 'c-option', 'c-fact', 'c-sketch', 'c-steps', 'c-step', 'c-linked', 'c-code', 'c-contents', 'c-visual'];
 
 export const PAGE_BUDGET = {
   /** Running text before something else (a list, a table, a picture, code, a choice). The guide says about 60. */
@@ -27,9 +27,9 @@ export type CheckOptions = {
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 /** Elements whose text is not running prose. */
-const NOT_PROSE = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'code', 'svg', 'figure', 'c-decision', 'c-steps', 'c-code', 'c-linked', 'details', 'button', 'label', 'select', 'nav', 'kbd', 'figcaption', 'caption', 'math']);
+const NOT_PROSE = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'code', 'svg', 'figure', 'c-decision', 'c-steps', 'c-code', 'c-linked', 'c-visual', 'details', 'button', 'label', 'select', 'nav', 'kbd', 'figcaption', 'caption', 'math']);
 /** Elements that count as "something else" between runs of prose. */
-const BREAKS = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'svg', 'img', 'figure', 'canvas', 'c-decision', 'c-steps', 'c-code', 'c-linked', 'details', 'h1', 'h2', 'h3', 'h4', 'hr', 'form', 'video']);
+const BREAKS = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'svg', 'img', 'figure', 'canvas', 'c-decision', 'c-steps', 'c-code', 'c-linked', 'c-visual', 'details', 'h1', 'h2', 'h3', 'h4', 'hr', 'form', 'video']);
 
 type Tag = { name: string; attrs: string; line: number; close: boolean; self: boolean };
 
@@ -38,6 +38,8 @@ export function checkPage(html: string, options: CheckOptions = {}): PageIssue[]
   const issues: PageIssue[] = [];
   const add = (line: number, message: string) => issues.push({ line, message });
   const lineAt = lineIndex(html);
+  // A <c-visual> holds visual markup, not HTML: its text is blanked (lines kept) so its tags aren't read as the page's.
+  html = blankVisuals(html);
   const known = new Set([...KIT_TAGS, ...(options.extraTags ?? []).map((t) => t.toLowerCase())]);
 
   // ---------- CSS: <style> blocks and style="" attributes ----------
@@ -278,4 +280,9 @@ function dedupe(issues: PageIssue[]): PageIssue[] {
 
 export function formatPageIssues(issues: PageIssue[]): string {
   return issues.map((i) => `- line ${i.line}: ${i.message}`).join('\n');
+}
+
+/** The page with the markup inside each <c-visual> turned into spaces, line breaks kept, so line numbers still hold. */
+export function blankVisuals(html: string): string {
+  return html.replace(/(<c-visual\b[^>]*>)([\s\S]*?)(<\/c-visual\s*>)/gi, (_, open: string, body: string, close: string) => open + body.replace(/[^\n]/g, ' ') + close);
 }

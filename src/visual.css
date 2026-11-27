@@ -1,0 +1,1304 @@
+/*
+ * Visual blocks (docs/visual-blocks-plan.md 3.4): the stylesheet of the one renderer, src/visualrender.ts, used by the
+ * transcript (ui/src/Visual.tsx imports it) and by pages (kit/visual.js carries it, kit.js adds it to a page with a
+ * <c-visual>). Built on the theme tokens, which ui/src/styles.css and kit/page.css define with the same names, so a
+ * visual looks the same in a reply and on a page. The look comes from depth, colour only from tone and repo.
+ */
+
+/* ---------- the context a visual is drawn in: in the app, the transcript's prose (.prose) and global rules; on a page, the same written out ---------- */
+
+:where(c-visual) .visual {
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+:where(c-visual) .visual p {
+  margin: 0 0 14px;
+  text-wrap: pretty;
+}
+
+:where(c-visual) .visual code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--fill);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+:where(c-visual) .visual a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 3px;
+}
+
+.visual svg.lucide {
+  stroke-width: 1.75;
+  flex: none;
+}
+
+.visual .chevron-icon {
+  transition: transform 140ms ease-out;
+}
+
+.visual .chevron-icon.open {
+  transform: rotate(90deg);
+}
+
+.visual .repo-hue {
+  color: var(--hue-fg);
+}
+
+.visual [data-hue='0'] { --hue-bg: var(--id-0-bg); --hue-fg: var(--id-0-fg); }
+.visual [data-hue='1'] { --hue-bg: var(--id-1-bg); --hue-fg: var(--id-1-fg); }
+.visual [data-hue='2'] { --hue-bg: var(--id-2-bg); --hue-fg: var(--id-2-fg); }
+.visual [data-hue='3'] { --hue-bg: var(--id-3-bg); --hue-fg: var(--id-3-fg); }
+.visual [data-hue='4'] { --hue-bg: var(--id-4-bg); --hue-fg: var(--id-4-fg); }
+.visual [data-hue='5'] { --hue-bg: var(--id-5-bg); --hue-fg: var(--id-5-fg); }
+
+.v-code-scroll {
+  scrollbar-width: thin;
+}
+
+/* On a page: a <c-visual> is a block, and page.css's defaults for buttons and pre go back to the browser's, as in the app. */
+c-visual {
+  display: block;
+}
+
+:where(c-visual) button,
+:where(c-visual) button:hover {
+  padding: revert;
+  border: revert;
+  border-radius: revert;
+  background: revert;
+  font-weight: inherit;
+}
+
+:where(c-visual) pre {
+  padding: revert;
+  border-radius: revert;
+  overflow: revert;
+  background: revert;
+}
+
+:where(c-visual) button:disabled {
+  opacity: 0.45;
+}
+
+/* ---------- the figure, its title line and Source toggle ---------- */
+
+.visual {
+  --arrow: var(--text-3);
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  container: visual / inline-size;
+}
+
+.visual-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 18px;
+}
+
+.visual-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.visual-toggle {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.visual:hover .visual-toggle,
+.visual-toggle:focus-visible,
+.visual-toggle[aria-pressed='true'],
+.visual-toggle.shown {
+  opacity: 1;
+}
+
+.visual-toggle:hover {
+  color: var(--text);
+}
+
+@media (hover: none) {
+  .visual-toggle {
+    opacity: 1;
+  }
+}
+
+.visual-broken {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* A ```visual block in a reply: a figure between paragraphs, with a little more air than a paragraph gets. */
+.prose .visual {
+  position: relative;
+  margin: 20px 0 22px;
+}
+
+.prose .visual.bare .visual-head {
+  position: absolute;
+  top: -20px;
+  right: 0;
+  min-height: 0;
+}
+
+/* On a page, the same: the Source toggle shows on hover in the space above, without a line of its own. */
+c-visual > .visual {
+  position: relative;
+}
+
+c-visual > .visual.bare > .visual-head {
+  position: absolute;
+  top: -20px;
+  right: 0;
+  min-height: 0;
+}
+
+/* A ```visual block with errors while its turn runs: the Stop hook's fix may still replace it. */
+.visual-drawing {
+  padding: 12px 0;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.visual-source {
+  max-height: 480px;
+}
+
+.visual-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Layout: columns, rows, branches. */
+.v-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.v-column.in-card {
+  gap: 8px;
+}
+
+.v-column.arrows {
+  gap: 0;
+}
+
+.v-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.v-row.in-card {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px 16px;
+}
+
+.v-flow-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.v-flow-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.v-flow-cell > * {
+  flex: 1;
+}
+
+.v-branch {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.v-branch-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.v-branch-cell > :last-child {
+  flex: 1;
+}
+
+/* The bar the branch arrows hang from: from the first cell's centre to the last one's. */
+.v-branch-cell::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -6px;
+  right: -6px;
+  height: 1px;
+  background: var(--arrow);
+}
+
+.v-branch-cell:first-child::before {
+  left: 50%;
+}
+
+.v-branch-cell:last-child::before {
+  right: 50%;
+}
+
+.v-branch-cell:only-child::before {
+  display: none;
+}
+
+.v-stem {
+  width: 1px;
+  height: 12px;
+  background: var(--arrow);
+  align-self: center;
+}
+
+/* Arrows. */
+.v-arrow {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  flex: none;
+}
+
+.v-arrow.down {
+  height: 28px;
+}
+
+.v-arrow.down.labelled {
+  height: 40px;
+}
+
+.v-arrow-shaft {
+  position: relative;
+  background: var(--arrow);
+}
+
+.v-arrow.down .v-arrow-shaft {
+  width: 1px;
+  height: 100%;
+}
+
+.v-arrow-head {
+  position: absolute;
+  fill: none;
+  stroke: var(--arrow);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.v-arrow.down .v-arrow-head {
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.v-arrow-label {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+/* Beside the shaft, up to two lines (narrow branch cells wrap it). */
+.v-arrow.down .v-arrow-label {
+  position: absolute;
+  left: calc(50% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: calc(50% - 12px);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.v-arrow.right {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 36px;
+  max-width: 120px;
+  padding: 0 4px;
+}
+
+/* Balances the label above the shaft, so the shaft stays near the middle. */
+.v-arrow.right.labelled::after {
+  content: '';
+  height: 15px;
+}
+
+.v-arrow.right .v-arrow-shaft {
+  width: 100%;
+  min-width: 28px;
+  height: 1px;
+}
+
+.v-arrow.right .v-arrow-head {
+  right: -1px;
+  top: 50%;
+  transform: translateY(-50%) rotate(-90deg);
+}
+
+.v-arrow.right .v-arrow-label {
+  font-size: 11.5px;
+  text-align: center;
+}
+
+/* Narrow: a left-to-right flow turns into a top-to-bottom one. */
+@container visual (max-width: 520px) {
+  .v-flow-row {
+    flex-direction: column;
+  }
+
+  .v-arrow.right {
+    flex-direction: row;
+    height: 28px;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+  }
+
+  .v-arrow.right.labelled {
+    height: 40px;
+  }
+
+  .v-arrow.right.labelled::after {
+    display: none;
+  }
+
+  .v-arrow.right .v-arrow-shaft {
+    width: 1px;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .v-arrow.right .v-arrow-head {
+    top: auto;
+    right: auto;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .v-arrow.right .v-arrow-label {
+    position: absolute;
+    left: calc(50% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+}
+
+/* Cards: a hairline box in a row or column; inside a card, a plain row. */
+.v-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* The recommended or new thing. */
+.v-card.tone-accent {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.v-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* A nested card with content: a tile a step darker than the card, a step lighter again inside a tile. */
+.v-tile {
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sunken) 55%, var(--raised));
+}
+
+.v-tile .v-tile {
+  background: var(--raised);
+}
+
+/* The tile already shows the nesting; children line up with a title that has no icon. */
+.v-tile:not(.has-icon) > .v-children {
+  padding-left: 0;
+}
+
+.v-tile.tone-accent {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.v-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+/* The title keeps room to read; meta, badge and chevron wrap under it when the card is narrow. */
+.v-head > .v-title,
+.v-head > .v-link {
+  flex: 1 1 0;
+  min-width: min(9em, calc(100% - 24px));
+}
+
+.v-icon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.v-title {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.v-item .v-title {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.v-repo {
+  flex: none;
+  font: 11.5px var(--mono);
+}
+
+.v-badge {
+  flex: none;
+  margin-left: auto;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text-2);
+  font: 11.5px/20px var(--mono);
+  white-space: nowrap;
+}
+
+.tone-accent > .v-head .v-badge {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.v-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.v-item .v-text {
+  font-size: 13px;
+}
+
+.has-icon > .v-text {
+  padding-left: 24px;
+}
+
+.v-text code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--fill);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.v-children {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.v-item > .v-children {
+  gap: 6px;
+  margin-top: 4px;
+  padding-left: 24px;
+}
+
+/* Key numbers. */
+.v-value {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-item > .v-value-line > .v-value {
+  font-size: 18px;
+}
+
+.value > .v-head .v-title {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.value > .v-head .v-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Tones colour only the icon and the number; the icon gives each one a shape too. */
+.tone-ok > .v-head > .v-icon,
+.tone-ok > .v-value-line > * {
+  color: var(--done);
+}
+
+.tone-bad > .v-head > .v-icon,
+.tone-bad > .v-value-line > * {
+  color: var(--failed);
+}
+
+.tone-warn > .v-head > .v-icon,
+.tone-warn > .v-value-line > * {
+  color: var(--waiting);
+}
+
+.tone-running > .v-head > .v-icon,
+.tone-running > .v-value-line > * {
+  color: var(--running);
+}
+
+.tone-accent > .v-head > .v-icon,
+.tone-accent > .v-value-line > * {
+  color: var(--accent-text);
+}
+
+/* Links: an expert, a file or a URL. */
+.v-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.v-link .v-title {
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 3px;
+}
+
+.v-link:hover .v-title {
+  text-decoration-color: var(--accent-text);
+}
+
+.v-link svg {
+  flex: none;
+  color: var(--accent-text);
+}
+
+/* Collapsed details (<More>): the head folds them; a chevron at the end of the line. */
+.v-head.expandable,
+.v-tl-head.expandable {
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.v-head.expandable:focus-visible,
+.v-tl-head.expandable:focus-visible {
+  outline-offset: 2px;
+}
+
+.v-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.expandable:hover .v-chevron {
+  color: var(--text);
+}
+
+.v-more {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.v-more p {
+  margin: 0;
+}
+
+.v-card > .v-more {
+  margin-top: 4px;
+  font-size: 13.5px;
+}
+
+.has-icon > .v-more {
+  padding-left: 24px;
+}
+
+.v-more code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--fill);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.v-head-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.v-head-end > .v-meta,
+.v-head-end > .v-badge,
+.v-head-end > .v-chevron {
+  margin-left: 0;
+  padding-left: 0;
+}
+
+/* Quiet text on the right of a line: a time, a size, a location. */
+.v-meta {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font: 12px var(--mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.v-value-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.v-change {
+  font: 13px var(--mono);
+  color: var(--text-3);
+}
+
+.v-progress {
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.has-icon > .v-progress {
+  margin-left: 24px;
+}
+
+.v-progress > span {
+  display: block;
+  width: var(--p);
+  height: 100%;
+  border-radius: 2px;
+  color: var(--text-3);
+  background: currentColor;
+}
+
+.tone-ok > .v-progress > span {
+  color: var(--done);
+}
+
+.tone-bad > .v-progress > span {
+  color: var(--failed);
+}
+
+.tone-warn > .v-progress > span {
+  color: var(--waiting);
+}
+
+.tone-running > .v-progress > span {
+  color: var(--running);
+}
+
+.tone-accent > .v-progress > span {
+  color: var(--accent);
+}
+
+/* The quiet link at the end of a tree or timeline line (logout.ts:40), underlined only on hover. */
+.v-loc {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0 0 8px;
+  border: 0;
+  background: none;
+  font: 11.5px var(--mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.v-meta + .v-loc,
+.v-tl-head .v-loc + .v-chevron,
+.v-tl-head .v-meta + .v-chevron {
+  margin-left: 0;
+}
+
+.v-loc:hover,
+.v-tree-row.pressable:not([aria-expanded]):hover .v-loc {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 3px;
+}
+
+/* Trees: rows like the Files panel's tree; a row that does something gets its hover fill. */
+.v-tree {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.v-tree.boxed {
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.v-card > .v-children > .v-tree {
+  margin: 0 -8px;
+}
+
+.v-tree-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  min-width: 0;
+  padding: 0 8px 0 calc(4px + var(--d) * 16px);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* Indent guides under each ancestor's chevron. */
+.v-tree-row::before,
+.v-tree-more::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 11px;
+  width: calc(var(--d) * 16px);
+  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 16px);
+  pointer-events: none;
+}
+
+.v-tree-row.pressable {
+  cursor: pointer;
+}
+
+.v-tree-row.pressable:hover {
+  background: color-mix(in srgb, var(--fill) 70%, transparent);
+}
+
+.v-tree-row.pressable:focus-visible {
+  outline-offset: -2px;
+}
+
+.v-tree-chevron {
+  flex: none;
+  color: var(--text-3);
+}
+
+.v-tree-row.pressable:hover .v-tree-chevron {
+  color: var(--text);
+}
+
+.v-tree-space {
+  flex: none;
+  width: 14px;
+}
+
+.v-tree-noicon {
+  flex: none;
+  width: 15px;
+}
+
+.v-tree-row .v-icon {
+  color: var(--text-3);
+}
+
+.v-tree-title {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-tree-title code,
+.v-tl-head code,
+.v-tree-note code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.v-tree-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-tree-row .v-meta {
+  font-size: 11.5px;
+}
+
+.v-tree-more {
+  position: relative;
+  padding: 2px 8px 8px calc(4px + var(--d) * 16px + 41px);
+}
+
+.v-tree-node.tone-ok > .v-tree-row .v-icon {
+  color: var(--done);
+}
+
+.v-tree-node.tone-bad > .v-tree-row .v-icon {
+  color: var(--failed);
+}
+
+.v-tree-node.tone-warn > .v-tree-row .v-icon {
+  color: var(--waiting);
+}
+
+.v-tree-node.tone-running > .v-tree-row .v-icon {
+  color: var(--running);
+}
+
+.v-tree-node.tone-accent > .v-tree-row .v-icon {
+  color: var(--accent-text);
+}
+
+/* Timelines: a rail with a dot per item; items after the running one are hollow. */
+.visual {
+  --surface: var(--canvas);
+}
+
+.v-card {
+  --surface: var(--raised);
+}
+
+.v-tile {
+  --surface: color-mix(in srgb, var(--sunken) 55%, var(--raised));
+}
+
+.v-timeline {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.v-tl-item {
+  display: grid;
+  grid-template-columns: min(var(--when), 30%) 12px minmax(0, 1fr);
+  column-gap: 10px;
+}
+
+.v-timeline.no-when .v-tl-item {
+  grid-template-columns: 12px minmax(0, 1fr);
+}
+
+.v-timeline.no-when .v-tl-when {
+  display: none;
+}
+
+.v-tl-when {
+  font: 11.5px/21px var(--mono);
+  color: var(--text-3);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.v-tl-rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.v-tl-rail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--text-3) 45%, transparent);
+}
+
+.v-tl-item:first-child .v-tl-rail::before {
+  top: 10px;
+}
+
+.v-tl-item:last-child .v-tl-rail::before {
+  bottom: auto;
+  height: 10px;
+}
+
+.v-tl-item:only-child .v-tl-rail::before {
+  display: none;
+}
+
+.v-tl-dot {
+  position: relative;
+  margin-top: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-3);
+  box-shadow: 0 0 0 3px var(--surface);
+}
+
+.tone-ok > .v-tl-rail .v-tl-dot {
+  background: var(--done);
+}
+
+.tone-bad > .v-tl-rail .v-tl-dot {
+  background: var(--failed);
+}
+
+.tone-warn > .v-tl-rail .v-tl-dot {
+  background: var(--waiting);
+}
+
+.tone-running > .v-tl-rail .v-tl-dot {
+  background: var(--running);
+}
+
+.tone-accent > .v-tl-rail .v-tl-dot {
+  background: var(--accent);
+}
+
+.v-tl-item.later .v-tl-dot {
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1.5px var(--text-3),
+    0 0 0 3px var(--surface);
+}
+
+.v-tl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-bottom: 14px;
+}
+
+.v-tl-item:last-child .v-tl-body {
+  padding-bottom: 0;
+}
+
+.v-tl-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  min-height: 21px;
+}
+
+.v-tl-head .v-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 21px;
+}
+
+.v-tl-head .v-chevron {
+  align-self: center;
+}
+
+.v-tl-item.later .v-tl-head .v-title {
+  color: var(--text-2);
+}
+
+.v-tl-body > .v-text {
+  font-size: 13px;
+}
+
+.v-tl-body > .v-more {
+  margin-top: 4px;
+}
+
+.v-card > .v-children > .v-timeline {
+  margin-top: 4px;
+}
+
+/* Bars: label, bar, number; grey unless a tone means something. */
+.v-bars {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.v-bars-title {
+  grid-column: 1 / -1;
+  margin-bottom: 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.v-bars-title span {
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.v-bar-label {
+  max-width: 200px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.v-bar-fill {
+  flex: none;
+  width: calc((100% - 72px) * var(--f));
+  min-width: 2px;
+  height: 14px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-3) 38%, transparent);
+}
+
+.v-bar-value {
+  font: 12px var(--mono);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.v-bar.tone-ok .v-bar-fill {
+  background: var(--done);
+}
+
+.v-bar.tone-bad .v-bar-fill {
+  background: var(--failed);
+}
+
+.v-bar.tone-warn .v-bar-fill {
+  background: var(--waiting);
+}
+
+.v-bar.tone-running .v-bar-fill {
+  background: var(--running);
+}
+
+.v-bar.tone-accent .v-bar-fill {
+  background: var(--accent);
+}
+
+.v-bar.tone-ok .v-bar-value {
+  color: var(--done);
+}
+
+.v-bar.tone-bad .v-bar-value {
+  color: var(--failed);
+}
+
+@container visual (max-width: 420px) {
+  .v-bar-label {
+    max-width: 110px;
+  }
+}
+
+/* Images from the agent's folder: open full size in the Files panel. */
+.v-image {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.v-image-frame {
+  display: block;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--sunken);
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: zoom-in;
+  line-height: 0;
+}
+
+.v-image-frame img {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}
+
+.v-image figcaption {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+.v-image-missing {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--sunken);
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* Code excerpts: the transcript's code colours, line numbers from the file, marked lines tinted. */
+.v-code {
+  min-width: 0;
+  border-radius: 8px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.v-card > .v-children > .v-code,
+.v-more > .v-code {
+  margin-top: 2px;
+}
+
+.v-code-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  background: none;
+  box-shadow: inset 0 -1px 0 var(--line);
+  font-size: 12px;
+  color: var(--text-2);
+  text-align: left;
+}
+
+.v-code-head:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--fill) 50%, transparent);
+}
+
+.v-code-head svg {
+  color: var(--text-3);
+}
+
+.v-code-at {
+  color: var(--text-3);
+}
+
+.v-code-scroll {
+  overflow-x: auto;
+}
+
+.v-code-body {
+  position: relative;
+  display: flex;
+  min-width: max-content;
+  padding: 6px 0;
+  font: 12px/1.6 var(--mono);
+}
+
+.v-code-body pre {
+  position: relative;
+  margin: 0;
+  font: inherit;
+  background: none;
+  white-space: pre;
+}
+
+.v-code-gutter {
+  flex: none;
+  padding: 0 10px 0 12px;
+  text-align: right;
+  color: var(--text-3);
+  user-select: none;
+}
+
+.v-code-text {
+  flex: 1;
+  padding: 0 12px;
+  color: var(--text);
+}
+
+.v-code-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1.6em;
+  pointer-events: none;
+}
+
+.v-code-line.mark {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.v-code-line.add {
+  background: var(--diff-add);
+}
+
+.v-code-line.del {
+  background: var(--diff-del);
+}

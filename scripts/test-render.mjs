@@ -1,0 +1,261 @@
+// The shared renderer of visual blocks (src/visualrender.ts) on a light DOM (linkedom): what it draws, how it
+// folds, and that links leave it as events. Its look is checked in the browser; this checks its output.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseHTML } from 'linkedom';
+
+const { renderVisual, codeHtml, defaultLinkInfo } = await import('../src/visualrender.ts');
+const { VISUAL_ICONS } = await import('../src/visual.ts');
+const { VISUAL_ICON_SVG } = await import('../src/visualicons.ts');
+
+const dom = () => parseHTML('<!doctype html><html><body></body></html>');
+const draw = (markup, options = {}) => {
+  const { document, window } = dom();
+  const fig = renderVisual(markup, { block: true, document, ...options });
+  document.body.append(fig);
+  return { fig, document, window };
+};
+const click = (el, window) => el.dispatchEvent(new window.Event('click', { bubbles: true, cancelable: true }));
+const classes = (fig, sel) => [...fig.querySelectorAll(sel)].map((n) => n.className);
+
+test('every icon the markup may name has its SVG', () => {
+  for (const name of VISUAL_ICONS) assert.ok(VISUAL_ICON_SVG[name], name);
+  for (const name of ['chevron-right', 'arrow-up-right', 'file-code']) assert.ok(VISUAL_ICON_SVG[name], name);
+});
+
+test('cards in an arrowed row: boxes, arrows with labels, icons, tone icons, repo hue, badge and meta', () => {
+  const { fig } = draw(`<Row arrows>
+  <Card title="Browser" icon="globe" meta="client">Sends the \`token\` header.</Card>
+  <Card title="Server" repo="api" badge="Recommended" tone="accent" arrow="forwards" />
+  <Card title="Auth" tone="ok" arrow="checks" />
+</Row>`);
+  assert.equal(fig.className, 'visual bare');
+  assert.deepEqual(classes(fig, '.v-flow-row > *'), ['v-flow-cell', 'v-arrow right labelled', 'v-flow-cell', 'v-arrow right labelled', 'v-flow-cell']);
+  assert.deepEqual([...fig.querySelectorAll('.v-arrow-label')].map((n) => n.textContent), ['forwards', 'checks']);
+  assert.deepEqual(classes(fig, '.v-flow-cell > *'), ['v-card has-icon', 'v-card tone-accent', 'v-card tone-ok has-icon']);
+  assert.match(fig.querySelector('.v-card svg').getAttribute('class'), /lucide-globe v-icon/);
+  // A tone without an icon gets one, so it never rests on colour alone.
+  assert.match(fig.querySelectorAll('.v-card')[2].querySelector('svg').getAttribute('class'), /lucide-circle-check/);
+  assert.equal(fig.querySelector('.v-text').innerHTML, 'Sends the <code>token</code> header.');
+  const repo = fig.querySelector('.v-repo');
+  assert.equal(repo.textContent, 'api');
+  assert.match(repo.getAttribute('data-hue'), /^[0-5]$/);
+  assert.equal(fig.querySelector('.v-badge').textContent, 'Recommended');
+  assert.equal(fig.querySelector('.v-meta').textContent, 'client');
+});
+
+test('a branch: a plain row after a sibling in an arrowed column gets a stem and an arrow per child', () => {
+  const { fig } = draw(`<Column arrows>
+  <Card title="Requests" value="1.2k" change="+3%" tone="ok" />
+  <Row>
+    <Card title="Hits" value="81%" progress="81" arrow="hit" />
+    <Card title="Errors" value="12" arrow="miss" />
+  </Row>
+</Column>`);
+  assert.deepEqual(classes(fig, '.v-column > *'), ['v-card tone-ok value has-icon', 'v-stem', 'v-branch']);
+  assert.equal(fig.querySelectorAll('.v-branch-cell > .v-arrow.down').length, 2);
+  assert.equal(fig.querySelector('.v-change').textContent, '+3%');
+  const bar = fig.querySelector('.v-progress');
+  assert.equal(bar.getAttribute('aria-valuenow'), '81');
+  assert.equal(bar.firstElementChild.style.getPropertyValue('--p'), '81%');
+});
+
+test('cards inside a card: one-line rows, and tiles for those with a body', () => {
+  const { fig } = draw(`<Card title="Findings">
+  <Card title="Expiry is checked" tone="ok" />
+  <Card title="No skew" tone="warn">Fails on a slow clock.</Card>
+</Card>`);
+  assert.deepEqual(classes(fig, '.v-children > *'), ['v-item tone-ok has-icon', 'v-item v-tile tone-warn has-icon']);
+});
+
+test('More opens and closes in place under the title', () => {
+  const { fig, window } = draw('<Card title="Server">Routes.<More>Why: `check` reads the token.</More></Card>');
+  const head = fig.querySelector('.v-head');
+  assert.equal(head.getAttribute('role'), 'button');
+  assert.equal(head.getAttribute('aria-expanded'), 'false');
+  assert.equal(fig.querySelector('.v-more'), null);
+  click(head, window);
+  assert.equal(head.getAttribute('aria-expanded'), 'true');
+  assert.match(fig.querySelector('.v-chevron').getAttribute('class'), /\bopen\b/);
+  assert.equal(fig.querySelector('.v-card > .v-more p').innerHTML, 'Why: <code>check</code> reads the token.');
+  click(head, window);
+  assert.equal(fig.querySelector('.v-more'), null);
+});
+
+test('trees fold, say how many items a folded row hides, and open links on leaves', () => {
+  const events = [];
+  const { fig, window } = draw(
+    `<Tree>
+  <Item title="src" icon="folder">
+    <Item title="auth.ts" link="file:src/auth.ts:4">the check</Item>
+    <Item title="jwt" collapsed><Item title="verify.ts" /><Item title="sign.ts" /></Item>
+  </Item>
+</Tree>`,
+    { host: { onEvent: (e) => (events.push(e), true) } },
+  );
+  const jwt = [...fig.querySelectorAll('.v-tree-node')].find((n) => n.querySelector('.v-tree-title').textContent === 'jwt');
+  const row = jwt.querySelector('.v-tree-row');
+  assert.equal(jwt.getAttribute('aria-expanded'), 'false');
+  assert.equal(jwt.querySelector('.v-tree-hidden').textContent, '2 items');
+  assert.equal(jwt.querySelector('[role="group"]'), null);
+  click(row, window);
+  assert.equal(jwt.getAttribute('aria-expanded'), 'true');
+  assert.equal(jwt.querySelector('.v-tree-hidden'), null);
+  assert.equal(jwt.querySelectorAll('[role="group"] > .v-tree-node').length, 2);
+  // The leaf with a link: the row opens it, and the location shows on the right.
+  const leaf = [...fig.querySelectorAll('.v-tree-row')].find((r) => r.querySelector('.v-tree-title').textContent === 'auth.ts');
+  assert.equal(leaf.querySelector('.v-loc').textContent, 'auth.ts:4');
+  click(leaf, window);
+  assert.deepEqual(events, [{ type: 'link', link: 'file:src/auth.ts:4' }]);
+});
+
+test('timelines: when on the left, items after the running one still to come', () => {
+  const { fig } = draw('<Timeline><Item title="Issued" when="10:02" tone="ok" /><Item title="Check" when="10:03" tone="running" /><Item title="Ends" when="11:02" /></Timeline>');
+  assert.deepEqual(classes(fig, '.v-tl-item'), ['v-tl-item tone-ok', 'v-tl-item tone-running', 'v-tl-item later']);
+  assert.equal(fig.querySelector('.v-timeline').style.getPropertyValue('--when'), '6ch');
+});
+
+test('bars scale to the largest value and show the unit', () => {
+  const { fig } = draw('<Bars unit="ms"><Bar label="a" value="4" /><Bar label="b" value="2" tone="accent" /></Bars>');
+  const bars = fig.querySelectorAll('.v-bar');
+  assert.equal(bars[0].style.getPropertyValue('--f'), '1');
+  assert.equal(bars[1].style.getPropertyValue('--f'), '0.5');
+  assert.equal(bars[1].className, 'v-bar tone-accent');
+  assert.equal(bars[1].querySelector('.v-bar-value').textContent, '2 ms');
+});
+
+test('links leave the renderer as events; the host says how they read', () => {
+  const events = [];
+  const host = {
+    describeLink: (link) => (link === 'expert:ghost' ? null : defaultLinkInfo(link)),
+    onEvent: (e) => {
+      events.push(e.link);
+      return !e.link.startsWith('http');
+    },
+  };
+  const { fig, window } = draw(
+    `<Column>
+  <Card title="File" link="file:src/a.ts:3" />
+  <Card title="Expert" link="expert:auth" />
+  <Card title="Ghost" link="expert:ghost" />
+  <Card title="Web" link="https://example.com/x" />
+</Column>`,
+    { host },
+  );
+  const links = fig.querySelectorAll('.v-link');
+  assert.equal(links.length, 3, 'an expert the host does not know is plain text');
+  assert.equal(links[0].tagName, 'BUTTON');
+  assert.equal(links[0].getAttribute('title'), 'src/a.ts:3');
+  assert.equal(links[2].tagName, 'A');
+  assert.equal(links[2].getAttribute('href'), 'https://example.com/x');
+  assert.equal(links[2].getAttribute('target'), '_blank');
+  for (const l of links) click(l, window);
+  assert.deepEqual(events, ['file:src/a.ts:3', 'expert:auth', 'https://example.com/x']);
+  // A web link the host doesn't handle keeps its own navigation; one it handles doesn't.
+  const web = new window.Event('click', { bubbles: true, cancelable: true });
+  links[2].dispatchEvent(web);
+  assert.equal(web.defaultPrevented, false);
+  const file = new window.Event('click', { bubbles: true, cancelable: true });
+  links[0].dispatchEvent(file);
+});
+
+const excerpt = `<Code file="src/auth.ts" line="4" mark="7-8">
+  export function check(token: string): string | null {
+    const claims = verify(token);
+    if (!claims) return null;
+    if (claims.exp < Date.now() / 1000) {
+      return null; // expired
+    }
+    return claims.sub;
+</Code>`;
+const authFile = `import { verify } from './jwt';
+
+/* Checks a session token
+export function check(token: string): string | null {
+  const claims = verify(token);
+  if (!claims) return null;
+  if (claims.exp < Date.now() / 1000) {
+    return null; // expired
+  }
+  return claims.sub;
+}
+`;
+
+test('code: the file name opens it at the first mark, numbers from the file, marked lines tinted', () => {
+  const events = [];
+  const { fig, window } = draw(excerpt, { host: { onEvent: (e) => (events.push(e.link), true) } });
+  const head = fig.querySelector('.v-code-head');
+  assert.equal(head.textContent, 'auth.ts:4');
+  click(head, window);
+  assert.deepEqual(events, ['file:src/auth.ts:7']);
+  assert.equal(fig.querySelector('.v-code-gutter').textContent, '4\n5\n6\n7\n8\n9\n10');
+  assert.deepEqual([...fig.querySelectorAll('.v-code-line')].map((l) => l.style.top), ['calc(6px + 3 * 1.6em)', 'calc(6px + 4 * 1.6em)']);
+  assert.equal(fig.querySelector('.v-code-text').textContent.split('\n')[0], 'export function check(token: string): string | null {');
+});
+
+test('code is highlighted by the host, in context once the file is read; baked lines win', async () => {
+  // A stand-in highlighter: wraps each line, and marks lines inside a /* comment.
+  const highlight = (text) => {
+    let inComment = false;
+    return text
+      .split('\n')
+      .map((l) => {
+        if (l.includes('/*')) inComment = true;
+        const out = inComment ? `<span class="hljs-comment">${l}</span>` : `<span>${l}</span>`;
+        if (l.includes('*/')) inComment = false;
+        return out;
+      })
+      .join('\n');
+  };
+  const { fig } = draw(excerpt, { host: { highlight, loadFile: async () => authFile } });
+  const text = fig.querySelector('.v-code-text');
+  assert.equal(text.className, 'v-code-text hljs');
+  assert.doesNotMatch(text.innerHTML, /hljs-comment/, 'the excerpt alone: no comment');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.match(text.innerHTML, /^<span class="hljs-comment">export function check/, 'in context: the unclosed comment above colours it');
+
+  const { fig: baked } = draw(excerpt, { host: { highlight, codeHtml: () => '<b>baked</b>' } });
+  assert.equal(baked.querySelector('.v-code-text').innerHTML, '<b>baked</b>');
+});
+
+test('codeHtml uses the file only when it still has the excerpt at its line', () => {
+  const highlight = (text) => text.replace(/^(.*)$/gm, '<i>$1</i>');
+  const code = { type: 'code', code: 'a\n  b', start: 2, file: 'x.ts', mark: [], line: 1 };
+  // In context: the file is highlighted whole, then the excerpt's lines are cut out and dedented.
+  assert.equal(codeHtml(code, highlight, 'zero\n  a\n    b\n'), '<i>a</i>\n<i>  b</i>');
+  // The file changed: the excerpt alone.
+  assert.equal(codeHtml(code, highlight, 'zero\nchanged\n'), '<i>a</i>\n<i>  b</i>');
+  assert.equal(codeHtml({ ...code, lang: 'diff' }, highlight, null), null);
+  assert.equal(codeHtml(code, undefined, null), null);
+});
+
+test('images come from the host; without a URL they say they can\'t be shown', async () => {
+  const { fig } = draw('<Image src="file:shots/a.png" caption="The panel" />', { host: { imageUrl: async () => '/raw/a.png' } });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(fig.querySelector('.v-image-frame img').getAttribute('src'), '/raw/a.png');
+  assert.equal(fig.querySelector('.v-image figcaption').textContent, 'The panel');
+  const { fig: none } = draw('<Image src="file:shots/a.png" />');
+  assert.equal(none.querySelector('.v-image-missing').textContent, "shots/a.png can't be shown.");
+});
+
+test('broken blocks: Drawing… while the turn runs, then what can be drawn with the Source toggle', () => {
+  const broken = '<Column><Card title="Fine" /><Frobnicate /></Column>';
+  assert.equal(draw(broken, { live: true }).fig.textContent, 'Drawing…');
+  const { fig, window } = draw(broken);
+  assert.equal(fig.className, 'visual');
+  assert.equal(fig.querySelector('.visual-head .visual-broken').textContent, "Couldn't draw part of this");
+  assert.match(fig.querySelector('.visual-head .visual-broken').getAttribute('title'), /Frobnicate/);
+  const toggle = fig.querySelector('.visual-toggle');
+  assert.equal(toggle.className, 'visual-toggle shown');
+  click(toggle, window);
+  assert.equal(toggle.textContent, 'Visual');
+  assert.equal(fig.querySelector('.visual-source').textContent, broken);
+  assert.equal(fig.querySelector('.visual-body'), null);
+  click(toggle, window);
+  assert.ok(fig.querySelector('.visual-body'));
+  // An old show_visual call (not a block) with errors shows only its source.
+  const { document } = dom();
+  const old = renderVisual('<Card title="x" colour="red" />', { title: 'Old', document });
+  assert.match(old.textContent, /could not be drawn/);
+  assert.equal(old.querySelector('.visual-title').textContent, 'Old');
+});
