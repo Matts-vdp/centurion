@@ -27,7 +27,7 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 
 A tree of what is touched, new parts in the accent, with a few words per file:
 
-```visual
+```visual id=touched
 <Tree>
   <Item icon="folder" title="src/">
     <Item icon="file-code" title="pages.ts" tone="accent" meta="new">Serves pages on a second origin</Item>
@@ -38,7 +38,7 @@ A tree of what is touched, new parts in the accent, with a few words per file:
 
 The steps as a Timeline, one line each, with where and when it's done in the note; the step in progress `tone="running"`:
 
-```visual
+```visual id=steps
 <Timeline>
   <Item when="1" title="Tool and checks" note="src/display.ts · done when the checks catch a boxed paragraph" />
   <Item when="2" title="The Page panel" note="ui/src/PagePanel.tsx · can run with 3" />
@@ -48,7 +48,7 @@ The steps as a Timeline, one line each, with where and when it's done in the not
 
 Before and after side by side, when the structure changes:
 
-```visual
+```visual id=origins
 <Row>
   <Card title="Before">
     <Card icon="server" title="UI and pages on one origin" />

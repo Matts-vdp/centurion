@@ -248,27 +248,51 @@ const TONE_ICON: Partial<Record<VisualTone, VisualIcon>> = {
   running: 'loader',
 };
 
+/** What a visual needs from the transcript: links to experts and files. */
+export type VisualCtx = Ctx;
+
 /**
- * A show_visual call, drawn from its markup (docs/visuals-research.md). The look comes from the renderer:
- * cards that sit in a row or column get a hairline box, cards inside a card are rows without one, trees and
- * timelines are lines, and colour only comes from tone and repo.
+ * A visual, drawn from its markup (docs/visuals-research.md, docs/visual-blocks-plan.md). The look comes from the
+ * renderer: cards that sit in a row or column get a hairline box, cards inside a card are rows without one, trees
+ * and timelines are lines, and colour only comes from tone and repo.
+ *
+ * `block`: a ```visual block in the reply, parsed leniently. While its turn runs (`live`), a block with errors
+ * shows "Drawing…", since the Stop hook's fix may still replace it; after the turn it draws what it can, with a
+ * note and the source a click away. Without `block` (an old show_visual call) a broken visual shows its source.
  */
-export function VisualView({ title, markup, ...ctx }: { title?: string; markup: string } & Ctx) {
-  const parsed = useMemo(() => parseVisual(markup), [markup]);
+export function VisualView({ title, markup, block = false, live = false, ...ctx }: { title?: string; markup: string; block?: boolean; live?: boolean } & Ctx) {
+  const parsed = useMemo(() => parseVisual(markup, { lenient: block }), [markup, block]);
   const [source, setSource] = useState(false);
   const broken = parsed.errors.length > 0;
+  if (block && broken && live) {
+    return (
+      <figure className="visual">
+        <div className="visual-drawing">Drawing…</div>
+      </figure>
+    );
+  }
+  // A block draws what it can; a broken tool call (or a block with nothing left to draw) shows its source.
+  const partial = block && broken && parsed.nodes.length > 0;
+  const sourceOnly = broken && !partial;
+  // A block has no title line: its Source toggle sits in the space above it.
+  const bare = block && !title && !broken;
   return (
-    <figure className="visual">
+    <figure className={`visual${bare ? ' bare' : ''}`}>
       <figcaption className="visual-head">
         {title && <span className="visual-title">{title}</span>}
-        {!broken && (
-          <button className="visual-toggle" aria-pressed={source} onClick={() => setSource((s) => !s)}>
+        {partial && (
+          <span className="visual-broken" title={parsed.errors.map((e) => `line ${e.line}: ${e.message}`).join('\n')}>
+            Couldn't draw part of this
+          </span>
+        )}
+        {!sourceOnly && (
+          <button className={`visual-toggle${partial ? ' shown' : ''}`} aria-pressed={source} onClick={() => setSource((s) => !s)}>
             {source ? 'Visual' : 'Source'}
           </button>
         )}
       </figcaption>
-      {broken && <div className="visual-broken">This visual could not be drawn; here is its source.</div>}
-      {source || broken ? (
+      {sourceOnly && <div className="visual-broken">This visual could not be drawn; here is its source.</div>}
+      {source || sourceOnly ? (
         <pre className="code-plain visual-source">{markup}</pre>
       ) : (
         <div className="visual-body">

@@ -1,9 +1,9 @@
 /**
- * Visual markup: the small JSX-like language agents use with `show_visual` (docs/visuals-research.md).
- * Boxes (Row, Column, Card), lines (Tree and Timeline with Item), details (More), Code, Bars and Image:
+ * Visual markup: the small JSX-like language agents write in ```visual blocks in their replies (docs/visuals-research.md,
+ * docs/visual-blocks-plan.md). Boxes (Row, Column, Card), lines (Tree and Timeline with Item), details (More), Code, Bars and Image:
  * string attributes and flags, text inside elements. It is parsed into a tree and drawn by the UI's own
- * components; nothing is ever run or inserted as HTML. Used by the tool (to return errors to the agent) and
- * by the UI (to draw it), so this module has no Node or DOM dependencies.
+ * components; nothing is ever run or inserted as HTML. Used by the Stop hook (strict, to return errors to the agent) and
+ * by the UI (lenient, to draw it), so this module has no Node or DOM dependencies.
  */
 
 /** Lucide icon names (kebab case) an agent may use. The UI maps each to its component. */
@@ -251,7 +251,9 @@ const MAX_ISSUES = 12;
 type Attr = { value: string | true; line: number };
 type Text = { text: string; line: number };
 type RawCode = { raw: string; line: number };
-type Raw = { type: ElementType; attrs: Map<string, Attr>; children: (Raw | Text | RawCode)[]; line: number };
+/** `unknown`: an element that isn't one (its tag name), drawn as a plain card. */
+type Raw = { type: ElementType; unknown?: string; attrs: Map<string, Attr>; children: (Raw | Text | RawCode)[]; line: number };
+const tagOf = (raw: Raw) => raw.unknown ?? ELEMENTS[raw.type];
 
 class Scanner {
   pos = 0;
@@ -318,8 +320,13 @@ export function splitFileLink(link: string): { path: string; line?: number } {
   return m ? { path: m[1], line: Number(m[2]) } : { path: p };
 }
 
-/** Parse visual markup. Never throws. */
-export function parseVisual(markup: string): VisualParse {
+/**
+ * Parse visual markup. Never throws. Strict by default, for checking: every issue is an error. `lenient`, for
+ * drawing: small flaws are repaired without a word (unknown attributes dropped, long values cut with an ellipsis,
+ * a tag left open closed at the end of its parent, an unknown icon or tone left out), and `errors` holds only
+ * what could not be drawn as written: dropped elements or text, an unknown element (drawn as a plain card).
+ */
+export function parseVisual(markup: string, options: { lenient?: boolean } = {}): VisualParse {
   const errors: VisualIssue[] = [];
   const warnings: VisualIssue[] = [];
   const err = (line: number, message: string) => {
@@ -327,6 +334,11 @@ export function parseVisual(markup: string): VisualParse {
   };
   const warn = (line: number, message: string) => {
     if (warnings.length < MAX_ISSUES) warnings.push({ line, message });
+  };
+  const lenient = options.lenient === true;
+  /** An issue lenient mode repairs: an error when checking, nothing when drawing. */
+  const flaw = (line: number, message: string) => {
+    if (!lenient) err(line, message);
   };
 
   // ---------- tags into a raw tree ----------
@@ -357,17 +369,23 @@ export function parseVisual(markup: string): VisualParse {
       let name = '';
       while (/[A-Za-z0-9_.-]/.test(s.peek())) name += s.next();
       const type = elementType(name);
-      if (!type) err(line, `<${name}> is not an element; use ${ELEMENT_LIST}.`);
+      if (!type && !closing) err(line, `<${name}> is not an element; use ${ELEMENT_LIST}.`);
 
       if (closing) {
         s.skipSpace();
         if (s.peek() === '>') s.next();
-        else err(line, `</${name}> is missing its ">".`);
-        if (!type) continue;
+        else flaw(line, `</${name}> is missing its ">".`);
+        if (!type) {
+          // An unknown element, drawn as a card, closes by its own name (its opening tag was reported).
+          const at = stack.findLastIndex((r, i) => i > 0 && r.unknown === name);
+          if (at > 0) stack.length = at;
+          else err(line, `</${name}> is not an element; use ${ELEMENT_LIST}.`);
+          continue;
+        }
         const open = stack.length > 1 ? stack[stack.length - 1] : null;
-        if (!open) err(line, `</${ELEMENTS[type]}> has no matching opening tag.`);
-        else if (open.type !== type) {
-          err(line, `</${ELEMENTS[type]}> closes <${ELEMENTS[open.type]}> from line ${open.line}; close that one first.`);
+        if (!open) flaw(line, `</${ELEMENTS[type]}> has no matching opening tag.`);
+        else if (open.type !== type || open.unknown) {
+          flaw(line, `</${ELEMENTS[type]}> closes <${tagOf(open)}> from line ${open.line}; close that one first.`);
           // Recover: pop up to a matching element if there is one.
           const at = stack.findLastIndex((r, i) => i > 0 && r.type === type);
           if (at > 0) stack.length = at;
@@ -397,7 +415,7 @@ export function parseVisual(markup: string): VisualParse {
         let key = '';
         while (/[A-Za-z0-9_:-]/.test(s.peek())) key += s.next();
         if (!key) {
-          err(attrLine, `Unexpected "${s.peek()}" in <${name}>. Attributes look like title="Text"; flags like arrows stand alone.`);
+          flaw(attrLine, `Unexpected "${s.peek()}" in <${name}>. Attributes look like title="Text"; flags like arrows stand alone.`);
           // Skip to the end of the tag.
           while (!s.done && s.peek() !== '>') s.next();
           if (!s.done) s.next();
@@ -433,7 +451,7 @@ export function parseVisual(markup: string): VisualParse {
             else if (t === 'false') value = 'false';
             else if (/^-?\d+(\.\d+)?$/.test(t)) value = t;
             else if (/^(["'`])[\s\S]*\1$/.test(t)) value = t.slice(1, -1);
-            else err(attrLine, `${key}={${t}} is code; write ${key}="text" instead.`);
+            else flaw(attrLine, `${key}={${t}} is code; write ${key}="text" instead.`);
           } else {
             let v = '';
             while (!s.done && !/[\s>]/.test(s.peek()) && !s.startsWith('/>')) v += s.next();
@@ -441,11 +459,10 @@ export function parseVisual(markup: string): VisualParse {
             warn(attrLine, `Put the value of ${key} in quotes: ${key}="${v}".`);
           }
         }
-        if (attrs.has(key)) err(attrLine, `${key} appears twice on <${name}>.`);
+        if (attrs.has(key)) flaw(attrLine, `${key} appears twice on <${name}>.`);
         attrs.set(key, { value, line: attrLine });
       }
-      if (!type) continue;
-      const raw: Raw = { type, attrs, children: [], line };
+      const raw: Raw = type ? { type, attrs, children: [], line } : { type: 'card', unknown: name, attrs, children: [], line };
       stack[stack.length - 1].children.push(raw);
       if (type === 'code' && !selfClosing) {
         // Everything up to </Code> is the code itself, taken literally.
@@ -456,7 +473,7 @@ export function parseVisual(markup: string): VisualParse {
         while (s.pos < stop) body += s.next();
         raw.children.push({ raw: body, line: codeLine });
         if (end) for (let i = 0; i < end[0].length; i++) s.next();
-        else err(line, `<Code> from line ${line} is never closed; end the code with </Code>.`);
+        else flaw(line, `<Code> from line ${line} is never closed; end the code with </Code>.`);
         continue;
       }
       if (!selfClosing) stack.push(raw);
@@ -466,60 +483,65 @@ export function parseVisual(markup: string): VisualParse {
     text += s.next();
   }
   flushText();
-  for (const open of stack.slice(1).reverse()) err(open.line, `<${ELEMENTS[open.type]}> from line ${open.line} is never closed.`);
+  for (const open of stack.slice(1).reverse()) flaw(open.line, `<${tagOf(open)}> from line ${open.line} is never closed.`);
 
   // ---------- raw tree into nodes, with checks ----------
   let count = 0;
   const counted = (raw: Raw) => {
     count++;
-    if (count === VISUAL_LIMITS.elements + 1) err(raw.line, `More than ${VISUAL_LIMITS.elements} elements; keep a visual small and split it, or use Mermaid.`);
+    if (count === VISUAL_LIMITS.elements + 1) flaw(raw.line, `More than ${VISUAL_LIMITS.elements} elements; keep a visual small and split it, or use Mermaid.`);
   };
 
   const checkAttrs = (raw: Raw) => {
+    if (raw.unknown) return;
     const allowed = ATTRS[raw.type];
     for (const [key, a] of raw.attrs) {
       if (allowed.includes(key)) continue;
-      if (key === 'when' && raw.type === 'card') err(a.line, 'when belongs on an <Item> in a <Timeline>, not on a Card.');
-      else if (allowed.length === 0) err(a.line, `<${ELEMENTS[raw.type]}> takes no attributes.`);
-      else err(a.line, `<${ELEMENTS[raw.type]}> has no attribute ${key}; it takes ${allowed.join(', ')}.`);
+      if (key === 'when' && raw.type === 'card') flaw(a.line, 'when belongs on an <Item> in a <Timeline>, not on a Card.');
+      else if (allowed.length === 0) flaw(a.line, `<${ELEMENTS[raw.type]}> takes no attributes.`);
+      else flaw(a.line, `<${ELEMENTS[raw.type]}> has no attribute ${key}; it takes ${allowed.join(', ')}.`);
     }
   };
   const str = (raw: Raw, key: string, max?: number): string | undefined => {
     const a = raw.attrs.get(key);
     if (!a) return undefined;
     if (a.value === true) {
-      err(a.line, `${key} needs a value: ${key}="…".`);
+      flaw(a.line, `${key} needs a value: ${key}="…".`);
       return undefined;
     }
     const v = a.value.replace(/\s+/g, ' ').trim();
     if (!v) return undefined;
-    if (max && v.length > max) err(a.line, `${key} "${v.slice(0, 28)}…" is ${v.length} characters; keep it under ${max}.`);
+    if (max && v.length > max) {
+      flaw(a.line, `${key} "${v.slice(0, 28)}…" is ${v.length} characters; keep it under ${max}.`);
+      return `${v.slice(0, max - 1).trimEnd()}…`;
+    }
     return v;
   };
   const flag = (raw: Raw, key: string): boolean => {
     const a = raw.attrs.get(key);
     if (!a) return false;
-    if (a.value !== true && a.value !== 'true' && a.value !== 'false') err(a.line, `${key} is a flag: write it on its own, like <${ELEMENTS[raw.type]} ${key}>.`);
+    if (a.value !== true && a.value !== 'true' && a.value !== 'false') flaw(a.line, `${key} is a flag: write it on its own, like <${ELEMENTS[raw.type]} ${key}>.`);
     return a.value !== 'false';
   };
   const iconOf = (raw: Raw): VisualIcon | undefined => {
     const name = str(raw, 'icon');
     if (!name) return undefined;
     if ((VISUAL_ICONS as readonly string[]).includes(name)) return name as VisualIcon;
-    err(raw.attrs.get('icon')!.line, `icon "${name}" is not in the icon list.`);
+    flaw(raw.attrs.get('icon')!.line, `icon "${name}" is not in the icon list.`);
     return undefined;
   };
   const toneOf = (raw: Raw): VisualTone | undefined => {
     const name = str(raw, 'tone');
     if (!name) return undefined;
     if ((VISUAL_TONES as readonly string[]).includes(name)) return name as VisualTone;
-    err(raw.attrs.get('tone')!.line, `tone "${name}" is unknown; use ${VISUAL_TONES.join(', ')}.`);
+    flaw(raw.attrs.get('tone')!.line, `tone "${name}" is unknown; use ${VISUAL_TONES.join(', ')}.`);
     return undefined;
   };
   const linkOf = (raw: Raw): string | undefined => {
     const link = str(raw, 'link');
     if (link && !/^(expert:.+|file:.+|https?:\/\/\S+)$/.test(link)) {
-      err(raw.attrs.get('link')!.line, `link "${link}" must be expert:<name>, file:<path> (or file:<path>:<line>) or an http(s) URL.`);
+      flaw(raw.attrs.get('link')!.line, `link "${link}" must be expert:<name>, file:<path> (or file:<path>:<line>) or an http(s) URL.`);
+      return undefined;
     }
     return link;
   };
@@ -538,7 +560,10 @@ export function parseVisual(markup: string): VisualParse {
   const bodyOf = (raw: Raw, what: string, max: number): string | undefined => {
     const texts = textsOf(raw);
     const body = texts.map((t) => t.text).join(' ').replace(/\s+/g, ' ').trim();
-    if (body.length > max) err(texts[0].line, `The text of ${what} is ${body.length} characters; keep it under ${max}.`);
+    if (body.length > max) {
+      flaw(texts[0].line, `The text of ${what} is ${body.length} characters; keep it under ${max}.`);
+      return `${body.slice(0, max - 1).trimEnd()}…`;
+    }
     return body || undefined;
   };
   const misplaced = (raw: Raw, where: string) => {
@@ -562,17 +587,17 @@ export function parseVisual(markup: string): VisualParse {
         }
       } else if ('type' in c) {
         if (c.type === 'code') parts.push(convertCode(c, false));
-        else err(c.line, `<More> holds text and <Code> only; <${ELEMENTS[c.type]}> can't go in it.`);
+        else err(c.line, `<More> holds text and <Code> only; <${tagOf(c)}> can't go in it.`);
       }
     }
-    if (length > VISUAL_LIMITS.more) err(raw.line, `The text in <More> is ${length} characters; keep it under ${VISUAL_LIMITS.more}.`);
-    if (parts.length === 0) err(raw.line, '<More> is empty.');
+    if (length > VISUAL_LIMITS.more) flaw(raw.line, `The text in <More> is ${length} characters; keep it under ${VISUAL_LIMITS.more}.`);
+    if (parts.length === 0) flaw(raw.line, '<More> is empty.');
     return { parts };
   };
   /** The one <More> of a Card or Item, if any. */
   const moreOf = (raw: Raw): VisualMore | undefined => {
     const mores = elementsOf(raw).filter((c) => c.type === 'more');
-    if (mores.length > 1) err(mores[1].line, `<${ELEMENTS[raw.type]}> from line ${raw.line} has more than one <More>; use one.`);
+    if (mores.length > 1) flaw(mores[1].line, `<${ELEMENTS[raw.type]}> from line ${raw.line} has more than one <More>; use one.`);
     return mores.length ? convertMore(mores[0]) : undefined;
   };
 
@@ -581,23 +606,23 @@ export function parseVisual(markup: string): VisualParse {
     checkAttrs(raw);
     const body = raw.children.find((c): c is RawCode => 'raw' in c);
     const code = body ? dedent(body.raw) : '';
-    if (!code.trim()) err(raw.line, '<Code> is empty; put the code between <Code> and </Code>.');
+    if (!code.trim()) flaw(raw.line, '<Code> is empty; put the code between <Code> and </Code>.');
     const lines = code.split('\n').length;
-    if (lines > VISUAL_LIMITS.codeLines) err(raw.line, `<Code> has ${lines} lines; show at most ${VISUAL_LIMITS.codeLines} (the lines that matter).`);
+    if (lines > VISUAL_LIMITS.codeLines) flaw(raw.line, `<Code> has ${lines} lines; show at most ${VISUAL_LIMITS.codeLines} (the lines that matter).`);
     const fileAttr = str(raw, 'file');
     const file = fileAttr?.replace(/^file:/, '').trim() || undefined;
     let start: number | undefined;
     const lineAttr = str(raw, 'line');
     if (lineAttr !== undefined) {
       if (/^\d+$/.test(lineAttr) && Number(lineAttr) > 0) start = Number(lineAttr);
-      else err(raw.attrs.get('line')!.line, `line="${lineAttr}" must be the file's line number of the first line, like line="40".`);
+      else flaw(raw.attrs.get('line')!.line, `line="${lineAttr}" must be the file's line number of the first line, like line="40".`);
       if (!file) warn(raw.attrs.get('line')!.line, 'line numbers the code, but without file="…" the user can\'t open it.');
     }
     let mark: number[] = [];
     const markAttr = str(raw, 'mark');
     if (markAttr !== undefined) {
       const parsed = parseMark(markAttr);
-      if (!parsed) err(raw.attrs.get('mark')!.line, `mark="${markAttr}" must be line numbers like "42", "42-44" or "40, 43".`);
+      if (!parsed) flaw(raw.attrs.get('mark')!.line, `mark="${markAttr}" must be line numbers like "42", "42-44" or "40, 43".`);
       else {
         const first = start ?? 1;
         const outside = parsed.filter((n) => n < first || n >= first + lines);
@@ -607,20 +632,20 @@ export function parseVisual(markup: string): VisualParse {
         mark = parsed.filter((n) => !outside.includes(n));
       }
     }
-    for (const c of elementsOf(raw)) err(c.line, `<Code> can't hold other elements.`);
+    for (const c of elementsOf(raw)) flaw(c.line, `<Code> can't hold other elements.`);
     return { type: 'code', code, lang: str(raw, 'lang'), file, start, mark, arrow: arrowOf(raw, incoming), line: raw.line };
   };
 
   const convertItem = (raw: Raw, depth: number, inTimeline: boolean): VisualItem => {
     counted(raw);
     checkAttrs(raw);
-    if (depth === VISUAL_LIMITS.treeDepth + 1) err(raw.line, `The tree is more than ${VISUAL_LIMITS.treeDepth} levels deep; flatten it.`);
+    if (depth === VISUAL_LIMITS.treeDepth + 1) flaw(raw.line, `The tree is more than ${VISUAL_LIMITS.treeDepth} levels deep; flatten it.`);
     const title = str(raw, 'title', VISUAL_LIMITS.title);
-    if (!title) err(raw.line, '<Item> needs a title="…".');
+    if (!title) flaw(raw.line, '<Item> needs a title="…".');
     const when = str(raw, 'when', VISUAL_LIMITS.badge);
-    if (when && !inTimeline) err(raw.attrs.get('when')!.line, 'when only works on an <Item> in a <Timeline>.');
+    if (when && !inTimeline) flaw(raw.attrs.get('when')!.line, 'when only works on an <Item> in a <Timeline>.');
     const collapsed = flag(raw, 'collapsed');
-    if (raw.attrs.has('collapsed') && inTimeline) err(raw.attrs.get('collapsed')!.line, 'collapsed only works on an <Item> in a <Tree>.');
+    if (raw.attrs.has('collapsed') && inTimeline) flaw(raw.attrs.get('collapsed')!.line, 'collapsed only works on an <Item> in a <Tree>.');
     const children: VisualItem[] = [];
     for (const c of elementsOf(raw)) {
       if (c.type === 'more') continue;
@@ -636,7 +661,7 @@ export function parseVisual(markup: string): VisualParse {
     }
     if (collapsed && children.length === 0 && !inTimeline) warn(raw.attrs.get('collapsed')!.line, 'collapsed has no effect on an item without children.');
     const more = moreOf(raw);
-    if (more && children.length) err(raw.line, `<Item title="${title ?? ''}"> has children, so it folds; put the <More> on one of its children or in a note.`);
+    if (more && children.length) flaw(raw.line, `<Item title="${title ?? ''}"> has children, so it folds; put the <More> on one of its children or in a note.`);
     return {
       type: 'item',
       title: title ?? '',
@@ -661,7 +686,7 @@ export function parseVisual(markup: string): VisualParse {
     if (frac && Number(frac[2]) > 0) return { fraction: Math.min(1, Number(frac[1]) / Number(frac[2])), label: `${frac[1]}/${frac[2]}` };
     const pct = /^(\d+(?:\.\d+)?)\s*%?$/.exec(v);
     if (pct && Number(pct[1]) <= 100) return { fraction: Number(pct[1]) / 100, label: `${pct[1]}%` };
-    err(raw.attrs.get('progress')!.line, `progress="${v}" must be a percentage like "60" or a count like "3/5".`);
+    flaw(raw.attrs.get('progress')!.line, `progress="${v}" must be a percentage like "60" or a count like "3/5".`);
     return undefined;
   };
 
@@ -669,16 +694,17 @@ export function parseVisual(markup: string): VisualParse {
   const convert = (raw: Raw, depth: number, incoming: boolean): VisualNode | null => {
     if (raw.type === 'code') return convertCode(raw, incoming);
     counted(raw);
-    if (depth === VISUAL_LIMITS.depth + 1) err(raw.line, `Nested more than ${VISUAL_LIMITS.depth} levels deep; flatten it.`);
+    if (depth === VISUAL_LIMITS.depth + 1) flaw(raw.line, `Nested more than ${VISUAL_LIMITS.depth} levels deep; flatten it.`);
     checkAttrs(raw);
-    const tag = ELEMENTS[raw.type];
+    const tag = tagOf(raw);
     const elements = elementsOf(raw);
     const texts = textsOf(raw);
 
     switch (raw.type) {
       case 'card': {
-        const title = str(raw, 'title', VISUAL_LIMITS.title);
-        if (!title) err(raw.line, '<Card> needs a title="…".');
+        const given = raw.attrs.get('title')?.value;
+        const title = raw.unknown ? (typeof given === 'string' && given.trim() ? given.trim().slice(0, VISUAL_LIMITS.title) : raw.unknown) : str(raw, 'title', VISUAL_LIMITS.title);
+        if (!title) flaw(raw.line, '<Card> needs a title="…".');
         const value = str(raw, 'value', VISUAL_LIMITS.value);
         const change = str(raw, 'change', VISUAL_LIMITS.value);
         if (change && value === undefined) warn(raw.attrs.get('change')!.line, 'change sits next to a value; without value="…" it was dropped.');
@@ -720,7 +746,7 @@ export function parseVisual(markup: string): VisualParse {
           else if (c.type === 'card') err(c.line, `A <${tag}> holds <Item>s, not Cards: <Item title="…">.`);
           else misplaced(c, tag);
         }
-        if (children.length === 0) err(raw.line, `<${tag}> is empty; give it <Item>s.`);
+        if (children.length === 0) flaw(raw.line, `<${tag}> is empty; give it <Item>s.`);
         return { type: raw.type, arrow: arrowOf(raw, incoming), children, line: raw.line };
       }
       case 'bars': {
@@ -728,38 +754,39 @@ export function parseVisual(markup: string): VisualParse {
         const bars: VisualBar[] = [];
         for (const c of elements) {
           if (c.type !== 'bar') {
-            err(c.line, `<Bars> holds <Bar> elements only, not <${ELEMENTS[c.type]}>.`);
+            err(c.line, `<Bars> holds <Bar> elements only, not <${tagOf(c)}>.`);
             continue;
           }
           counted(c);
           checkAttrs(c);
-          for (const e of elementsOf(c)) err(e.line, '<Bar> holds nothing; write <Bar label="…" value="…" />.');
+          for (const e of elementsOf(c)) flaw(e.line, '<Bar> holds nothing; write <Bar label="…" value="…" />.');
           const label = str(c, 'label', VISUAL_LIMITS.title);
-          if (!label) err(c.line, '<Bar> needs a label="…".');
+          if (!label) flaw(c.line, '<Bar> needs a label="…".');
           const shown = str(c, 'value', VISUAL_LIMITS.value);
           const value = shown !== undefined ? Number(shown.replace(/[,_\s]/g, '')) : NaN;
-          if (shown === undefined) err(c.line, '<Bar> needs a value="…", a number.');
-          else if (!Number.isFinite(value) || value < 0) err(c.attrs.get('value')!.line, `value="${shown}" must be a number of 0 or more; put the unit on <Bars unit="…">.`);
+          if (shown === undefined) flaw(c.line, '<Bar> needs a value="…", a number.');
+          else if (!Number.isFinite(value) || value < 0) flaw(c.attrs.get('value')!.line, `value="${shown}" must be a number of 0 or more; put the unit on <Bars unit="…">.`);
           bars.push({ label: label ?? '', value: Number.isFinite(value) ? Math.max(0, value) : 0, shown: shown ?? '', tone: toneOf(c), line: c.line });
         }
-        if (bars.length === 0) err(raw.line, '<Bars> is empty; give it <Bar label="…" value="…" /> elements.');
-        if (bars.length > VISUAL_LIMITS.bars) err(raw.line, `<Bars> has ${bars.length} bars; keep it to ${VISUAL_LIMITS.bars}, or use a Mermaid xychart.`);
+        if (bars.length === 0) flaw(raw.line, '<Bars> is empty; give it <Bar label="…" value="…" /> elements.');
+        if (bars.length > VISUAL_LIMITS.bars) flaw(raw.line, `<Bars> has ${bars.length} bars; keep it to ${VISUAL_LIMITS.bars}, or use a Mermaid xychart.`);
         return { type: 'bars', title: str(raw, 'title', VISUAL_LIMITS.title), unit: str(raw, 'unit', VISUAL_LIMITS.badge), arrow: arrowOf(raw, incoming), bars, line: raw.line };
       }
       case 'image': {
-        for (const c of [...elements, ...texts]) err(c.line, '<Image> holds nothing; write <Image src="file:…" caption="…" />.');
+        for (const c of [...elements, ...texts]) flaw(c.line, '<Image> holds nothing; write <Image src="file:…" caption="…" />.');
         const src = str(raw, 'src');
         if (!src) err(raw.line, '<Image> needs src="file:<path>".');
         else if (!src.startsWith('file:')) err(raw.attrs.get('src')!.line, `src="${src}" must be file:<path>, an image in your folder.`);
         else if (!IMAGE_EXT.test(src)) err(raw.attrs.get('src')!.line, `src="${src}" is not an image (png, jpg, gif, webp, svg).`);
-        return { type: 'image', src: src ?? '', caption: str(raw, 'caption', VISUAL_LIMITS.text), arrow: arrowOf(raw, incoming), line: raw.line };
+        if (!src || !src.startsWith('file:') || !IMAGE_EXT.test(src)) return null;
+        return { type: 'image', src, caption: str(raw, 'caption', VISUAL_LIMITS.text), arrow: arrowOf(raw, incoming), line: raw.line };
       }
       default: {
         // row / column
         const container = raw.type as 'row' | 'column';
         for (const t of texts) err(t.line, `Text "${t.text.trim().slice(0, 30)}" sits directly in <${tag}>; put it in a Card.`);
         const arrows = flag(raw, 'arrows');
-        if (elements.length === 0) err(raw.line, `<${tag}> is empty.`);
+        if (elements.length === 0) flaw(raw.line, `<${tag}> is empty.`);
         if (container === 'row' && elements.length > VISUAL_LIMITS.rowChildren) {
           warn(raw.line, `<Row> has ${elements.length} children; more than ${VISUAL_LIMITS.rowChildren} wrap onto a second line.`);
         }

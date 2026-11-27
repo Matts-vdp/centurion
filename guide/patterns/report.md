@@ -28,7 +28,7 @@ The next steps, each one line saying who does it. A choice among them is a quest
 
 The three state lines as text, then one row per track:
 
-```visual
+```visual id=round
 <Card title="Round 2: token refresh" meta="3 tracks">
   <Card icon="circle-alert" title="T3 Checkout retry" repo="web" badge="Needs you" meta="8 min" link="expert:web-retry">Asks whether retries may refresh twice</Card>
   <Card tone="running" title="T2 API reads the new token" repo="api" meta="12 min" link="expert:api-token" />

@@ -28,7 +28,7 @@ The question itself, once. When the user has answered, don't ask again: say in o
 
 The options side by side, each a Card with its points as rows in the same order; the recommended one has `tone="accent"` and a badge. Then the reasons, the case against and the assumptions as short text, and the question last. In a chat, `ask_user` gives the user buttons for it.
 
-```visual
+```visual id=options
 <Row>
   <Card title="A: In memory" badge="Recommended" tone="accent">
     <Card icon="check" tone="ok" title="Nothing new to run" />
@@ -45,7 +45,7 @@ The options side by side, each a Card with its points as rows in the same order;
 
 When the options differ in where something travels, one small flow per option, with the same nodes in the same order:
 
-```visual
+```visual id=path-b
 <Row arrows>
   <Card title="App" />
   <Card title="Redis" tone="accent" arrow="every read" />

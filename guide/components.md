@@ -1,6 +1,25 @@
 # Visual components
 
-A visual is markup the app draws with its own components, in its own style: JSX-like tags with string attributes and flags, never code expressions. Several elements at the top level stack. Show one with `show_visual({ markup })`; the examples below are the markup alone.
+A visual is markup the app draws with its own components, in its own style: JSX-like tags with string attributes and flags, never code expressions. Several elements at the top level stack.
+
+Write it in your reply as a fenced block, where it belongs in the explanation:
+
+````
+The token goes through two checks before the API sees it:
+
+```visual id=flow
+<Row arrows>
+  <Card title="Server" />
+  <Card title="Auth" arrow="checks the token" />
+</Row>
+```
+
+The second check is the one that fails after a restart.
+````
+
+- **`id`** is a short name (letters, digits, `-`), different for each visual in the reply.
+- **Checked when you finish.** If a block has errors, you get them with its id; reply with only the corrected blocks, same ids, and they replace the broken ones in place.
+- Only in replies: in files (findings, docs) a ```visual block stays code.
 
 ## Elements
 
@@ -19,7 +38,7 @@ A visual is markup the app draws with its own components, in its own style: JSX-
 
 A flow with a branch:
 
-```visual
+```visual id=login
 <Column arrows>
   <Card icon="monitor" title="Web app">Sends the login form</Card>
   <Card icon="key-round" title="Auth service" repo="auth" arrow="POST /login">Checks the password, issues a token</Card>
@@ -32,7 +51,7 @@ A flow with a branch:
 
 Options with their pros and cons:
 
-```visual
+```visual id=options
 <Row>
   <Card title="Refresh in the API client" badge="Recommended" tone="accent">
     One place catches every 401 and retries once.
@@ -49,7 +68,7 @@ Options with their pros and cons:
 
 A finding with its evidence, and the call tree it sits in:
 
-```visual
+```visual id=finding
 <Card icon="bug" tone="bad" title="A refresh in flight writes the cookie back" meta="confirmed">
   <More>logout() cancels the refresh but doesn't wait for it.
     <Code file="src/auth/logout.ts" line="40" mark="42">
@@ -70,7 +89,7 @@ export function logout() {
 
 What happens when, and a few numbers:
 
-```visual
+```visual id=rollout
 <Timeline>
   <Item when="PR 1" title="Shared refresh in the API client" tone="ok" />
   <Item when="PR 2" title="Remove the per-screen refreshes" tone="running" />

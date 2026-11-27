@@ -30,7 +30,7 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
 
 The verdict in a sentence, then one Card per finding that matters, with its severity as the badge, how it was seen as meta, and the code in its More:
 
-```visual
+```visual id=r1
 <Card title="R1 The retry skips the token refresh" badge="Blocks" tone="bad" meta="seen in a test" link="file:src/api/retry.ts:43">
   A retried checkout sends the expired token again, so the second try fails too.
   <More>The fix: call refresh() before the retry.
@@ -45,7 +45,7 @@ if (res.status === 401) {
 
 Minor points as one compact list of rows:
 
-```visual
+```visual id=minor
 <Card title="Minor">
   <Card icon="pencil" title="R4 retryCount is a limit; call it maxRetries" />
   <Card icon="pencil" title="R5 The 401 branch has no test" />

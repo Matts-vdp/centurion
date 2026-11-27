@@ -27,10 +27,11 @@ test('every visual example in the guide parses without errors or warnings', () =
   let count = 0;
   for (const f of files) {
     const text = readFileSync(path.join(guideDir, f), 'utf8');
-    for (const m of text.matchAll(/^```visual[^\n]*\n([\s\S]*?)^```$/gm)) {
-      const parsed = parseVisual(m[1]);
-      assert.deepEqual(parsed.errors, [], `${f}: ${m[1].slice(0, 60)}`);
-      assert.deepEqual(parsed.warnings, [], `${f}: ${m[1].slice(0, 60)}`);
+    for (const m of text.matchAll(/^```visual([^\n]*)\n([\s\S]*?)^```$/gm)) {
+      assert.match(m[1], /^ id=[\w-]+$/, `${f}: every example has an id`);
+      const parsed = parseVisual(m[2]);
+      assert.deepEqual(parsed.errors, [], `${f}: ${m[2].slice(0, 60)}`);
+      assert.deepEqual(parsed.warnings, [], `${f}: ${m[2].slice(0, 60)}`);
       count++;
     }
   }

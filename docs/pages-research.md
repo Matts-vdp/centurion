@@ -155,7 +155,7 @@ This is the part that makes or breaks the feature, so it is drafted here before 
 
 - **By default only when the user asks** (decided in round two). The tool stays available to every agent and is never blocked, so an agent may still make a page on its own when it clearly helps. A consuming repository can widen this in its own guidance or skills (for example "make a page for every plan").
 - A page fits when the user has to **understand a structure or make a decision**: comparing options, a plan before implementing, an investigation's findings, a review, a report of what several experts did.
-- `show_visual` for one small picture inside the reply. A Markdown reply for answers under about 150 words. Never a page for a single fact.
+- A ```visual block for a small picture inside the reply (`show_visual` until visual blocks step 3). A Markdown reply for answers under about 150 words. Never a page for a single fact.
 - One page per topic, updated in place on follow-ups (the panel reloads), not a new file each round.
 
 ### 6.2 Patterns

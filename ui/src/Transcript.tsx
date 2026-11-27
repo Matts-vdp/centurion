@@ -37,7 +37,7 @@ import { AgentMark } from './Mark';
 import { MermaidBlock } from './Mermaid';
 import { PlanView } from './Plan';
 import { QuestionSetView } from './Questions';
-import { VisualView } from './Visual';
+import { VisualView, type VisualCtx } from './Visual';
 import { clock, duration, money } from './status';
 import { composerFill, pendingPermissions, permissionFor, store, transcriptPin, useManager, viewPrefs } from './store';
 import { displayName, shortPath, summarize } from './tools';
@@ -145,7 +145,9 @@ export function Transcript({ transcript, loading, loadError, agent, agents, focu
   const watching = [...latest.keys()].some((id) => agents.get(id)?.status === 'running');
   const now = useNow(running || watching);
 
-  const ctx: Ctx = { agent, agents, onSelect, now, verbose, latest, run, subs: transcript.subs, asks: asks.length };
+  // Stable, so replies' Markdown (memoized) doesn't redraw on every clock tick.
+  const visual = useMemo<VisualCtx>(() => ({ agent, agents, onSelect }), [agent, agents, onSelect]);
+  const ctx: Ctx = { agent, agents, onSelect, now, verbose, latest, run, subs: transcript.subs, asks: asks.length, visual };
   // message key → how many messages come after it (the turns a rewind there drops besides its own).
   const messagesAfter = useMemo(() => {
     const keys = blocks.filter((b) => b.kind === 'message').map((b) => b.key);
@@ -208,6 +210,8 @@ type Ctx = {
   subs: Map<string, Sub>;
   /** Pending permission requests: no rewind while one waits. */
   asks: number;
+  /** For ```visual blocks in replies. */
+  visual: VisualCtx;
 };
 
 function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?: number }) {
@@ -217,7 +221,7 @@ function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?
     case 'prose':
       return (
         <div className="prose">
-          <Markdown text={block.text} />
+          <Markdown text={block.text} visual={ctx.visual} live={block.live} />
         </div>
       );
     case 'work':
@@ -442,7 +446,11 @@ function ImageStrip({ images }: { images: string[] }) {
 
 // ---------- prose ----------
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+/**
+ * Markdown as the app draws it. ```mermaid blocks become diagrams everywhere; ```visual blocks only where `visual`
+ * is given (the transcript's replies: in the Files panel they stay code). `live`: the reply's turn still runs.
+ */
+export const Markdown = memo(function Markdown({ text, visual, live = false }: { text: string; visual?: VisualCtx; live?: boolean }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -450,12 +458,11 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
       components={{
         a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
         pre: ({ node, children }) => {
-          const mermaid = mermaidSource(node);
-          return mermaid !== null ? (
-            <MermaidBlock code={mermaid} fallback={<CodeBlock>{children}</CodeBlock>} />
-          ) : (
-            <CodeBlock>{children}</CodeBlock>
-          );
+          const mermaid = fencedSource(node, 'mermaid');
+          if (mermaid !== null) return <MermaidBlock code={mermaid} fallback={<CodeBlock>{children}</CodeBlock>} />;
+          const markup = visual ? fencedSource(node, 'visual') : null;
+          if (markup !== null && visual) return <VisualView markup={markup} block live={live} {...visual} />;
+          return <CodeBlock>{children}</CodeBlock>;
         },
         table: ({ node: _node, ...props }) => (
           <div className="table-wrap">
@@ -469,12 +476,12 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
   );
 });
 
-/** The source of a ```mermaid block, from the `pre` element's `code` child; null for any other block. */
-function mermaidSource(pre: HastElement | undefined): string | null {
+/** The source of a fenced block in `lang` (```mermaid, ```visual), from the `pre` element's `code` child; null for any other block. */
+function fencedSource(pre: HastElement | undefined, lang: string): string | null {
   const code = pre?.children[0];
   if (!code || code.type !== 'element' || code.tagName !== 'code') return null;
   const cls = code.properties.className;
-  if (!Array.isArray(cls) || !cls.includes('language-mermaid')) return null;
+  if (!Array.isArray(cls) || !cls.includes(`language-${lang}`)) return null;
   const text = (n: HastElement['children'][number]): string =>
     n.type === 'text' ? n.value : n.type === 'element' ? n.children.map(text).join('') : '';
   return code.children.map(text).join('');

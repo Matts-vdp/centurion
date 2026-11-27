@@ -1,5 +1,6 @@
 import type { HistoryMessage, ImageData, LiveMessage, QueuedMessage } from './api';
 import { modelLabel } from './models';
+import { STOP_HOOK_FEEDBACK, STOP_HOOK_NOTIFICATION } from '../../src/visualblocks';
 
 export type Source =
   | { kind: 'user' }
@@ -176,6 +177,8 @@ function pushPrompt(
   images?: string[],
 ): void {
   if (INTERRUPT_MARKER.test(raw) && !images?.length) return;
+  // A Stop hook's reason (the visual check) is Claude Code's message to the agent, not the user's.
+  if (STOP_HOOK_FEEDBACK.test(raw.trim())) return;
   const slash = SLASH_COMMAND.exec(raw.trim());
   if (slash) raw = [slash[1].trim(), slash[2]?.trim()].filter(Boolean).join(' ');
   // The command itself (`<command-name>/model</command-name>…`) stays hidden; its output becomes an event line.
@@ -294,6 +297,8 @@ export function applyLive(
     return withSub(t, m.parent_tool_use_id, sub);
   }
   if (m.parent_tool_use_id) return t;
+  // Claude Code's notice that a Stop hook blocked (the visual check): the fix shows in place instead.
+  if (m.type === 'system' && m.subtype === 'notification' && m.key === STOP_HOOK_NOTIFICATION) return t;
   if (m.type === 'system' && typeof m.tool_use_id === 'string' && (m.subtype === 'task_progress' || m.subtype === 'task_notification')) {
     const prev = t.subs.get(m.tool_use_id) ?? emptySub();
     const usage = m.usage as { tool_uses?: number; duration_ms?: number } | undefined;

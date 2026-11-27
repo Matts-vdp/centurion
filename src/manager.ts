@@ -38,7 +38,8 @@ import { nextAfter, preview, validateSchedule } from './cron.js';
 import { SideChats, type SideChatEvent } from './sidechat.js';
 import { allFiles, isInside } from './files.js';
 import { StateStore, type State } from './state.js';
-import { createDisplayTools } from './display.js';
+import { checkReplyVisuals, createDisplayTools } from './display.js';
+import { STOP_HOOK_FEEDBACK } from './visualblocks.js';
 import type { GuidePart } from './guide.js';
 import { PageHost } from './pages.js';
 import { createManagerTools } from './tools.js';
@@ -1326,6 +1327,7 @@ export class Manager extends EventEmitter<ManagerEvents> {
         content: (_r, message) => this.messageContent(message),
         onDeliver: (r, message, content) => this.onDeliver(r, message, content),
         onTurnEnd: (r, handled, reply) => this.onTurnEnd(r, handled, reply),
+        checkVisuals: (r, texts) => checkReplyVisuals(this, r.id, texts),
         onChange: (r) => this.changed(r),
       }, this.config.idleMinutes * 60_000),
     );
@@ -1439,7 +1441,7 @@ export class Manager extends EventEmitter<ManagerEvents> {
     // Idle compaction would rewrite the conversation that keep-warm keeps cached (applies from the next process).
     if (keepWarmActive(rec)) options.settings = { idleCompaction: false };
 
-    // Every agent can show visuals (show_visual); chats also get the manager tools.
+    // Every agent gets the display tools (pages, the visual guide); chats also get the manager tools.
     options.mcpServers = { display: createDisplayTools(this, rec.id) };
     options.allowedTools = ['mcp__display'];
     if (rec.kind === 'orchestrator') {
@@ -1507,7 +1509,7 @@ function isPrompt(m: SessionMessage): boolean {
     if (!first) return content.some((b: { type?: string }) => b.type === 'image');
     text = String(first.text ?? '');
   } else return false;
-  return !/^\s*(\[Request interrupted|<local-command-stdout>|<local-command-caveat>)/.test(text);
+  return !/^\s*(\[Request interrupted|<local-command-stdout>|<local-command-caveat>)/.test(text) && !STOP_HOOK_FEEDBACK.test(text.trim());
 }
 
 function timeOf(m: SessionMessage): number {

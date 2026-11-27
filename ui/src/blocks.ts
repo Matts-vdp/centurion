@@ -1,6 +1,7 @@
 import type { AgentRecord } from './api';
 import type { Item, Notification, PromptItem, ThinkingItem, ToolItem } from './timeline';
 import { displayName } from './tools';
+import { resolveTurn } from '../../src/visualblocks';
 
 type Reply = AgentRecord['replies'][number];
 
@@ -9,7 +10,8 @@ export type Step = ToolItem | ThinkingItem;
 /** What the transcript renders: transcript items grouped into turns, work logs and footers. */
 export type RenderBlock =
   | { kind: 'message'; key: string; item: PromptItem }
-  | { kind: 'prose'; key: string; text: string }
+  /** Reply text. `live`: its turn still runs. Its ```visual blocks are at their latest version (`resolveTurn`). */
+  | { kind: 'prose'; key: string; text: string; live: boolean }
   | { kind: 'work'; key: string; steps: Step[]; live: boolean }
   | { kind: 'event'; key: string; text: string; level: 'info' | 'error'; at?: number; notification?: Notification }
   | { kind: 'footer'; key: string; reply: Reply; tools: number; durationMs?: number }
@@ -17,7 +19,7 @@ export type RenderBlock =
   | { kind: 'plan'; key: string; planId: string; version: number }
   | { kind: 'questions'; key: string; setId: string }
   | { kind: 'schedule'; key: string; taskId: string }
-  /** A show_visual call the tool accepted: drawn in place of its step. */
+  /** A show_visual call the tool accepted (old transcripts; visuals are now blocks in the reply): drawn in place of its step. */
   | { kind: 'visual'; key: string; title?: string; markup: string }
   /** A show_page call that opened a page: one line that reopens it. `path` is absolute when the result names it. */
   | { kind: 'page'; key: string; path: string; title: string | null; version: number | null }
@@ -72,6 +74,7 @@ export function toBlocks(items: Item[], replies: Reply[], running: boolean): Ren
   turns.forEach((turn, n) => {
     const last = n === turns.length - 1;
     if (turn.prompt) blocks.push(...promptBlocks(turn.prompt, latest, subs));
+    const texts = resolveTexts(turn.items);
     let work: Step[] = [];
     const flush = (live: boolean) => {
       if (work.length) blocks.push({ kind: 'work', key: `work-${work[0].key}`, steps: work, live });
@@ -143,8 +146,11 @@ export function toBlocks(items: Item[], replies: Reply[], running: boolean): Ren
         work.push(item);
         continue;
       }
+      // A correction the Stop hook asked for draws nothing: its blocks went in place.
+      const text = item.kind === 'text' ? texts.get(item.key) : undefined;
+      if (text === null) continue;
       flush(false);
-      if (item.kind === 'text') blocks.push({ kind: 'prose', key: item.key, text: item.text });
+      if (item.kind === 'text') blocks.push({ kind: 'prose', key: item.key, text: text ?? item.text, live: running && last });
       else if (item.kind === 'note') blocks.push({ kind: 'event', key: item.key, text: item.text, level: item.level, at: item.at });
     }
     flush(running && last);
@@ -157,6 +163,25 @@ export function toBlocks(items: Item[], replies: Reply[], running: boolean): Ren
     }
   });
   return blocks;
+}
+
+/**
+ * A turn's texts with their ```visual blocks at the latest version: a fix with the same id replaces a block in
+ * place, and a correction message maps to null. Texts without blocks aren't in the map.
+ */
+function resolveTexts(items: Item[]): Map<string, string | null> {
+  const texts: { key: string; text: string; afterTool: boolean }[] = [];
+  let afterTool = false;
+  for (const item of items) {
+    if (item.kind === 'tool') afterTool = true;
+    else if (item.kind === 'text') {
+      texts.push({ key: item.key, text: item.text, afterTool });
+      afterTool = false;
+    }
+  }
+  if (!texts.some((t) => /^ {0,3}(```|~~~)\s*visual/m.test(t.text))) return new Map();
+  const resolved = resolveTurn(texts).texts;
+  return new Map(texts.map((t, n) => [t.key, resolved[n]]));
 }
 
 function delegation(tool: ToolItem): Delegation {

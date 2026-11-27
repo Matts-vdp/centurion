@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   query,
+  type HookCallback,
   type Options,
   type Query,
   type SDKMessage,
@@ -8,6 +9,7 @@ import {
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { EFFORT_LEVELS, isHeld, type AgentRecord, type ContextUsage, type EffortLevel, type QueuedMessage, type Reply } from './types.js';
+import { findVisualBlocks, resolveTurn, type TurnText } from './visualblocks.js';
 
 const MAX_REPLIES = 20;
 
@@ -111,6 +113,11 @@ export type RuntimeHooks = {
   /** Called once per handled queue message, also when the turn failed or was stopped. */
   onTurnEnd(rec: AgentRecord, handled: QueuedMessage, reply: Reply): void;
   onChange(rec: AgentRecord): void;
+  /**
+   * The Stop hook's check of the turn's visual blocks (all of the turn's assistant texts, in order): the reason to
+   * send back, or null to let the turn end. Without it, no hook is installed.
+   */
+  checkVisuals?(rec: AgentRecord, texts: string[]): Promise<string | null>;
 };
 
 /**
@@ -143,6 +150,11 @@ export class AgentRuntime {
   private turnTtl: number | null = null;
   /** The record's model or effort changed while the process was alive; apply before the next turn. */
   private settingsChanged = false;
+  /** The turn's assistant texts (main loop only), each with whether a tool call came before it. */
+  private turnTexts: (TurnText & { fromHook?: true })[] = [];
+  private afterTool = false;
+  /** The Stop hook sent the turn's visual errors back: texts from this index on are the corrections. */
+  private correctionFrom: number | null = null;
 
   constructor(
     public readonly rec: AgentRecord,
@@ -178,6 +190,9 @@ export class AgentRuntime {
     this.requestAt = Date.now();
     this.lastCallAt = null;
     this.turnTtl = null;
+    this.turnTexts = [];
+    this.afterTool = false;
+    this.correctionFrom = null;
     this.rec.current = next;
     this.rec.turnStartedAt = new Date().toISOString();
     this.rec.status = 'running';
@@ -320,6 +335,9 @@ export class AgentRuntime {
     this.lastTotalCost = 0;
     this.settingsChanged = false; // the options carry the current values
     const options = this.hooks.buildOptions(this.rec);
+    if (this.hooks.checkVisuals) {
+      options.hooks = { ...options.hooks, Stop: [...(options.hooks?.Stop ?? []), { hooks: [this.onStop] }] };
+    }
     this.costBaseKnown = !options.resume;
     this.q = query({ prompt: this.input, options });
     this.hooks.onStarted(this.rec, this.q);
@@ -346,6 +364,7 @@ export class AgentRuntime {
           }
           this.lastCallAt = this.requestAt;
           if (message.message.model) this.reportActive(message.message.model, undefined);
+          this.collectTexts(message.message.content);
         }
         this.hooks.onMessage(this.rec, message);
         if (message.type === 'result') this.finishTurn(message);
@@ -354,6 +373,55 @@ export class AgentRuntime {
       error = err;
     }
     this.onExit(error);
+  }
+
+  /** The text blocks of a main-loop assistant message, for the Stop hook and the recorded reply. */
+  private collectTexts(content: unknown): void {
+    if (!Array.isArray(content)) return;
+    for (const block of content as { type?: string; text?: unknown }[]) {
+      if (block.type === 'tool_use') this.afterTool = true;
+      const text = block.text;
+      if (block.type !== 'text' || typeof text !== 'string' || !text.trim()) continue;
+      // The hook may have added this text from its input before the stream delivered it (its input joins the
+      // message's text blocks, so a block may be part of it).
+      if (this.turnTexts.some((t) => t.fromHook && t.text.includes(text))) continue;
+      this.turnTexts.push({ text, afterTool: this.afterTool });
+      this.afterTool = false;
+    }
+  }
+
+  /**
+   * The Stop hook: checks the turn's visual blocks once. Errors go back as the reason, and the agent answers with
+   * only the corrected blocks in the same turn (one `result`). A stop after that (`stop_hook_active`) is let through.
+   */
+  private readonly onStop: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'Stop' || input.stop_hook_active || !this.hooks.checkVisuals) return {};
+    // The stream may not have delivered the last message yet; the hook's input has its text.
+    const last = input.last_assistant_message?.trim() ? input.last_assistant_message : null;
+    if (last && !this.turnTexts.some((t) => t.text === last)) this.turnTexts.push({ text: last, afterTool: this.afterTool, fromHook: true });
+    const texts = this.turnTexts.map((t) => t.text);
+    if (!texts.some((t) => findVisualBlocks(t).length)) return {};
+    let reason: string | null = null;
+    try {
+      reason = await this.hooks.checkVisuals(this.rec, texts);
+    } catch (err) {
+      process.stderr.write(`[${this.rec.id}] visual check failed: ${err instanceof Error ? err.message : String(err)}\n`);
+    }
+    if (!reason) return {};
+    this.correctionFrom = this.turnTexts.length;
+    return { decision: 'block', reason };
+  };
+
+  /**
+   * The turn's reply as recorded: `result.result` is the last assistant text, which after a correction is only the
+   * fixed blocks. Then it is the main message (the last text before the correction) with those blocks put in.
+   */
+  private recordedText(result: string): string {
+    const from = this.correctionFrom;
+    if (from === null || from === 0) return result;
+    const corrections = new Set(this.turnTexts.map((_, i) => i).filter((i) => i >= from));
+    const resolved = resolveTurn(this.turnTexts, corrections).texts;
+    return resolved[from - 1] ?? result;
   }
 
   /** Record what the process says it runs on. `effort` undefined = not reported. */
@@ -377,7 +445,7 @@ export class AgentRuntime {
     const text = interrupted
       ? 'Interrupted by the user.'
       : result.subtype === 'success'
-        ? result.result
+        ? this.recordedText(result.result)
         : `Turn ended with ${result.subtype}${'errors' in result && result.errors?.length ? `: ${result.errors.join('; ')}` : ''}`;
     const total = result.total_cost_usd ?? this.lastTotalCost;
     const turnCost = this.costBaseKnown ? Math.max(0, total - this.lastTotalCost) : ownCost(result);

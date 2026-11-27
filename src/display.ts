@@ -9,9 +9,8 @@ import { exportPage, exportTarget, MAX_PAGE_BYTES, recordVersion, servePage, typ
 import { resolveInside } from './files.js';
 import type { Manager } from './manager.js';
 import type { AgentRecord } from './types.js';
-import { formatIssues, parseVisual, splitFileLink, walkVisual, type VisualCode, type VisualIssue, type VisualNode } from './visual.js';
-
-const VISUAL_DESCRIPTION = `Show the user a visual in the reply, drawn in the app's own style from markup (Row, Column, Card, Tree, Timeline, Item, More, Code, Bars, Image). It returns at once; carry on with your explanation. Call visual_guide before your first visual in a conversation: it has the markup and the writing rules.`;
+import { parseVisual, splitFileLink, walkVisual, type VisualCode, type VisualIssue, type VisualNode } from './visual.js';
+import { findVisualBlocks, resolveTurn } from './visualblocks.js';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
@@ -31,33 +30,9 @@ const GUIDE_DESCRIPTION = `Returns the guide for explaining with visuals and pag
 
 const EXPORT_DESCRIPTION = `Writes a standalone copy of a page to keep or share, such as a plan to commit in docs/: one HTML file that opens in any browser without Centurion (the kit inlined, <c-code> excerpts baked as the lines are now). The answers the user has given on the page go along as current choices a reader can still change; notes and earlier versions stay out. The copy is generated: to change it, edit the page and export again.`;
 
-/** `show_visual`, `show_page`, `visual_guide` and `export_page` (the `display` server's tools). Links are checked against that agent's experts and folders. */
+/** `show_page`, `visual_guide` and `export_page` (the `display` server's tools). Links are checked against that agent's experts and folders. */
 export function displayTools(manager: Manager, agentId: string) {
   return [
-  tool(
-    'show_visual',
-    VISUAL_DESCRIPTION,
-    {
-      title: z.string().optional().describe('A few words above the visual. Optional.'),
-      markup: z.string().describe('The visual markup.'),
-    },
-    async (args) => {
-      const parsed = parseVisual(args.markup);
-      const errors = [...parsed.errors];
-      const warnings = [...parsed.warnings];
-      if (errors.length === 0) {
-        const checked = await checkReferences(manager, agentId, parsed.nodes);
-        errors.push(...checked.errors);
-        warnings.push(...checked.warnings);
-      }
-      if (errors.length) {
-        const guide = guideCalled(manager, agentId) ? '' : '\nCall visual_guide first: it has the markup.';
-        return text(`The visual was not shown. Fix these and call show_visual again:\n${formatIssues(errors)}${guide}`, true);
-      }
-      const notes = warnings.length ? `\nNotes (it was shown anyway):\n${formatIssues(warnings)}` : '';
-      return text(`Shown to the user. Carry on with your explanation: what it means, without restating it.${notes}`);
-    },
-  ),
   tool(
     'show_page',
     PAGE_DESCRIPTION,
@@ -210,6 +185,35 @@ function layoutText(report: LayoutReport | null, nobody: boolean): string {
   const lines = issues.slice(0, 12).map(({ i, only }) => `- ${i.kind}: ${i.label}${i.line ? ` (line ${i.line})` : ''}${i.detail ? `: ${i.detail}` : ''}${only}`);
   if (issues.length > 12) lines.push(`- and ${issues.length - 12} more`);
   return `Layout at ${at}, measured in the real render. Fix these:\n${lines.join('\n')}`;
+}
+
+/**
+ * The Stop hook's check of a turn's visual blocks (docs/visual-blocks-plan.md 3.2): every block in the turn's
+ * assistant texts, parsed strictly, then its links, files, images and `Code` excerpts checked as for a page.
+ * Returns the reason to send back, or null when every block is fine (parse warnings alone don't block).
+ */
+export async function checkReplyVisuals(manager: Manager, agentId: string, texts: string[]): Promise<string | null> {
+  const { blocks } = resolveTurn(texts.map((text) => ({ text })), new Set());
+  if (!blocks.length) return null;
+  const reports: string[] = [];
+  const ids = new Map<string, number>();
+  for (const t of texts) for (const b of findVisualBlocks(t)) if (b.id) ids.set(b.id, (ids.get(b.id) ?? 0) + 1);
+  const twice = [...ids].filter(([, n]) => n > 1).map(([id]) => id);
+  for (const b of blocks) {
+    const parsed = parseVisual(b.source);
+    const issues: VisualIssue[] = [...parsed.errors];
+    if (!issues.length) {
+      const checked = await checkReferences(manager, agentId, parsed.nodes);
+      issues.push(...checked.errors, ...checked.warnings);
+    }
+    if (!issues.length) continue;
+    const name = b.id ? `\`\`\`visual id=${b.id}` : `visual ${b.key} (it has no id: write its fix as \`\`\`visual id=${b.key})`;
+    reports.push(`${name}:\n${issues.sort((x, y) => x.line - y.line).map((i) => `- line ${i.line}: ${i.message}`).join('\n')}`);
+  }
+  if (twice.length) reports.push(`id ${twice.map((id) => `"${id}"`).join(', ')} is used by more than one visual in this reply; a later block replaces the earlier one. Give each visual its own id.`);
+  if (!reports.length) return null;
+  const guide = guideCalled(manager, agentId) ? '' : '\n\nYou have not called visual_guide in this conversation: call it first, it has the markup.';
+  return `Some visuals in your reply can't be drawn as written (line numbers count from the line after the opening fence):\n\n${reports.join('\n\n')}\n\nReply with only the corrected blocks, each with the same id, and no other text: they replace the broken ones in place, and the rest of your reply stays as it is.${guide}`;
 }
 
 /** Whether this agent's conversation got the guide (`visual_guide`) already. */

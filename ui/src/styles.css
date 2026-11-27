@@ -2696,7 +2696,7 @@ button.crumb:hover {
   padding: 0 8px;
 }
 
-/* ---------- visuals (show_visual): drawn from markup; the look comes from depth, colour only from tone and repo ---------- */
+/* ---------- visuals (```visual blocks, old show_visual calls): drawn from markup; the look comes from depth, colour only from tone and repo ---------- */
 
 .visual {
   --arrow: var(--text-3);
@@ -2736,7 +2736,8 @@ button.crumb:hover {
 
 .visual:hover .visual-toggle,
 .visual-toggle:focus-visible,
-.visual-toggle[aria-pressed='true'] {
+.visual-toggle[aria-pressed='true'],
+.visual-toggle.shown {
   opacity: 1;
 }
 
@@ -2752,6 +2753,26 @@ button.crumb:hover {
 
 .visual-broken {
   font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* A ```visual block in a reply: a figure between paragraphs, with a little more air than a paragraph gets. */
+.prose .visual {
+  position: relative;
+  margin: 20px 0 22px;
+}
+
+.prose .visual.bare .visual-head {
+  position: absolute;
+  top: -20px;
+  right: 0;
+  min-height: 0;
+}
+
+/* A ```visual block with errors while its turn runs: the Stop hook's fix may still replace it. */
+.visual-drawing {
+  padding: 12px 0;
+  font-size: 13.5px;
   color: var(--text-3);
 }
 

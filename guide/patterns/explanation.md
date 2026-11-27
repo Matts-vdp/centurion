@@ -27,7 +27,7 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 
 The answer in a sentence, then the path that explains it, with the step that goes wrong marked:
 
-```visual
+```visual id=path
 <Column arrows>
   <Card icon="monitor" title="Browser" />
   <Card icon="server" title="API" arrow="order + token" />
@@ -37,7 +37,7 @@ The answer in a sentence, then the path that explains it, with the step that goe
 
 Then the lines that prove it, under the sentence they prove:
 
-```visual
+```visual id=proof
 <Code file="src/agent.ts" line="382" mark="383">
 const total = result.total_cost_usd ?? this.lastTotalCost;
 const turnCost = total - this.lastTotalCost;
@@ -46,7 +46,7 @@ const turnCost = total - this.lastTotalCost;
 
 Findings with how each was checked; the evidence folds open:
 
-```visual
+```visual id=findings
 <Card icon="search" title="Why resumed chats cost twice">
   <Card icon="circle-check" tone="ok" title="F1 The base is zero after a resume" meta="seen in a run">
     <More>A resumed process starts from the restored total, and the first turn subtracts 0.</More>
