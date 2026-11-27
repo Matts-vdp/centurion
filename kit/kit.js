@@ -12,12 +12,16 @@
  *   { key, question, choices: [{ key, title }], other: string | null, remarks: { [optionKey]: string } }.
  *
  *   <c-steps>       elements with data-step="n" inside are ghosted until step n (data-current while it is the
- *                   step); <c-step> children are the captions in order. The kit adds Back, Next and dots.
+ *                   step); <c-step> children are the captions in order. The kit adds Back, Next, dots and
+ *                   Show all (the whole picture and every caption as a numbered list).
  *   <c-linked>      elements with the same data-link light up together on hover and focus.
  *   <c-code file lines="10-24" mark="12,14-15" [links="12=read,14-15=check"]>
  *                   those lines of the file, numbered, marked lines tinted, the path above. `links` gives lines a
  *                   data-link for a surrounding <c-linked>. Files load through CenturionKit.loadFile (relative to
  *                   <meta name="c-root">, else to the page). A baked copy carries the lines (data-baked).
+ *
+ *   data-repo="name" and data-option="key" on any element set its data-hue: the repo's hue as the app shows it,
+ *   or that option's hue. data-hue="n" means --id-n, as in the app; inside, var(--hue-bg) and var(--hue-fg).
  *
  * window.CenturionKit is the API the bridge and pages use: answers(), setAnswers(), answer(key, question, text)
  * (a page's own widget reports its answer; it goes to the host and into Copy answers like a decision's),
@@ -28,6 +32,16 @@
   if (window.CenturionKit) return;
 
   const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  /** The identity hue (data-hue, 0–5, meaning --id-n as in the app) of option A, B, C…: the order Mermaid uses too. */
+  const OPTION_HUES = [3, 2, 5, 4, 0, 1];
+
+  /** A repo's identity hue from its folder name or path: the same hash as repoHue in ui/src/status.ts. */
+  function repoHue(name) {
+    const folder = String(name ?? '').split(/[\\/]/).filter(Boolean).at(-1) ?? '';
+    let h = 0;
+    for (const c of folder.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return h % 6;
+  }
   const STORE = 'c-page:' + (typeof location === 'undefined' ? '' : location.pathname);
 
   /* ---------- Small helpers ---------- */
@@ -94,8 +108,11 @@
     const rows = lines.map((line, i) => {
       const n = from + i;
       const link = links.get(n);
+      const text = line.slice(pad);
+      // The line's indent in columns (tabs are 2), so a wrapped line continues under its own code, a bit further in.
+      const indent = [.../^[ \t]*/.exec(text)[0]].reduce((w, c) => w + (c === '\t' ? 2 : 1), 0);
       const attrs = `data-line="${n}"${marks.has(n) ? ' data-mark' : ''}${link ? ` data-link="${escapeHtml(link)}" tabindex="0"` : ''}`;
-      return `<div ${attrs}><i>${n}</i><span>${escapeHtml(line.slice(pad))}</span></div>`;
+      return `<div ${attrs}><i>${n}</i><span${indent ? ` style="--i:${indent}ch"` : ''}>${escapeHtml(text)}</span></div>`;
     });
     return (
       `<div class="c-code-head" data-kit><code>${escapeHtml(file)}</code><span>${from}–${to}</span></div>` +
@@ -310,7 +327,7 @@
       const title = node.getAttribute('title') || words(node).slice(0, 60) || okey;
       const input = h('input', { type: multiple ? 'checkbox' : 'radio', name, value: okey, class: 'c-opt-input', 'data-kit': '', 'aria-label': title });
       input.checked = s.chosen.includes(okey);
-      node.setAttribute('data-hue', String(i % 6));
+      node.setAttribute('data-hue', String(OPTION_HUES[i % 6]));
       const sketch = node.querySelector(':scope > c-sketch') ?? (sketches ? h('c-sketch', { 'data-kit': '', 'aria-hidden': 'true' }) : null);
       const facts = [...node.querySelectorAll(':scope > c-fact')];
       const rest = [...node.childNodes].filter((n) => n !== sketch && !facts.includes(n) && !(n.nodeType === 3 && !n.textContent.trim()));
@@ -318,8 +335,7 @@
       const head = h('div', { class: 'c-opt-head', 'data-kit': '' },
         h('span', { class: 'c-letter', 'aria-hidden': 'true', text: LETTERS[i] ?? String(i + 1) }),
         h('span', { class: 'c-opt-title', text: title }),
-        okey === recommend ? h('span', { class: 'c-rec', text: 'Recommended' }) : null);
-      const factsBox = h('div', { class: 'c-facts', 'data-kit': '' });
+        okey === recommend ? h('span', { class: 'c-rec', text: 'Recommended' }) : null);      const factsBox = h('div', { class: 'c-facts', 'data-kit': '' });
       for (const fname of factNames) {
         const f = facts.find((x) => (x.getAttribute('name') ?? '') === fname);
         if (f) {
@@ -421,30 +437,38 @@
     for (let i = 0; i < total; i++) dots.append(h('i'));
     const count = h('span', { class: 'c-step-count' });
     const back = h('button', { type: 'button', text: 'Back' });
-    const next = h('button', { type: 'button', class: 'primary', text: 'Next' });
+    const next = h('button', { type: 'button', text: 'Next' });
+    // Show all: the whole picture and every caption as a numbered list, for a reader who doesn't step.
+    const all = h('button', { type: 'button', class: 'c-link-button c-steps-all', 'aria-pressed': 'false', text: 'Show all' });
     const text = h('div', { class: 'c-step-text', 'data-kit': '', 'aria-live': 'polite' });
-    const foot = h('div', { class: 'c-steps-foot', 'data-kit': '' }, text, h('div', { class: 'c-steps-bar', 'data-kit': '' }, dots, count, back, next));
+    const foot = h('div', { class: 'c-steps-foot', 'data-kit': '' }, text,
+      h('div', { class: 'c-steps-bar', 'data-kit': '' }, dots, count, all, back, next));
     if (captions.length) captions[0].before(foot);
     else root.append(foot);
     text.append(...captions);
     let at = 1;
+    let whole = false;
     const show = (n) => {
       at = Math.min(Math.max(1, n), total);
+      root.toggleAttribute('data-all', whole);
       for (const t of targets) {
         const s = Number(t.dataset.step) || 0;
-        t.toggleAttribute('data-ghost', s > at);
-        t.toggleAttribute('data-current', s === at);
+        t.toggleAttribute('data-ghost', !whole && s > at);
+        t.toggleAttribute('data-current', !whole && s === at);
       }
-      captions.forEach((c, i) => c.toggleAttribute('data-on', i === at - 1));
+      captions.forEach((c, i) => c.toggleAttribute('data-on', whole || i === at - 1));
       [...dots.children].forEach((dot, i) => dot.toggleAttribute('data-on', i < at));
       count.textContent = `${at} of ${total}`;
       back.disabled = at === 1;
       next.textContent = at === total ? 'Start over' : 'Next';
+      all.textContent = whole ? 'Step through' : 'Show all';
+      all.setAttribute('aria-pressed', String(whole));
     };
     back.addEventListener('click', () => show(at - 1));
     next.addEventListener('click', () => show(at === total ? 1 : at + 1));
+    all.addEventListener('click', () => { whole = !whole; show(whole ? at : 1); });
     root.addEventListener('keydown', (e) => {
-      if (e.target.closest('input, textarea, select')) return;
+      if (whole || e.target.closest('input, textarea, select')) return;
       if (e.key === 'ArrowRight') { e.preventDefault(); show(at + 1); }
       if (e.key === 'ArrowLeft') { e.preventDefault(); show(at - 1); }
     });
@@ -499,6 +523,24 @@
     }
   }
 
+  /* ---------- Identity hues on the page's own elements ---------- */
+  /**
+   * data-repo="auth" (a folder name or path) gets the repo's hue as the app shows it; data-option="memory" (or
+   * "cache:memory", decision key first, when two decisions share an option key) gets that option's hue. Both set
+   * data-hue, so var(--hue-bg) and var(--hue-fg) work inside. An explicit data-hue wins.
+   */
+  function applyHues(scope) {
+    for (const n of scope.querySelectorAll('[data-repo]:not([data-hue])')) n.setAttribute('data-hue', String(repoHue(n.dataset.repo)));
+    for (const n of scope.querySelectorAll('[data-option]:not([data-hue])')) {
+      const [dkey, okey] = n.dataset.option.includes(':') ? n.dataset.option.split(':') : [null, n.dataset.option];
+      for (const d of decisions) {
+        if (dkey && d.key !== dkey) continue;
+        const o = d.options.find((x) => x.key === okey);
+        if (o) { n.setAttribute('data-hue', o.node.dataset.hue); break; }
+      }
+    }
+  }
+
   /* ---------- Upgrade and start ---------- */
   function upgrade(scope = document) {
     const fresh = (sel) => [...scope.querySelectorAll(sel)].filter((n) => !n.hasAttribute('data-kit-ready'));
@@ -506,6 +548,7 @@
     for (const n of fresh('c-decision')) { n.setAttribute('data-kit-ready', ''); upgradeDecision(n, decisions.length); }
     for (const n of fresh('c-steps')) { n.setAttribute('data-kit-ready', ''); upgradeSteps(n); }
     for (const n of fresh('c-linked')) { n.setAttribute('data-kit-ready', ''); upgradeLinked(n); }
+    applyHues(scope);
     if (decisions.length) bar.wanted = true;
     bar.refresh();
   }
@@ -519,6 +562,7 @@
       return res.text();
     },
     codeMarkup,
+    repoHue,
     parseRange,
     parseSet,
     answers,

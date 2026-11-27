@@ -14,7 +14,7 @@
   section { display: grid; gap: 16px; }
   section > header { display: grid; gap: 6px; }
   .lede { color: var(--text-2); font-size: 16px; max-width: 58ch; }
-  .why { color: var(--text-2); max-width: 62ch; }
+  .why-line { color: var(--text-2); max-width: 62ch; }
 
   /* How a new version is made: four stations, drawn by this page. */
   .vflow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -27,12 +27,33 @@
   .files i { width: 9px; height: 11px; border-radius: 2px; box-shadow: inset 0 0 0 1.3px var(--text-3); }
   .files .new i { box-shadow: inset 0 0 0 1.3px var(--accent); background: var(--accent-soft); }
 
-  /* How a turn's cost is counted: three parts that point at the code. */
-  .cost { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; font-size: 13.5px; }
-  .cost > div { display: grid; gap: 4px; align-content: start; padding: 10px 12px; border-radius: 8px; background: var(--sunken); }
+  /* The case for and against a recommendation, and what it assumes. */
+  .why { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; max-width: 68ch; font-size: 14px; }
+  .why dt { color: var(--text-3); }
+  .why dd { margin: 0; }
+  .assume { margin: 0; padding-left: 20px; font-size: 13.5px; color: var(--text-2); max-width: 68ch; }
+
+  /* A kept page's size on one scale, in each option's hue. */
+  .size { display: grid; grid-template-columns: 96px max-content; gap: 8px; align-items: center; }
+  .size i { height: 10px; border-radius: 3px; background: var(--hue-bg); box-shadow: inset 0 0 0 1px var(--hue-fg); }
+
+  /* How a turn's cost is counted: three rows that point at the code. */
+  .cost { display: grid; font-size: 14px; }
+  .cost > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 4px 16px; padding: 8px 8px; border-top: 1px solid var(--line); }
+  .cost > div:last-child { border-bottom: 1px solid var(--line); }
   .cost b { font-weight: 500; }
   .cost span { color: var(--text-2); }
   .two-codes { display: grid; gap: 10px; }
+
+  /* Repos in the hue the app gives them. */
+  .tracks { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); gap: 0 16px; font-size: 14px; }
+  .tracks > div { display: contents; }
+  .tracks > div > * { padding: 8px 0; border-top: 1px solid var(--line); }
+  .tracks .id { font: 13px var(--mono); color: var(--text-3); }
+  .tracks .repo { color: var(--hue-fg); font-weight: 500; }
+  .st { color: var(--text-2); }
+  .st::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--st); vertical-align: 1px; }
+  .st.done { --st: var(--done); } .st.run { --st: var(--running); }
 
   @media (max-width: 620px) {
     .vflow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -50,29 +71,38 @@
     <c-decision key="fonts" recommend="bundled">
       <h2>Where do a kept page's fonts come from?</h2>
       <p>A kept page is a standalone copy committed for others to read, so it opens without Centurion or the network.</p>
+      <dl class="why">
+        <dt>Why A</dt><dd>It looks the same everywhere and works offline.</dd>
+        <dt>Against it</dt><dd>Every kept page carries about 125 KB of fonts.</dd>
+        <dt>I'd pick C if</dt><dd>Kept pages end up in a repo by the hundreds.</dd>
+      </dl>
+      <ol class="assume">
+        <li>Assumes kept pages are read on machines without IBM Plex.</li>
+        <li>Assumes a few dozen kept pages per repo at most.</li>
+      </ol>
       <c-option key="bundled" title="Bundled with the kit">
         <c-sketch><svg viewBox="0 0 96 64"><rect class="s-fill" x="22" y="10" width="52" height="44" rx="7"/><rect class="s-line" x="22" y="10" width="52" height="44" rx="7"/><text class="s-text" x="48" y="38" text-anchor="middle">Aa</text></svg></c-sketch>
         <c-fact name="Offline">Yes</c-fact>
         <c-fact name="Looks the same">Everywhere</c-fact>
-        <c-fact name="Size">About 170 KB inlined per kept page</c-fact>
+        <c-fact name="Kept page"><span class="size"><i style="width:96px"></i>220 KB</span></c-fact>
       </c-option>
       <c-option key="google" title="A Google Fonts link">
         <c-sketch><svg viewBox="0 0 96 64"><path class="s-fill" d="M30 46h40a12 12 0 0 0 0-24 16 16 0 0 0-30-4 12 12 0 0 0-10 28z"/><path class="s-line" d="M30 46h40a12 12 0 0 0 0-24 16 16 0 0 0-30-4 12 12 0 0 0-10 28z"/></svg></c-sketch>
         <c-fact name="Offline">No, falls back to system fonts</c-fact>
         <c-fact name="Looks the same">When online</c-fact>
-        <c-fact name="Size">Nothing in the file</c-fact>
+        <c-fact name="Kept page"><span class="size"><i style="width:42px"></i>95 KB</span></c-fact>
       </c-option>
       <c-option key="system" title="System fonts only">
         <c-sketch><svg viewBox="0 0 96 64"><rect class="s-fill" x="18" y="12" width="60" height="36" rx="4"/><rect class="s-line" x="18" y="12" width="60" height="36" rx="4"/><path class="s-line" d="M40 56h16M48 48v8"/><circle class="s-dot" cx="48" cy="30" r="3"/></svg></c-sketch>
         <c-fact name="Offline">Yes</c-fact>
         <c-fact name="Looks the same">No, it differs per machine</c-fact>
-        <c-fact name="Size">Nothing</c-fact>
+        <c-fact name="Kept page"><span class="size"><i style="width:42px"></i>95 KB</span></c-fact>
       </c-option>
     </c-decision>
   </section>
 
   <section id="next">
-    <c-decision key="next-components" recommend="tree" multiple layout="columns">
+    <c-decision key="next-components" recommend="tree" multiple>
       <h2>Which components should the kit add next?</h2>
       <p>Pick any. Each is something pages wrote by hand in the sparring rounds.</p>
       <c-option key="tree" title="Tree">
@@ -96,7 +126,7 @@
   <section id="versions">
     <header>
       <h2>How a new version of a page is made</h2>
-      <p class="why">The agent edits the page it wrote; the server keeps the old one.</p>
+      <p class="why-line">The agent edits the page it wrote; the server keeps the old one.</p>
     </header>
     <c-steps>
       <div class="vflow">
@@ -115,12 +145,12 @@
   <section id="cost">
     <header>
       <h2>How a turn's cost is counted</h2>
-      <p class="why"><code>total_cost_usd</code> adds up over a process, so each turn counts the difference. Hover a part to find it in <code>src/agent.ts</code>.</p>
+      <p class="why-line"><code>total_cost_usd</code> adds up over a process, so each turn counts the difference. Hover a part to find it in <code>src/agent.ts</code>.</p>
     </header>
     <c-linked>
       <div class="cost">
         <div data-link="start"><b>A process starts</b><span>The base is zero, and known unless the session was resumed.</span></div>
-        <div data-link="turn"><b>A turn ends</b><span>Its cost is the new total minus the last one, or its own share after a resume.</span></div>
+        <div data-link="turn"><b>A turn ends</b><span>Its cost is the new total minus the base, or its own share after a resume.</span></div>
         <div data-link="base"><b>The base moves</b><span>The total becomes the next turn's base.</span></div>
       </div>
       <div class="two-codes">
@@ -133,9 +163,21 @@
   <section id="own-cost">
     <header>
       <h2>Pricing a resumed turn</h2>
-      <p class="why">After a resume the restored counters are in the total, so the turn gets its weighted share instead.</p>
+      <p class="why-line">After a resume the restored counters are in the total, so the turn gets its weighted share instead.</p>
     </header>
     <c-code file="src/agent.ts" lines="40-50" mark="46-47"></c-code>
+  </section>
+
+  <section id="repos">
+    <header>
+      <h2>Repos keep the hue the app gives them</h2>
+      <p class="why-line">Rows say <code>data-repo="auth"</code>; the kit picks the same hue the sidebar shows.</p>
+    </header>
+    <div class="tracks">
+      <div><span class="id">T1</span><span class="repo" data-repo="auth">auth</span><span class="st done">Done: tokens refresh before they expire</span></div>
+      <div><span class="id">T2</span><span class="repo" data-repo="web">web</span><span class="st done">Done: the checkout retries once</span></div>
+      <div><span class="id">T3</span><span class="repo" data-repo="billing">billing</span><span class="st run">Running: waits on auth's new token format</span></div>
+    </div>
   </section>
 </main>
 </body>

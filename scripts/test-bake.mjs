@@ -55,7 +55,7 @@ test('bakes <c-code> to the lines as they are now', async () => {
   assert.match(code[0], /^<c-code file="src\/a\.ts" lines="2-4" mark="3" links="2=fn" data-baked>/);
   assert.match(code[1], /<code>src\/a\.ts<\/code><span>2–4<\/span>/);
   assert.match(code[1], /<div data-line="2" data-link="fn" tabindex="0"><i>2<\/i><span>function f\(\) \{<\/span><\/div>/, 'dedented, linked');
-  assert.match(code[1], /<div data-line="3" data-mark><i>3<\/i><span>  return 1 &lt; 2;<\/span><\/div>/, 'marked and escaped');
+  assert.match(code[1], /<div data-line="3" data-mark><i>3<\/i><span style="--i:2ch">  return 1 &lt; 2;<\/span><\/div>/, 'marked, escaped, indent kept for wrapping');
   assert.doesNotMatch(code[1], /data-line="(1|5)"/);
   assert.doesNotMatch(code[1], /\r/);
 });
