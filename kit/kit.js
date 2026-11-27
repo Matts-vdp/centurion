@@ -728,7 +728,7 @@
   /**
    * The same markup as a ```visual block in a reply, drawn by the shared renderer (kit/visual.js, from
    * src/visualrender.ts). The server and the bake put the markup in a <script type="text/x-visual"> inside the
-   * element (wrapVisuals in src/bake.ts), so the browser doesn't read its tags as HTML; a baked copy also carries
+   * element (wrapVisuals in src/pagevisual.ts), so the browser doesn't read its tags as HTML; a baked copy also carries
    * the highlighted lines of its Code elements (<script type="application/json" data-c-code>, by markup line).
    * Links go out as a `c-visual` event on the element (the bridge sends them to the host); without a host only web
    * links work.
@@ -772,7 +772,7 @@
       highlight: (text, hint) => highlightCode(text, hint),
       codeHtml: (code) => baked.code?.[V.visualCodeKey?.(code)] ?? baked[code.line] ?? null,
       imageUrl: (file) => Object.hasOwn(baked.images ?? {}, file) ? baked.images[file] : null,
-      loadFile: data ? undefined : (file) => Kit.loadFile(file),
+      loadFile: data || document.documentElement.dataset.cEmbed === 'reply' ? undefined : (file) => Kit.loadFile(file),
       pageQuestion(ask, heading) {
         heading.setAttribute('data-c-ask', ask.key);
         const options = ask.children.map(({ key, title }, i) => ({ key, title, hue: OPTION_HUES[i % 6] }));

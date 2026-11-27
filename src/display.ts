@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { guideDir, packageVersion } from './paths.js';
 import { assembleGuide, GUIDE_PATTERNS, GUIDE_TARGETS, guideReader, type GuidePart, type GuideRequest } from './guide.js';
 import { checkPage } from './pagecheck.js';
+import { checkHtmlBlock } from './pagecheck-text.js';
 import { exportPage, exportTarget, MAX_PAGE_BYTES, recordVersion, servePage, type LayoutIssue, type LayoutReport } from './pages.js';
 import type { Manager } from './manager.js';
 import type { AgentRecord } from './types.js';
@@ -53,7 +54,7 @@ export function displayTools(manager: Manager, agentId: string) {
         .optional()
         .describe("Adds the pattern for this kind of explanation: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). A short answer with one visual needs none."),
       target: z.enum(GUIDE_TARGETS).optional().describe("reply (the default): visuals in your reply. page: a page for show_page; adds the design rules, the page rules and the skeleton."),
-      html: z.boolean().optional().describe('Adds the design rules for HTML you write yourself (typography, layout, colour, raw SVG and charts). Implied by target: "page".'),
+      html: z.boolean().optional().describe('Adds rules for HTML blocks and the HTML design reference (typography, layout, colour, SVG and charts). Implied by target: "page".'),
       full: z.boolean().optional().describe('Send the shared parts again (after a summary, or in a subagent that never got them).'),
     },
     async (args) => text(await visualGuide(manager, agentId, args)),
@@ -195,7 +196,7 @@ function layoutText(report: LayoutReport | null, nobody: boolean): string {
 
 /**
  * The Stop hook's check of a turn's visual blocks (docs/visual-blocks-plan.md 3.2): every block in the turn's
- * assistant texts, parsed strictly, then its links, files, images and `Code` excerpts checked as for a page.
+ * assistant texts. Visual markup is parsed strictly and its references checked. HTML uses the page text checks.
  * Returns the reason to send back or the validated inline questions (parse warnings alone don't block).
  */
 export async function checkReplyVisuals(manager: Manager, agentId: string, texts: string[], corrections: ReadonlySet<number> = new Set()): Promise<{ reason: string | null; asks: VisualAsk[] }> {
@@ -206,6 +207,7 @@ export async function checkReplyVisuals(manager: Manager, agentId: string, texts
   const parent = rec.parentId ? manager.get(rec.parentId) : null;
   const roots = [rec.cwd, ...(parent && path.resolve(parent.cwd) !== path.resolve(rec.cwd) ? [parent.cwd] : [])];
   const reports: string[] = [];
+  let htmlFailed = false;
   const asks = new Map<string, VisualAsk>();
   const ids = new Map<string, number>();
   for (const [i, t] of texts.entries()) {
@@ -214,7 +216,21 @@ export async function checkReplyVisuals(manager: Manager, agentId: string, texts
   }
   const twice = [...ids].filter(([, n]) => n > 1).map(([id]) => id);
   for (const b of blocks) {
-    const parsed = parseVisual(b.source, { allowAsk });
+    const issues = b.kind === 'html' ? checkHtmlBlock(b.source) : await checkVisual(b.source);
+    if (!issues.length) continue;
+    if (b.kind === 'html') htmlFailed = true;
+    const name = b.id ? `\`\`\`${b.kind} id=${b.id}` : `${b.kind} ${b.key} (it has no id: write its fix as \`\`\`${b.kind} id=${b.key})`;
+    reports.push(`${name}:\n${issues.sort((x, y) => x.line - y.line).map((i) => `- line ${i.line}: ${i.message}`).join('\n')}`);
+  }
+  if (twice.length) reports.push(`id ${twice.map((id) => `"${id}"`).join(', ')} is used by more than one visual or HTML block in this reply. Give each block its own id.`);
+  if (!reports.length) return { reason: null, asks: [...asks.values()] };
+  const guide = guideCalled(manager, agentId) ? '' : '\n\nYou have not called visual_guide in this conversation: call it first, it has the markup.';
+  const htmlGuide = htmlFailed && !manager.guideSent.get(agentId)?.parts.has('html') ? '\n\nCall visual_guide with html: true for the HTML block rules.' : '';
+  const reason = `Some visuals in your reply can't be drawn as written (line numbers count from the line after the opening fence):\n\n${reports.join('\n\n')}\n\nReply with only the corrected blocks, each with the same id, and no other text: they replace the broken ones in place, and the rest of your reply stays as it is.${guide}${htmlGuide}`;
+  return { reason, asks: [] };
+
+  async function checkVisual(source: string): Promise<VisualIssue[]> {
+    const parsed = parseVisual(source, { allowAsk });
     const issues: VisualIssue[] = [...parsed.errors];
     if (!issues.length) {
       const checked = await checkReferences(parsed.nodes, { roots, expertExists: (name) => expertExists(manager, agentId, name) });
@@ -225,15 +241,8 @@ export async function checkReplyVisuals(manager: Manager, agentId: string, texts
         else asks.set(node.key, node);
       });
     }
-    if (!issues.length) continue;
-    const name = b.id ? `\`\`\`visual id=${b.id}` : `visual ${b.key} (it has no id: write its fix as \`\`\`visual id=${b.key})`;
-    reports.push(`${name}:\n${issues.sort((x, y) => x.line - y.line).map((i) => `- line ${i.line}: ${i.message}`).join('\n')}`);
+    return issues;
   }
-  if (twice.length) reports.push(`id ${twice.map((id) => `"${id}"`).join(', ')} is used by more than one visual in this reply; a later block replaces the earlier one. Give each visual its own id.`);
-  if (!reports.length) return { reason: null, asks: [...asks.values()] };
-  const guide = guideCalled(manager, agentId) ? '' : '\n\nYou have not called visual_guide in this conversation: call it first, it has the markup.';
-  const reason = `Some visuals in your reply can't be drawn as written (line numbers count from the line after the opening fence):\n\n${reports.join('\n\n')}\n\nReply with only the corrected blocks, each with the same id, and no other text: they replace the broken ones in place, and the rest of your reply stays as it is.${guide}`;
-  return { reason, asks: [] };
 }
 
 /** Whether this agent's conversation got the guide (`visual_guide`) already. */

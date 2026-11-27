@@ -88,19 +88,7 @@ function transcriptHost(ctx: () => VisualCtx, questionEvent: NonNullable<VisualH
         return true;
       }
       if (event.type !== 'link') return questionEvent(event);
-      const { link } = event;
-      if (link.startsWith('expert:')) {
-        const target = findAgent(link.slice(7).trim(), ctx());
-        if (target) ctx().onSelect(target.id);
-        return true;
-      }
-      if (link.startsWith('file:')) {
-        const { full, line } = file(link);
-        fileLinks.open({ agentId: ctx().agent.id, path: full, mode: 'file', line });
-        return true;
-      }
-      // Web links open in a new tab by themselves.
-      return false;
+      return followVisualLink(event.link, ctx());
     },
     highlight: (text, hint) => highlight(text, language(hint.lang) ?? (hint.file ? languageOf(hint.file) : null)),
     async loadFile(p) {
@@ -127,6 +115,24 @@ function transcriptHost(ctx: () => VisualCtx, questionEvent: NonNullable<VisualH
       return at ? filesApi.rawUrl(id, at.root, at.path, 0) : null;
     },
   };
+}
+
+/** The transcript's file and expert link events, also used by the HTML bridge. */
+export function followVisualLink(link: string, ctx: VisualCtx): boolean {
+  if (link.startsWith('expert:')) {
+    const target = findAgent(link.slice(7).trim(), ctx);
+    if (target) ctx.onSelect(target.id);
+    return true;
+  }
+  if (link.startsWith('file:')) {
+    const { path, line } = splitFileLink(link);
+    if (path) {
+      const full = /^([a-zA-Z]:[\\/]|[\\/])/.test(path) ? path : joinPath(ctx.agent.cwd, path);
+      fileLinks.open({ agentId: ctx.agent.id, path: full, mode: 'file', line });
+    }
+    return true;
+  }
+  return false;
 }
 
 /** Each agent's file roots, fetched once, to turn a path into the Files API's. */

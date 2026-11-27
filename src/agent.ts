@@ -394,7 +394,7 @@ export class AgentRuntime {
   }
 
   /**
-   * The Stop hook: checks the turn's visual blocks once. Errors go back as the reason, and the agent answers with
+   * The Stop hook checks the turn's visual and HTML blocks. Errors go back as the reason, and the agent answers with
    * only the corrected blocks in the same turn (one `result`). A stop after that (`stop_hook_active`) is let through.
    */
   private readonly onStop: HookCallback = async (input) => {

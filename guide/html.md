@@ -1,10 +1,16 @@
 # Designing HTML
 
-For HTML you write yourself: a page. The kit gives every page Centurion's colours, fonts, type scale and defaults for plain elements; the server adds its stylesheet and scripts (no `<link>` or `<script>` for them). Layout, components and visuals are yours, in the page's own `<style>`, built on the kit's tokens.
+## HTML blocks in replies
+
+Use `visual` components wherever they can draw the figure. Reach for an HTML block only when the explanation needs custom drawing such as inline SVG, or interaction such as a slider that changes a result. The writing guide's **Never** list still applies.
+
+Write an HTML fragment in a `` ```html id=… `` fence, with a short id unique in the turn. Keep each block within 64 KiB and make it fit the transcript's width. The frame already has the kit and theme tokens. Inline styles, scripts, SVG and data images work offline. File and expert links open through Centurion. Use `<c-visual>` to mix in components such as Cards or Steps. Use a separate visual block for Ask and file-backed images.
+
+The kit supplies Centurion's colours, fonts, type scale and defaults for plain elements. Centurion inlines the kit's stylesheet and scripts. Build custom layouts and drawings on the kit's tokens.
 
 ## Typography
 
-- **Sizes:** the kit sets body (15 px) and headings. Your own text uses only 12.5, 13.5, 15, 18 or 21 px. One `h1`; an `h2` per section.
+- **Sizes:** the kit sets body (15 px) and headings. Your own text uses only 12.5, 13.5, 15, 18 or 21 px. On a page, use one `h1` and an `h2` per section.
 - **Weights:** 400 for text, 500 for labels and emphasis, 600 for headings. No light weights, no bold paragraphs.
 - **Colour levels:** `--text` for content, `--text-2` for secondary text and table headers, `--text-3` for meta (units, sources, captions).
 - **Measure:** `max-width: 62ch` on paragraphs, even in a wider column. Line height 1.4 for dense rows and captions.
@@ -41,7 +47,7 @@ Inside an element with one of these attributes, `var(--hue-bg)` fills shapes and
 
 ## Layout
 
-- **One column:** `main { max-width: 760px; margin: 0 auto; }`. The panel is about 500 to 600 px wide, so everything must also read there (`show_page` checks the layout at 520 px too). Desktop only: no phone layouts.
+- **One column:** a reply figure fits the available width. On a page use `main { max-width: 760px; margin: 0 auto; }`. The panel is about 500 to 600 px wide, and `show_page` checks at 520 px too.
 - **Side by side only for a direct comparison** (before and after, two sketches, a picture next to the lines it explains), with `repeat(auto-fit, minmax(240px, 1fr))` so pairs stack when narrow. Three columns only for very short items.
 - **Code, tables and diagrams take the full column.** Nothing scrolls sideways except pasted `<pre>`; `<c-code>` wraps.
 - `minmax(0, 1fr)` in grids, so long words and code can't widen the layout.
@@ -68,7 +74,7 @@ Inline SVG, made for this topic.
 
 ## Interaction
 
-Use it when time or correspondence is the content: `<c-steps>` for a sequence, `<c-linked>` to tie a picture to its code, a toggle between two states of one picture, a live input for a number the reader wants to try. Not for hiding what the reader compares (tabs between options), main content in accordions, or motion for its own sake. Many readers never click: every interactive part has a resting state that makes the point, and nothing that matters needs hovering.
+Use `Steps` for a sequence and `Linked` to tie a picture to its code. Custom controls fit a figure when the reader needs to toggle states or try a live input. Show alternatives together and keep essential information visible in the resting state.
 
 ## Accessibility
 

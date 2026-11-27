@@ -1953,6 +1953,24 @@ button.crumb:hover {
   margin-bottom: 0;
 }
 
+.html-block {
+  margin: 14px 0;
+}
+
+.html-block > .visual-head {
+  justify-content: flex-end;
+}
+
+.html-block > .visual-head > .visual-broken {
+  margin-right: auto;
+}
+
+.html-block-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+
 .prose p,
 .prose ul,
 .prose ol,

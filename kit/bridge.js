@@ -31,6 +31,8 @@
  *           when the server marked elements with data-c-line.
  *   Answer  { key, question, choices: [{ key, title }], other: string | null, remarks: { [optionKey]: string } }
  *
+ * In a reply (data-c-embed="reply"), centurion-html carries only theme from the host and height and link to it.
+ *
  * With no parent window (the page opened on its own), the kit's bar shows the notes count, the mode switch and
  * Copy answers, and notes are kept in localStorage.
  */
@@ -39,8 +41,35 @@
   const kit = window.CenturionKit;
   if (!kit || window.CenturionBridge) return;
 
-  const CHANNEL = 'centurion-page';
+  const inline = document.documentElement.dataset.cEmbed === 'reply';
+  const CHANNEL = inline ? 'centurion-html' : 'centurion-page';
   const hosted = window.parent !== window;
+  if (inline) {
+    if (!hosted) return;
+    kit.bar.setHosted(true);
+    connectLinks();
+    window.addEventListener('message', (e) => {
+      if (e.source !== window.parent) return;
+      const m = e.data;
+      if (!m || m.channel !== CHANNEL || m.type !== 'theme' || Object.keys(m).length !== 3) return;
+      if (m.theme === 'dark' || m.theme === 'light' || m.theme === null) setTheme(m.theme);
+    });
+    kit.whenReady(() => {
+      let last = -1;
+      const measure = () => {
+        // Scroll heights can include the iframe viewport. The flow-root body measures the content even as it shrinks.
+        const height = Math.ceil(document.body.getBoundingClientRect().height);
+        if (height === last) return;
+        last = height;
+        post('height', { height });
+      };
+      new ResizeObserver(measure).observe(document.body, { box: 'border-box' });
+      // Script-driven updates can happen while Chromium is throttling layout observers in an embedded frame.
+      new MutationObserver(measure).observe(document.body, { attributes: true, childList: true, characterData: true, subtree: true });
+      measure();
+    });
+    return;
+  }
   const STORE = 'c-notes:' + location.pathname;
   const TARGETS = 'h1, h2, h3, h4, h5, h6, p, li, dt, dd, th, td, pre, blockquote, figure, figcaption, img, summary, label, ' +
     'c-option, c-fact, c-step, c-code, [data-link], [data-step], [data-note]';
@@ -85,6 +114,10 @@
     // The parent is the only receiver; the panel's origin isn't known inside a sandboxed frame.
     window.parent.postMessage({ channel: CHANNEL, type, ...fields }, '*');
   }
+  function setTheme(theme) {
+    if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+    else document.documentElement.removeAttribute('data-theme');
+  }
   const noteData = () => notes.map((n, i) => {
     const out = { n: i + 1, kind: n.kind, section: n.section, selector: n.selector, text: n.text };
     if (n.kind === 'text') out.quote = n.quote;
@@ -98,8 +131,7 @@
     const m = e.data;
     if (!m || m.channel !== CHANNEL) return;
     if (m.type === 'theme') {
-      if (m.theme === 'light' || m.theme === 'dark') document.documentElement.setAttribute('data-theme', m.theme);
-      else document.documentElement.removeAttribute('data-theme');
+      setTheme(m.theme);
     } else if (m.type === 'mode') {
       setMode(m.mode === 'comment' ? 'comment' : 'use', true);
     } else if (m.type === 'notes' && Array.isArray(m.notes)) {
@@ -507,22 +539,27 @@
   }, true);
   // Links the app follows (file:path[:line], expert:name, web links) go to the host: the sandboxed panel can't open
   // them itself. In comment mode the click above makes a note instead. On its own, a page opens web links itself.
-  document.addEventListener('click', (e) => {
-    const a = e.target.closest?.('a[href]');
-    if (!a || a.closest('[data-bridge]') || !hosted) return;
-    const href = a.getAttribute('href').trim();
-    if (!/^(file:|expert:|https?:\/\/)/i.test(href)) return;
-    e.preventDefault();
-    post('link', { link: href });
-  });
-  // A <c-visual>'s links (kit.js turns them into a c-visual event) go the same way.
-  document.addEventListener('c-visual', (e) => {
-    const event = e.detail;
-    if (!hosted || event?.type !== 'link' || typeof event.link !== 'string') return;
-    if (!/^(file:|expert:|https?:\/\/)/i.test(event.link)) return;
-    e.preventDefault();
-    post('link', { link: event.link });
-  });
+  connectLinks();
+  function connectLinks() {
+    if (!hosted) return;
+    const supported = /^(file:|expert:|https?:\/\/)/i;
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest?.('a[href]');
+      if (!a || a.closest('[data-bridge]') || (inline && e.defaultPrevented)) return;
+      const href = a.getAttribute('href').trim();
+      if (inline || supported.test(href)) e.preventDefault();
+      if (inline && !e.isTrusted) return;
+      if (supported.test(href)) post('link', { link: href });
+      else if (inline && href.startsWith('#')) document.getElementById(href.slice(1))?.scrollIntoView();
+    });
+    // The kit emits a c-visual event when its renderer follows a link.
+    document.addEventListener('c-visual', (e) => {
+      const event = e.detail;
+      if (event?.type !== 'link' || typeof event.link !== 'string' || !supported.test(event.link)) return;
+      e.preventDefault();
+      post('link', { link: event.link });
+    });
+  }
   document.addEventListener('mouseup', (e) => {
     if (mode !== 'comment' || e.target.closest('[data-bridge]') || e.target.closest(CONTROLS)) return;
     const sel = window.getSelection();

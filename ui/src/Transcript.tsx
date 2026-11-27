@@ -38,6 +38,8 @@ import { MermaidBlock } from './Mermaid';
 import { PlanView } from './Plan';
 import { InlineQuestionSend, QuestionSetView } from './Questions';
 import { VisualView, type VisualCtx } from './Visual';
+import { HtmlBlock } from './HtmlBlock';
+import { findVisualBlocks } from '../../src/visualblocks';
 import { clock, duration, money } from './status';
 import { composerFill, pendingPermissions, permissionFor, store, transcriptPin, useManager, viewPrefs } from './store';
 import { displayName, shortPath, summarize } from './tools';
@@ -461,10 +463,11 @@ function ImageStrip({ images }: { images: string[] }) {
 // ---------- prose ----------
 
 /**
- * Markdown as the app draws it. ```mermaid blocks become diagrams everywhere; ```visual blocks only where `visual`
- * is given (the transcript's replies: in the Files panel they stay code). `live`: the reply's turn still runs.
+ * Markdown as the app draws it. Mermaid draws everywhere. Visual and HTML blocks draw in transcript replies.
+ * `live` says the reply's turn still runs.
  */
 export const Markdown = memo(function Markdown({ text, visual, live = false, questionSetId }: { text: string; visual?: VisualCtx; live?: boolean; questionSetId?: string }) {
+  const htmlBlocks = useMemo(() => visual ? new Map(findVisualBlocks(text).filter((b) => b.kind === 'html').map((b) => [b.line, b.source])) : null, [text, !!visual]);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -476,6 +479,8 @@ export const Markdown = memo(function Markdown({ text, visual, live = false, que
           if (mermaid !== null) return <MermaidBlock code={mermaid} fallback={<CodeBlock>{children}</CodeBlock>} />;
           const markup = visual ? fencedSource(node, 'visual') : null;
           if (markup !== null && visual) return <VisualView markup={markup} block live={live} questionSetId={questionSetId} {...visual} />;
+          const html = htmlBlocks?.get(node?.position?.start.line ?? 0);
+          if (html !== undefined && visual) return <HtmlBlock key={html} source={html} live={live} context={visual} />;
           return <CodeBlock>{children}</CodeBlock>;
         },
         table: ({ node: _node, ...props }) => (

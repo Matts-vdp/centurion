@@ -7,7 +7,8 @@ import { pathToFileURL } from 'node:url';
 import { resolveInside } from './confine.js';
 import { IMAGE_EXTENSIONS } from './files.js';
 import { packageRoot } from './paths.js';
-import { blankVisuals, mapPageVisuals, pageVisualSource } from './pagevisual.js';
+import { blankVisuals, mapPageVisuals, pageVisualSource, wrapVisuals } from './pagevisual.js';
+export { wrapVisuals } from './pagevisual.js';
 import { parseVisual, walkVisual } from './visual.js';
 import { findFile } from './visualcheck.js';
 import { codeHtml, visualCodeKey } from './visualrender.js';
@@ -150,18 +151,6 @@ async function loadVisual(dir: string): Promise<string> {
   } catch {
     throw new Error('The visual renderer is missing: run npm run build:kit');
   }
-}
-
-/**
- * Puts the markup of each <c-visual> in a <script type="text/x-visual">, so the browser doesn't read its tags as HTML
- * (and neither do the line marks or the bake's own matching). Already wrapped elements stay as they are; line breaks
- * are kept, so source lines still hold. `</script` and `<!--` in the markup are written `<\/script` and `<\!--`.
- */
-export function wrapVisuals(html: string): string {
-  return mapPageVisuals(html, ({ open, body, close }) => {
-    if (pageVisualSource(body).wrapped) return open + body + close;
-    return `${open}<script type="text/x-visual">${body.replace(/<(\/script|!--)/gi, '<\\$1')}</script>${close}`;
-  });
 }
 
 /** A font from kit/fonts/, or straight from @fontsource in a checkout that hasn't run `npm run build:kit`. */

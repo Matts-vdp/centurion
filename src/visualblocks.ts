@@ -1,10 +1,11 @@
 /**
- * Visual blocks in reply text (docs/visual-blocks-plan.md 3.1, 3.2): fenced ` ```visual id=… ` blocks, found the
+ * Visual and HTML blocks in reply text (docs/visual-blocks-plan.md 3.1, 3.2), found the
  * way CommonMark finds fences, and how a turn's later blocks replace earlier ones with the same id. Shared by the
  * manager (the Stop hook check and the recorded reply) and the UI (drawing), so no Node or DOM dependencies.
  */
 
 export type VisualBlock = {
+  kind: 'visual' | 'html';
   /** The id from the info string, or null. */
   id: string | null;
   /** The markup between the fences. */
@@ -33,12 +34,12 @@ export function blockId(info: string): string | null {
   return ID.test(id) ? id : null;
 }
 
-/** Every ```visual block in a Markdown text, in order. Fences of other languages are skipped whole. */
+/** Every visual and HTML block in a Markdown text, in order. Other fences are skipped whole. */
 export function findVisualBlocks(text: string): VisualBlock[] {
   const out: VisualBlock[] = [];
   const lines = text.split('\n');
   let offset = 0;
-  let open: { char: string; size: number; visual: boolean; info: string; start: number; line: number; body: number } | null = null;
+  let open: { char: string; size: number; block: Pick<VisualBlock, 'kind' | 'id' | 'start' | 'line'> | null; body: number } | null = null;
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     const lineEnd = offset + raw.length + (i < lines.length - 1 ? 1 : 0);
@@ -47,19 +48,21 @@ export function findVisualBlocks(text: string): VisualBlock[] {
       const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
       if (m && !(m[1][0] === '`' && m[2].includes('`'))) {
         const info = m[2].trim();
-        open = { char: m[1][0], size: m[1].length, visual: /^visual(\s|$)/.test(info), info, start: offset, line: i + 1, body: lineEnd };
+        const kind = info.split(/\s/, 1)[0];
+        const block = kind === 'visual' || kind === 'html' ? { kind, id: blockId(info), start: offset, line: i + 1 } as const : null;
+        open = { char: m[1][0], size: m[1].length, block, body: lineEnd };
       }
     } else {
       const m = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
       if (m && m[1][0] === open.char && m[1].length >= open.size) {
-        if (open.visual) out.push({ id: blockId(open.info.slice(6)), source: text.slice(open.body, offset).replace(/\r?\n$/, ''), start: open.start, end: lineEnd, line: open.line });
+        if (open.block) out.push({ ...open.block, source: text.slice(open.body, offset).replace(/\r?\n$/, ''), end: lineEnd });
         open = null;
       }
     }
     offset = lineEnd;
   }
-  // A fence left open runs to the end of the text (CommonMark); a visual one is a block still being written.
-  if (open?.visual) out.push({ id: blockId(open.info.slice(6)), source: text.slice(open.body), start: open.start, end: text.length, line: open.line });
+  // A fence left open runs to the end of the text (CommonMark).
+  if (open?.block) out.push({ ...open.block, source: text.slice(open.body), end: text.length });
   return out;
 }
 
@@ -88,7 +91,8 @@ export function resolveTurn(texts: TurnText[], corrections?: ReadonlySet<number>
       if (key === null) continue;
       const keyed: KeyedBlock = { ...b, key, text: i };
       if (!correction) blocks.push(keyed);
-      byKey.set(key, byKey.has(key) ? { ...byKey.get(key)!, source: b.source } : keyed);
+      const previous = byKey.get(key);
+      byKey.set(key, previous ? { ...previous, kind: b.kind, source: b.source } : keyed);
       // A repeated key outside a correction moves the newer version into the first one's place.
       if (!correction && blocks.filter((x) => x.key === key).length > 1) blocks.pop();
     }
@@ -106,19 +110,24 @@ export function resolveTurn(texts: TurnText[], corrections?: ReadonlySet<number>
       const first = own.find((x) => x.start === b.start);
       if (!first) continue; // a later copy of an earlier key: drawn in the first one's place
       const latest = byKey.get(first.key)!;
-      result += latest.source === b.source ? t.text.slice(b.start, b.end) : fence(first.key, latest.source, t.text.slice(b.start, b.end));
+      const old = t.text.slice(b.start, b.end);
+      result += latest.source === b.source && latest.kind === b.kind ? old : fence(latest, old);
     }
     result += t.text.slice(at);
     return result;
   });
-  return { texts: out, blocks: blocks.map((b) => ({ ...b, source: byKey.get(b.key)!.source })) };
+  return { texts: out, blocks: blocks.map((b) => byKey.get(b.key)!) };
 }
 
-/** A block rewritten with new markup, keeping its fence (and its line break at the end). */
-function fence(key: string, source: string, old: string): string {
-  const open = /^ {0,3}(`{3,}|~{3,})[^\n]*\n?/.exec(old)?.[0] ?? '```visual\n';
-  const close = /\n?( {0,3}(`{3,}|~{3,})\s*)(\n?)$/.exec(old);
-  const ender = close ? `${close[1]}${close[3]}` : '```';
-  const head = /id\s*=/.test(open) ? open : open.replace(/^( {0,3}(?:`{3,}|~{3,})visual)/, `$1 id=${key}`);
-  return `${head}${source}\n${ender}`;
+/** Rewrite with a fence long enough for the replacement's source. */
+function fence({ key, kind, source }: KeyedBlock, old: string): string {
+  const [, indent, marks] = /^( {0,3})(`{3,}|~{3,})/.exec(old)!;
+  let size = marks.length;
+  for (const m of source.matchAll(/^ {0,3}(`{3,}|~{3,})[^\S\n]*$/gm)) {
+    if (m[1][0] === marks[0]) size = Math.max(size, m[1].length + 1);
+  }
+  const delimiter = marks[0].repeat(size);
+  const newline = old.includes('\r\n') ? '\r\n' : '\n';
+  const end = old.endsWith('\n') ? newline : '';
+  return `${indent}${delimiter}${kind} id=${key}${newline}${source}${newline}${indent}${delimiter}${end}`;
 }

@@ -35,6 +35,14 @@ export function pageVisualSource(body: string): { markup: string; offset: number
   return { markup: source.slice(0, close?.index).replace(/<\\(\/script|!--)/gi, '<$1'), offset: open[0].length, wrapped: true };
 }
 
+/** Preserve component markup as text so the browser does not read its tags as HTML. */
+export function wrapVisuals(html: string): string {
+  return mapPageVisuals(html, ({ open, body, close }) => {
+    if (pageVisualSource(body).wrapped) return open + body + close;
+    return `${open}<script type="text/x-visual">${body.replace(/<(\/script|!--)/gi, '<\\$1')}</script>${close}`;
+  });
+}
+
 /** Blank the visual markup for the HTML checks, keeping offsets and line breaks. */
 export function blankVisuals(html: string): string {
   return mapPageVisuals(html, ({ open, body, close }) => open + body.replace(/[^\r\n]/g, ' ') + close);

@@ -82,6 +82,8 @@ test('the shared parts go out once per conversation', async () => {
   const html = await assembleGuide({ task: 'a drawing', html: true }, sent, read);
   assert.deepEqual(html.sent, ['html']);
   assert.ok(html.text.includes('# Designing HTML') && !html.text.includes('# Writing an explanation'));
+  assert.match(html.text, /HTML block only when.*custom drawing/);
+  assert.match(html.text, /\*\*Never\*\* list still applies/);
 
   const full = await assembleGuide({ task: 'again', full: true }, sent, read);
   assert.deepEqual(full.sent, ['writing', 'components']);

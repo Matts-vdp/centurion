@@ -7,12 +7,13 @@ import path from 'node:path';
 const { parseVisual } = await import('../src/visual.ts');
 const { blockId, findVisualBlocks, resolveTurn } = await import('../src/visualblocks.ts');
 const { checkReplyVisuals } = await import('../src/display.ts');
+const { MAX_HTML_BLOCK_BYTES } = await import('../src/pagecheck-text.ts');
 const { Manager } = await import('../src/manager.ts');
 const { managerTools } = await import('../src/tools.ts');
 
 const strict = (m) => parseVisual(m).errors.map((e) => e.message);
 const lenient = (m) => parseVisual(m, { lenient: true });
-const fence = (id, body) => `\`\`\`visual${id ? ` id=${id}` : ''}\n${body}\n\`\`\``;
+const fence = (id, body, kind = 'visual') => `\`\`\`${kind}${id ? ` id=${id}` : ''}\n${body}\n\`\`\``;
 
 // ---------- the parser ----------
 
@@ -107,6 +108,29 @@ test('visual blocks are found like Markdown fences', () => {
   assert.deepEqual(findVisualBlocks('x\n```visual id=c\n<Card title="C" />').map((b) => [b.id, b.source]), [['c', '<Card title="C" />']]);
 });
 
+test('HTML fences are found with visual fences and examples inside other fences stay literal', () => {
+  const reply = ['````md', fence('example', '<p>Literal</p>', 'html'), '````',
+    fence('first', '<Card title="First" />'), '~~~html id="drawing"', '<svg></svg>', '~~~',
+    '```html', '<p>Still writing'].join('\r\n');
+  const blocks = findVisualBlocks(reply);
+  assert.deepEqual(blocks.map(({ kind, id, line }) => [kind, id, line]), [
+    ['visual', 'first', 6], ['html', 'drawing', 9], ['html', null, 12],
+  ]);
+  assert.equal(reply.slice(blocks[1].start, blocks[1].end), '~~~html id="drawing"\r\n<svg></svg>\r\n~~~\r\n');
+  assert.equal(blocks[2].source, '<p>Still writing');
+});
+
+test('an HTML correction replaces a mixed turn’s positional block and preserves a fence in its source', () => {
+  const main = `${fence('first', '<Card title="First" />')}\n\n${fence(null, '<c-missing></c-missing>', 'html')}\n\nEnd.`;
+  const source = ['<script>const example = "', '```', '";</script>', '<svg></svg>'].join('\n');
+  const fix = ['````html id=2', source, '````'].join('\n');
+  const result = resolveTurn([{ text: main }, { text: fix }]);
+  assert.equal(result.texts[1], null);
+  assert.equal(result.texts[0], `${fence('first', '<Card title="First" />')}\n\n${fix}\n\nEnd.`);
+  assert.deepEqual(result.blocks.map(({ kind, key }) => [kind, key]), [['visual', 'first'], ['html', '2']]);
+  assert.equal(findVisualBlocks(result.texts[0])[1].source, source);
+});
+
 test('a correction replaces the broken block in place and draws nothing itself', () => {
   const main = `Lead-in.\n\n${fence('flow', '<Card title="A" colour="x" />')}\n\nWhat it means.\n\n${fence('b', '<Card title="B" />')}\n`;
   const fix = `Here it is:\n\n${fence('flow', '<Card title="A" />')}`;
@@ -162,6 +186,39 @@ test('a turn without visual blocks, or with correct ones, passes', async () => {
   assert.deepEqual(await checkReplyVisuals(manager(true), 'a', ['Just text.', '```ts\nx\n```']), { reason: null, asks: [] });
   const ok = fence('code', '<Code file="src/a.ts" line="2" mark="2">\ntwo\nthree\n</Code>');
   assert.deepEqual(await checkReplyVisuals(manager(true), 'a', [`Text\n${ok}`]), { reason: null, asks: [] });
+});
+
+test('HTML blocks use page text checks without page headings and measure the source in bytes', async () => {
+  const html = '<svg viewBox="0 0 50 50"></svg>\n<script>document.body.dataset.ready = "yes"</script>\n<c-visual><Card title="Works" /></c-visual>';
+  assert.deepEqual(await checkReplyVisuals(manager(true), 'a', [fence('explorer', html, 'html')]), { reason: null, asks: [] });
+  const invalid = '<svg></svg>\n<style data-c-kit>svg { text-transform: uppercase }</style>\n<c-missing></c-missing>\n<c-visual><Card titel="Typo" /></c-visual>';
+  const { reason } = await checkReplyVisuals(manager(true), 'a', [fence(null, invalid, 'html')]);
+  assert.match(reason, /html 1 \(it has no id: write its fix as ```html id=1\)/);
+  assert.match(reason, /line 2: text-transform: uppercase/);
+  assert.match(reason, /line 3: <c-missing> is not a kit component/);
+  assert.match(reason, /line 4: <Card> has no attribute titel/);
+  const large = '<!--' + 'é'.repeat(MAX_HTML_BLOCK_BYTES / 2) + '-->';
+  assert.match((await checkReplyVisuals(manager(true), 'a', [fence('large', large, 'html')])).reason, /line 1: An HTML block can be at most 64 KiB/);
+});
+
+test('the Stop hook finds HTML, accepts its correction and records it in place', async () => {
+  const stateFile = path.join(dir, 'html-state.json');
+  const m = new Manager({ stateFile, orchestratorFolder: dir, schedules: false, idleMinutes: 0 });
+  try {
+    const chat = m.createOrchestrator({ name: 'HTML test' });
+    const runtime = m.runtimes.get(chat.id);
+    runtime.pump = () => {};
+    chat.current = { id: 'html-test', uuid: '5c1ae035-800c-4ac9-9c82-df40ae331c38', text: 'Draw', source: 'user', notify: false };
+    const fixed = fence('drawing', '<svg viewBox="0 0 20 20"></svg>', 'html');
+    const blocked = await runtime.onStop({ hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: `Look here.\n\n${fence('drawing', '<c-missing></c-missing>', 'html')}\n\nDone.` });
+    assert.equal(blocked.decision, 'block');
+    assert.match(blocked.reason, /html id=drawing:/);
+    assert.deepEqual(await runtime.onStop({ hook_event_name: 'Stop', stop_hook_active: true, last_assistant_message: fixed }), {});
+    runtime.finishTurn({ subtype: 'success', result: fixed, usage: {} });
+    assert.equal(chat.replies.at(-1).text, `Look here.\n\n${fixed}\n\nDone.`);
+  } finally {
+    m.shutdown();
+  }
 });
 
 test('errors name the block, its lines and the way to fix it', async () => {

@@ -10,7 +10,7 @@ export type Step = ToolItem | ThinkingItem;
 /** What the transcript renders: transcript items grouped into turns, work logs and footers. */
 export type RenderBlock =
   | { kind: 'message'; key: string; item: PromptItem }
-  /** Reply text. `live`: its turn still runs. Its ```visual blocks are at their latest version (`resolveTurn`). */
+  /** Reply text. `live`: its turn still runs. Fenced visuals are at their latest version (`resolveTurn`). */
   | { kind: 'prose'; key: string; text: string; live: boolean; promptUuid?: string }
   | { kind: 'work'; key: string; steps: Step[]; live: boolean }
   | { kind: 'event'; key: string; text: string; level: 'info' | 'error'; at?: number; notification?: Notification }
@@ -182,7 +182,7 @@ function resolveTexts(items: Item[]): Map<string, string | null> {
       afterTool = false;
     }
   }
-  if (!texts.some((t) => /^ {0,3}(```|~~~)\s*visual/m.test(t.text))) return new Map();
+  if (!texts.some((t) => /^ {0,3}(`{3,}|~{3,})\s*(visual|html)(\s|$)/m.test(t.text))) return new Map();
   const resolved = resolveTurn(texts).texts;
   return new Map(texts.map((t, n) => [t.key, resolved[n]]));
 }
