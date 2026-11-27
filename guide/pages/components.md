@@ -20,10 +20,11 @@ Its components are tags inside ordinary HTML. **They never limit the page.** Whe
 ```
 
 - `key` names the question and each option; answers come back by these keys. Keep them short and stable across versions.
-- `recommend` holds the key of the option you recommend. The kit shows it as a label; nothing is preselected. Say why in the `<p>` when it isn't obvious.
+- `recommend` holds the key of the option you recommend. The kit shows it as a label; nothing is preselected. Say why in the `<p>` when it isn't obvious. Leave `recommend` out when you have no recommendation; don't invent one.
+- **Hues follow the order of the options:** the first option gets `--id-0-bg` / `--id-0-fg`, the second `--id-1-…`, and so on (the option also carries `data-hue="0"`). Use the same hues when the page shows those options again, in a chart or a diagram, so the user recognises them.
 - `multiple` lets the user pick more than one. `layout="columns"` puts options side by side; use it only for two options whose sketches compare at a glance, since columns get cramped in the panel. Rows are the default.
 - **Facts** are short name and value pairs. Give every option the same names in the same order, so they read across. Make costs as visible as benefits. End with what happens after that choice, as a fact named `Then`.
-- **The sketch** is optional: a small inline SVG for decisions where a picture of each option helps (where data goes, what a structure looks like). Use the classes `s-fill`, `s-line`, `s-dot` and `s-text`; the kit tints them with the option's identity hue. Draw every option's sketch at the same size and layout, so only the difference stands out.
+- **The sketch** is optional: a small inline SVG for decisions where a picture of each option helps (where data goes, what a structure looks like). Use the classes `s-fill`, `s-line`, `s-dot` and `s-text`; the kit tints them with the option's identity hue. `s-line` has no fill; position `s-text` yourself (`text-anchor`). Draw every option's sketch at the same size and layout, so only the difference stands out.
 - The kit adds an **Other** answer and a remark field inside the chosen option. Don't write them.
 - Up to about six options, in a sensible order.
 
@@ -42,7 +43,7 @@ Its components are tags inside ordinary HTML. **They never limit the page.** Whe
 </c-steps>
 ```
 
-Elements with `data-step="n"` stay ghosted until step `n` (counting from 1), then stay visible. The `<c-step>` captions are shown one at a time, in order. The kit adds Back, Next and the dots. Use it for one picture that builds up; 3 to 7 steps; one sentence per caption that says what changed.
+Elements with `data-step="n"` stay ghosted until step `n` (counting from 1), then stay visible; while step `n` is shown they also carry `data-current`, so your CSS can emphasise them. The arrow keys move between steps. The `<c-step>` captions are shown one at a time, in order. The kit adds Back, Next and the dots. Use it for one picture that builds up; 3 to 7 steps; one sentence per caption that says what changed.
 
 ## `<c-linked>`: parts that highlight together
 
@@ -54,16 +55,16 @@ Elements with `data-step="n"` stay ghosted until step `n` (counting from 1), the
 </c-linked>
 ```
 
-Elements sharing a `data-link` value highlight together when one is pointed at. Use it to tie a picture, a chart or a sentence to the code behind it. Keep the links few (2 to 6) and the meaning visible without hovering.
+Elements sharing a `data-link` value highlight together when one is pointed at or focused; the kit makes them reachable with the keyboard. Use it to tie a picture, a chart or a sentence to the code behind it. Keep the links few (2 to 6) and the meaning visible without hovering.
 
 ## `<c-code>`: lines from the repo
 
 ```html
-<c-code file="src/agent.ts" lines="382-386" mark="383"></c-code>
+<c-code file="src/agent.ts" lines="382-386" mark="383" links="383=cost"></c-code>
 ```
 
-Shows those lines as they are in the repo now, highlighted, with `mark` lines emphasised. Use it instead of pasting code, so it can't drift; show the few lines that prove the point, not the whole function. Paste code only for code that isn't in the repo (a proposed change).
+Shows those lines as they are in the repo now, numbered, with `mark` lines emphasised. `file` is relative to your folder (the repo root you work in). `lines` is one range; `mark` is a list (`12,14-15`). The optional `links` gives lines a `data-link` (`382-383=total,384=cost`), so they take part in a surrounding `<c-linked>`. Use it instead of pasting code, so it can't drift; show the few lines that prove the point, not the whole function. Paste code only for code that isn't in the repo (a proposed change).
 
 ## Your own components
 
-Write them like the kit's: semantic HTML, classes, tokens, no inline colours. When a custom widget gives an answer, report it with `centurion.queue(text, { key })`; a repeated `key` replaces the earlier answer. A component you made that other pages could use may be saved to `.centurion/pages/kit/`.
+Write them like the kit's: semantic HTML, classes, tokens, no inline colours. When a custom widget gives an answer (a slider, a ranking, a drag-to-sort), report it with `CenturionKit.answer(key, question, text)`: it reaches the chat and Copy answers like a decision's answer, a repeated `key` replaces the earlier one, and an empty `text` clears it. Report once the user settles on a value (on `change`, not on every `input`), with text that reads on its own ("Retry limit: 3 attempts"). To restore the widget after a reload, read `CenturionKit.answers()` inside `CenturionKit.whenReady(fn)`. A component you made that other pages could use may be saved to `.centurion/pages/kit/`.

@@ -19,8 +19,9 @@
  *                   data-link for a surrounding <c-linked>. Files load through CenturionKit.loadFile (relative to
  *                   <meta name="c-root">, else to the page). A baked copy carries the lines (data-baked).
  *
- * window.CenturionKit is the API the bridge and pages use: answers(), setAnswers(), onChange(), exportText(),
- * addExport(), loadFile, codeMarkup(), bar, upgrade(), whenReady().
+ * window.CenturionKit is the API the bridge and pages use: answers(), setAnswers(), answer(key, question, text)
+ * (a page's own widget reports its answer; it goes to the host and into Copy answers like a decision's),
+ * onChange(), exportText(), addExport(), loadFile, codeMarkup(), bar, upgrade(), whenReady().
  */
 (() => {
   'use strict';
@@ -105,6 +106,8 @@
   /* ---------- State, change listeners, export ---------- */
   const stored = load();
   const state = { answers: stored.answers ?? {} }; // key -> { chosen: [optionKey], other: '', remarks: {} }
+  /** Answers from the page's own widgets, set with CenturionKit.answer(): key -> { key, question, text }. */
+  const custom = new Map(Object.entries(stored.custom ?? {}));
   const decisions = []; // { root, key, question, options: [{ key, title, node, input }], other, otherText }
   const listeners = new Set();
   const exporters = [];
@@ -112,7 +115,7 @@
   let ready = false;
 
   function emit(quiet = false) {
-    save({ answers: state.answers });
+    save({ answers: state.answers, custom: Object.fromEntries(custom) });
     const list = answers();
     if (!quiet) for (const fn of listeners) fn(list);
     bar.refresh();
@@ -137,9 +140,20 @@
     };
   }
 
-  /** The answered decisions, in page order. */
+  /** The answered decisions in page order, then the page's own widgets' answers ({ key, question, text }). */
   function answers() {
-    return decisions.map(answerOf).filter(Boolean);
+    return [...decisions.map(answerOf).filter(Boolean), ...custom.values()];
+  }
+
+  /** A custom widget's answer; an empty text clears it. A repeated key replaces the earlier answer. */
+  function answer(key, question, text) {
+    key = String(key ?? '').trim();
+    if (!key) return;
+    const value = String(text ?? '').trim();
+    if (value) custom.set(key, { key, question: String(question ?? key).trim(), text: value });
+    else custom.delete(key);
+    bar.need();
+    emit();
   }
 
   /**
@@ -148,6 +162,8 @@
    */
   function setAnswers(list) {
     const byKey = new Map((list ?? []).map((a) => [a.key, a]));
+    custom.clear();
+    for (const a of list ?? []) if (typeof a?.text === 'string' && a.key) custom.set(a.key, { key: a.key, question: a.question ?? a.key, text: a.text });
     for (const d of decisions) {
       const a = byKey.get(d.key);
       const keys = new Set((a?.choices ?? []).map((c) => (typeof c === 'string' ? c : c.key)));
@@ -179,6 +195,10 @@
         if (a.other != null) parts.push(`Other: ${a.other || '(not described)'}`);
         lines.push(`- ${d.question}: ${parts.join('; ')}`);
       }
+    }
+    if (custom.size) {
+      if (!lines.length) lines.push(`${title}: my answers`);
+      for (const a of custom.values()) lines.push(`- ${a.question}: ${a.text}`);
     }
     for (const fn of exporters) {
       const more = fn();
@@ -503,6 +523,7 @@
     parseSet,
     answers,
     setAnswers,
+    answer,
     /** fn(answers) after every change; returns an unsubscribe function. */
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     exportText,
@@ -520,6 +541,7 @@
   const start = () => {
     ready = true;
     upgrade(document);
+    if (custom.size) bar.need();
     for (const fn of readyFns.splice(0)) fn();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });

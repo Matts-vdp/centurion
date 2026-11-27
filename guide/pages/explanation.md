@@ -52,7 +52,7 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 </style>
 ```
 
-**Numbers to scale, linked to the code.** A wrong number is clearer as a bar that is visibly too long than as a sentence. Link the bar to the line that computes it. `<c-code>` lines can't carry `data-link`, so paste the lines you link.
+**Numbers to scale, linked to the code.** A wrong number is clearer as a bar that is visibly too long than as a sentence. Link the bar to the line that computes it. For lines that are in the repo, give `<c-code>` a `links` attribute (`links="383=cost"`) so they join the link. Paste only code that is no longer in the repo, like the old line in this example.
 
 ```html
 <c-linked>

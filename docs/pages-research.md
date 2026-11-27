@@ -116,7 +116,8 @@ The UI holds the API token, so the page must not run in the UI's origin.
   - *What a note keeps*: an element note a short label (`<p> “first six words…”`, or `src/agent.ts:321 “…”` for a `<c-code>` line), a text note the selected words; both the section heading and a selector that matches the page as written (kit-made wrappers left out, `c-decision[key=…]`, `c-option[key=…]`, `c-fact[name=…]`, ids where they exist), and the source line when the server marks elements with `data-c-line`.
   - *Messages* (`{ channel: 'centurion-page', type, … }`, only with `window.parent`): the page sends `ready` (title, decisions, mode), `mode` (the user pressed `Ctrl+I` inside), `notes` and `answers` (the whole list after every change); the host sends `theme`, `mode`, and `notes` and `answers` to restore them after a reload (not echoed back). Nothing else crosses.
   - *Without a parent* the kit's bar shows the notes count, a `Use | Comment` switch and **Copy answers** (answers, then notes), and notes are kept in `localStorage`.
-  - Still to come with the panel: restoring scroll, a `loadFile` that reads `<c-code>` files through the server, `data-c-line` marks, and the `data-answer` / `centurion.queue()` API for the page's own widgets.
+  - A page's own widgets report answers with `CenturionKit.answer(key, question, text)` (`{ key, question, text }` in the answers list, after the decisions; restored by `setAnswers`). This replaces the `centurion.queue()` idea above.
+  - Still to come with the panel: restoring scroll, a `loadFile` that reads `<c-code>` files through the server with paths **relative to the agent's folder** (the guide tells agents so; the server sets `<meta name="c-root">` or replaces `loadFile`), and `data-c-line` marks.
 
 ### 5.5 Where the input goes
 
