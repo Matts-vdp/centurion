@@ -83,6 +83,8 @@ lavish's playbooks are the strongest idea in its design: before writing, the age
 
 - A **Page panel** of its own in the right slot of the pane (decided in round two): it takes the place of the Files panel while it is open, with the same resize and per-pane state. Its title bar has the page name, the version menu, `Use | Comment`, reload, open in a browser tab, and close.
 - **Earlier versions** (decided in round two): a version menu in the title bar opens any kept version, and the kit marks blocks that differ from the previous version with a quiet tint and a "changed" label. The kit compares the two files itself; the agent does nothing extra.
+- **How a new version is made** (decided in round six): the agent the user talks to edits the page it wrote, in place, never from scratch. When `show_page` sees the file changed since it was last shown, the **server** moves the shown version to `.versions/<name>.v<n>.html`; the agent copies nothing.
+- **Answered questions** (decided in round six): the **agent** moves them into a settled list in the next version, not the kit. A pick is not always a final decision: it may need a follow-up or new questions first, and only the agent can judge that. It costs an edit per version.
 - The transcript gets one quiet line for the tool call ("Opened page: Auth options") that reopens it, lifted out of the work log like plans and visuals.
 - The panel reloads when an Edit or Write in the turn touches the file (the Files panel already reacts to those results), keeping scroll and unsent notes.
 
@@ -135,7 +137,7 @@ Each pattern has a skeleton the agent fills, adapted from lavish's playbooks and
 
 | Pattern | Opens with | Body | Ends with |
 |---|---|---|---|
-| **Decision** | The question, in one line, and the recommendation if there is one | Options side by side with aligned rows (what changes, cost, risk), the same rows for each option; costs as visible as benefits | The choice controls, always with an **Other** answer in free text and a remark (round three), placed inside the chosen option rather than as a separate field below (round four); what happens after each choice |
+| **Decision** | The question, in one line, and the recommendation if there is one | Options as **outlined tiles** (round six): radio visible, a thin outline, a soft accent outline when chosen (not the full accent, and no fill); facts aligned under each title; costs as visible as benefits; a sketch per option when a picture helps | The choice controls, always with an **Other** answer in free text and a remark (round three), placed inside the chosen option rather than as a separate field below (round four); what happens after each choice |
 | **Plan** | Goal and the change in one sentence each | Before / after, a diagram or tree of what is touched, steps as a real sequence | Risks and open questions, each with its options |
 | **Explanation / investigation** | The answer in one sentence | Only the relevant slice: a diagram, the code that proves it, verified facts apart from guesses | What was left out and where to look next |
 | **Review** | Verdict and the 1 to 3 things that matter | Findings next to the code they are about, by severity | What to check by hand |
@@ -160,7 +162,16 @@ Concrete numbers, checked by the tool:
 
 Coloured left borders and accent rails; a card around every block; identical card grids; stat tiles unless the numbers are the point; uppercase or letter-spaced labels and eyebrows; `01 / 02 / 03` for things that aren't a sequence; emoji as markers; gradients, glows and glass; every section fading in; pull quotes; colour without meaning (colour is state, action or identity, as in the app); repeating the same point in a summary box, the body and a closing recap.
 
-### 6.5 Before calling the tool
+### 6.5 Lessons from the sparring rounds
+
+The rounds in `.centurion/pages/pages-round-*.html` (not in git) were written by hand with these rules, and the user's reactions are the best test of the guide so far:
+- **Custom visuals are the point.** The best-liked parts were drawn for their topic: the flow sketch of where each option's answer travels (round one), the cost counter drawn to scale, the step-through of tool calls. Later rounds leaned on the same components (tiles, step bars) and felt flatter. Kit components frame a page; they never replace the explanation. Every page needs **at least one visual made for its topic**, and the guide's examples must show variety, not one template.
+- **No floating text, findings included.** A research summary laid out as a grid of short paragraphs (round six) is still a wall of text. Points that compare get aligned rows; points that connect get a diagram; sources go in one quiet line, not under every point.
+- **Colour stays quiet.** The accent marks what you act on, softly: a chosen option gets an accent-line outline, not the full accent and not a fill. Identity hues tint options and sketches.
+- **Every question has Other and a remark**, inside the option.
+- **Recommendations are labels, not defaults.** No option is preselected (design-system research, round six).
+
+### 6.6 Before calling the tool
 
 Read the page back once against the budget; make the first screen say the answer; check that every choice says what happens next; then call `show_page` and fix what its warnings name.
 
@@ -173,11 +184,12 @@ Read the page back once against the budget; make the first screen say the answer
 5. ~~**Where pages are written**~~: decided. By default in **`.centurion/pages/`** of the chat's folder (kept out of git). Before the agent writes a new version of a page, the previous one is copied aside, so the user can go back. To keep a final version, the agent copies it out of that folder. A repository's own instructions (its CLAUDE.md or prompt) can name another place; the guide's default gives way to them, and the tool accepts any `.html` inside the agent's roots.
 6. ~~**Pointing at things in Comment mode**~~: decided, **both**. A click comments on an element; a text selection, when there is one, comments on exactly those words.
 7. ~~**What the agent receives**~~: decided, words and where, kept short (5.5).
+8. ~~**Fonts of a kept page**~~: decided in round six, bundled with the kit and inlined into the standalone copy (about 150 KB), so it looks the same everywhere and works offline.
 
 ## 8. How to find out if it works
 
 The research says the guide matters more than the code, so the first step is to test the guide, not to build the panel:
-1. Write `page.css` and the guide (6.1 to 6.5) and three sample pages by hand: a decision, a plan, an investigation, using real past Centurion work. **Samples done** in `docs/mockups/pages/` (`decision.html`: open questions 1 and 5 as selectable options with flow sketches; `plan.html`: this feature's plan; `investigation.html`: the resumed-process cost bug fixed in 9f91d1f). Serve the folder over HTTP to view them (the `mockups` entry in `.claude/launch.json`), since the pages load `page.css` by a relative path.
+1. Write `page.css` and the guide (6.1 to 6.6) and three sample pages by hand: a decision, a plan, an investigation, using real past Centurion work. **Samples done** in `docs/mockups/pages/` (`decision.html`: open questions 1 and 5 as selectable options with flow sketches; `plan.html`: this feature's plan; `investigation.html`: the resumed-process cost bug fixed in 9f91d1f). Serve the folder over HTTP to view them (the `mockups` entry in `.claude/launch.json`), since the pages load `page.css` by a relative path.
 2. Give the guide to agents on Haiku and Sonnet with real tasks, open their pages in a browser, and compare against the samples and the budget. Tune the guide and the density check until the pages pass without hand edits.
 3. Then build the tool, the panel, the bridge and the composer chips.
 
