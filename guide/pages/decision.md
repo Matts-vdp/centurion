@@ -4,18 +4,18 @@ For one or more choices the user has to make: options to compare, open questions
 
 ## Opens with
 
-A title that names what is being decided, and one line on why it needs deciding now and what it blocks. The first question follows right away; with several, list them first, each with its state, linked to it.
+A title that names what is being decided, and one line on why it needs deciding now and what it blocks. The first question follows right away; with several, a `<c-contents>` first.
 
 ## Body
 
 One `<c-decision>` per question.
 - Above the options, only what they don't already say: the constraint, the one fact that decides it.
-- Recommend where you can, with the reasons in the question's `<p>` or a short list (as in the skeleton) and the assumptions right under it. Don't make options look equal when one is clearly better, and don't invent a weak option to fill a row.
+- Recommend where you can, with the reasons in a `dl.c-facts` (as in the skeleton) and the assumptions right under it. Don't make options look equal when one is clearly better, and don't invent a weak option to fill a row.
 - When the options differ in how something works, show it: a sketch per option, or one picture above them all.
 
 ## Ends with
 
-A **Settled** list below the open questions, left out until something is settled. When the user has answered a question, move it there in the next version as one line with the answer, unless the answer needs a follow-up question first.
+Nothing extra. When the user has answered a question, mark it `settled` in the next version (it becomes one line where it is), unless the answer needs a follow-up question first.
 
 ## Pitfalls
 
@@ -50,30 +50,26 @@ A **Settled** list below the open questions, left out until something is settled
 <title>Token cache</title>
 <style>
   main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  .lede { margin-top: 8px; color: var(--text-2); max-width: 62ch; }
-  .why { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; max-width: 68ch; }
-  .why dt { color: var(--text-3); }
-  .why dd { margin: 0; }
-  .assume { margin: 0; padding-left: 20px; font-size: 13.5px; color: var(--text-2); max-width: 68ch; }
-  .settled ul { margin: 8px 0 0; padding-left: 20px; color: var(--text-2); }
+  header { display: grid; gap: 12px; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>One choice before the token fix</h1>
-    <p class="lede">Why this needs deciding now, and what it blocks.</p>
+    <p class="c-lede">Why this needs deciding now, and what it blocks.</p>
+    <c-contents></c-contents>
   </header>
   <c-decision key="cache" recommend="memory">
     <h2>Where should refreshed tokens be cached?</h2>
-    <dl class="why">
+    <dl class="c-facts">
       <dt>Why A</dt><dd>One process serves every request, so nothing needs sharing.</dd>
       <dt>Against it</dt><dd>A restart drops every token, and the next requests all refresh at once.</dd>
       <dt>I'd pick B if</dt><dd>You plan to run more than one API process.</dd>
     </dl>
-    <ol class="assume">
-      <li>Assumes one API process in production.</li>
-      <li>Assumes a refresh burst after a restart is acceptable.</li>
+    <ol class="c-assume">
+      <li>One API process in production.</li>
+      <li>A refresh burst after a restart is acceptable.</li>
     </ol>
     <c-option key="memory" title="In memory">
       <c-fact name="Survives a restart">No</c-fact>
@@ -81,7 +77,11 @@ A **Settled** list below the open questions, left out until something is settled
     </c-option>
     <c-option key="redis" title="In Redis">…same facts…</c-option>
   </c-decision>
-  <section class="settled"><h2>Settled</h2><ul><li>…</li></ul></section>
+  <c-decision key="ttl" settled="hour"><!-- answered in an earlier version: one line -->
+    <h2>How long should a cached token live?</h2>
+    …
+    <c-option key="hour" title="One hour">…</c-option>
+  </c-decision>
 </main>
 </body>
 </html>

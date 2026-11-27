@@ -14,7 +14,7 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 
 ## Ends with
 
-- **Risks**, each with what you would do about it. A risk without a response is a question: ask it.
+- **Risks** in a `dl.c-risks`, each with what you would do about it. A risk without a response is a question: ask it.
 - **Open questions** as `<c-decision>` blocks, each option saying what it changes in the plan.
 - What is deliberately left out, in one line.
 
@@ -25,7 +25,7 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 
 ## Visuals that fit
 
-**Before and after, side by side,** in the same layout: new parts outlined in the accent, removed parts dashed.
+**Before and after in words** fit a `table.c-compare` (one row per property). **Before and after drawn, side by side,** in the same layout: new parts outlined in the accent, removed parts dashed.
 
 ```html
 <figure class="ba">
@@ -68,28 +68,22 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 <title>Pages beside the chat</title>
 <style>
   main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  section { display: grid; gap: 16px; }
-  .goal { max-width: 62ch; margin-top: 8px; } .goal b { font-weight: 500; margin-right: 8px; }
-  .assume { margin: 16px 0 0; padding-left: 20px; display: grid; gap: 4px; max-width: 68ch; }
-  .assume-label { margin-top: 16px; font-size: 13.5px; color: var(--text-2); }
+  header, section { display: grid; gap: 16px; }
   .repo { color: var(--hue-fg); font-weight: 500; }
   .steps { margin: 0; padding-left: 24px; display: grid; gap: 12px; }
-  .steps small, .risks dd { color: var(--text-2); }
-  .risks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 24px; margin: 0; }
+  .steps small { color: var(--text-2); }
 </style>
 </head>
 <body>
 <main>
   <header><h1>Pages beside the chat</h1>
-    <p class="goal"><b>Goal</b>What is true afterwards.</p>
-    <p class="goal"><b>Change</b>What you will do.</p>
-    <p class="assume-label">This plan assumes</p>
-    <ol class="assume"><li>Something you believe and didn't check, in one line.</li></ol></header>
+    <dl class="c-facts"><dt>Goal</dt><dd>What is true afterwards.</dd><dt>Change</dt><dd>What you will do.</dd></dl>
+    <ol class="c-assume"><li>Something you believe and didn't check, in one line.</li></ol></header>
   <section><h2>Pages get their own origin; the API stays put</h2><!-- before/after or a tree --></section>
   <section><h2>Five steps; 2 and 3 can run at the same time</h2><ol class="steps">
     <li><b>Tool and checks</b> in <code>src/display.ts</code> of <span class="repo" data-repo="centurion">centurion</span><br><small>Done when the checks catch a boxed paragraph</small></li>
   </ol></section>
-  <section><h2>Risks</h2><dl class="risks"><dt>The risk</dt><dd>What we'd do</dd></dl></section>
+  <section><h2>Risks</h2><dl class="c-risks"><dt>The risk</dt><dd>What we'd do</dd></dl></section>
   <c-decision key="first-step" recommend="a">…</c-decision>
 </main>
 </body>

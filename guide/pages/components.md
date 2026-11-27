@@ -27,6 +27,11 @@ Components are tags inside ordinary HTML and never limit the page: where none fi
 - **The sketch** (optional) is a small inline SVG with the classes `s-fill`, `s-line` (no fill), `s-dot` and `s-text` (position it yourself with `text-anchor`); the kit tints them with the option's hue. Every option's sketch has the same size and layout, so only the difference stands out.
 - The kit adds an **Other** answer, and a remark field inside the chosen option. Don't write them.
 - With more than about four options, group them or split the question.
+- **Once the user has answered,** add `settled="memory"` (the chosen key, `"a,b"` for several, or the answer in words for an Other answer) in the next version. The kit then shows the question as one Settled line in place, with no inputs, so don't remove, move or rewrite it.
+
+## `<c-contents>`: what the page holds
+
+An empty `<c-contents></c-contents>` on the first screen lists the page's `h2` sections, linked, and shows each question's state (`Open`, `Answered`, `Settled`) as the user answers. The kit writes the list, so it stays right across versions. Use it on pages longer than about two screens, or with more than one question.
 
 ## `<c-steps>`: step through a sequence
 
@@ -62,6 +67,24 @@ Elements sharing a `data-link` value highlight together on hover or focus, and t
 ```
 
 Shows those lines as they are in the repo now, numbered and highlighted, with `mark` lines (`12,14-15`) emphasised and long lines wrapped. `file` is relative to your folder, `lines` is one range, and `links` gives lines a `data-link` (`382-383=total,384=cost`) for a surrounding `<c-linked>`. Use it instead of pasting code, so it can't drift, and show only the lines that prove the point. Code that isn't in the repo (a proposed change, an old line) goes in `<pre><code class="language-ts">…</code></pre>`, escaped; the kit highlights it.
+
+## Blocks: plain HTML with a kit class
+
+The kit styles these, so they need no CSS of your own:
+
+```html
+<p class="c-lede">The answer, verdict or goal in one sentence.</p>
+<ol class="c-assume"><li>One API process in production.</li></ol>   <!-- shown as "Assumes 1. …" -->
+<dl class="c-facts"><dt>Why A</dt><dd>One process serves every request.</dd><dt>Against it</dt><dd>…</dd></dl>
+<dl class="c-risks"><dt>The risk</dt><dd>What you would do about it</dd></dl>
+<table class="c-compare">
+  <thead><tr><th></th><th>Before</th><th>After</th></tr></thead>
+  <tbody><tr><th>Survives a restart</th><td>No</td><td><ins>Yes</ins></td></tr></tbody>
+</table>
+<span class="c-state" data-state="done">Done</span>   <!-- running, done, waiting (needs the user), failed -->
+```
+
+`c-facts` aligns labels and values (the why and the case against, goal and change, checked findings). In `c-compare`, the last column is the point; `<ins>` marks what changed and `<del>` what goes.
 
 ## Hues on your own elements
 

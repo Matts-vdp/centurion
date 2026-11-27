@@ -6,7 +6,7 @@ The kit gives every page Centurion's colours, fonts, type scale and defaults for
 
 Readers scan: the first screen, then the first words of each block, down the left edge.
 - **Each paragraph, row and list item starts with its point.** Background comes after, if at all. Labels of fixed lists (Risks, Settled, Check by hand) are the one exception to headings as claims.
-- **Show the shape of a long page.** Past about two screens, the first screen lists what follows: the sections, or the questions with their state (`Open`, `Answered`), linked to where they are.
+- **Show the shape of a long page.** Past about two screens, the first screen lists what follows with `<c-contents>`.
 - **One idea per section,** in the order the reader needs them: what is true, why, what to do.
 - **Make the important thing the most visible** by size, weight and position, not colour or boxes. The rest steps back in `--text-2` and `--text-3`.
 
@@ -17,7 +17,7 @@ Plain words, short sentences, active voice, sentence case everywhere. Numbers in
 ## Making disagreement easy
 
 A well-made page persuades whether it is right or not, so make its weak points easy to find and answer.
-- **Assumptions** you didn't check (how it's deployed, who calls it, what the user wants) go in a numbered list right under the conclusion they support, one line each, so the user can answer "2 is wrong: …".
+- **Assumptions** you didn't check (how it's deployed, who calls it, what the user wants) go in an `ol.c-assume` right under the conclusion they support, one line each, so the user can answer "2 is wrong: …".
 - **A recommendation** says why, the strongest case against it, and what would change your mind, one line each.
 - **Each finding** says how it was checked (a test, a log, a run, the code at a line) or is marked as a guess.
 - **Stable names:** option letters (new options go at the end), numbered assumptions and steps, IDs on findings and rows (`R1`, `T2`) stay the same across versions. Use the same names in the chat, with a word of title ("B, in Redis").
@@ -41,7 +41,7 @@ A well-made page persuades whether it is right or not, so make its weak points e
 ## Colour
 
 Colour always means one of three things:
-- **State:** `--running`, `--done`, `--waiting` (needs the user), `--failed`, each with a `-soft` background. A state is a dot with a word, never colour alone and never a coloured box.
+- **State:** `--running`, `--done`, `--waiting` (needs the user), `--failed`, each with a `-soft` background. A state is a dot with a word (`span.c-state`), never colour alone and never a coloured box.
 - **Action:** `--accent` for what the reader acts on: links (`--accent-text`), the one primary button (`--on-accent` on it), a chosen option (`--accent-line` outline), and `--accent-soft` as the softest wash for chosen or hovered. Never for headings, decoration or large fills.
 - **Identity:** six hues tell apart the things a page names (repos, options, lanes, actors), set with `data-repo`, `data-option` or `data-hue` (see the components). One hue per thing, the same in text, diagram and chart. Never pick a repo's hue yourself. Identity hues never mean good or bad.
 
@@ -49,7 +49,7 @@ Everything else is neutral: `--canvas` for the page, `--sunken` and `--raised` f
 
 ## Layout
 
-- **One column:** `main { max-width: 760px; margin: 0 auto; }`. The panel is about 500 to 600 px wide, so everything must also read at 480 px. Desktop only: no phone layouts.
+- **One column:** `main { max-width: 760px; margin: 0 auto; }`. The panel is about 500 to 600 px wide, so everything must also read there (`show_page` checks the layout at 520 px too). Desktop only: no phone layouts.
 - **Side by side only for a direct comparison** (before and after, two sketches, a picture next to the lines it explains), with `repeat(auto-fit, minmax(240px, 1fr))` so pairs stack when narrow. Three columns only for very short items.
 - **Code, tables and diagrams take the full column.** Nothing scrolls sideways except pasted `<pre>`; `<c-code>` wraps.
 - `minmax(0, 1fr)` in grids, so long words and code can't widen the layout.

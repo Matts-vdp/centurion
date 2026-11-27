@@ -224,7 +224,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 }
 
 /* ---------- Components (kit.js upgrades them; until then they are plain blocks) ---------- */
-c-decision, c-option, c-steps, c-step, c-linked, c-code, c-sketch { display: block; }
+c-decision, c-option, c-steps, c-step, c-linked, c-code, c-sketch, c-contents { display: block; }
 c-fact { display: block; }
 [data-kit][hidden] { display: none !important; }
 
@@ -271,7 +271,7 @@ c-sketch svg { display: block; width: 100%; height: auto; overflow: visible; }
 }
 .c-opt-title { min-width: 0; }
 .c-rec { color: var(--text-2); font-size: 12.5px; font-weight: 400; }
-.c-facts {
+.c-opt-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 2px 14px;
@@ -309,7 +309,7 @@ c-decision[data-cols] c-sketch { grid-column: 1 / -1; grid-row: auto; max-width:
 c-decision[data-cols] .c-opt-input { grid-row: auto; }
 c-decision[data-cols] c-option:not([data-other]) .c-opt-body { display: contents; }
 c-decision[data-cols] c-option:not([data-other]) .c-opt-body > * { grid-column: 2; min-width: 0; }
-c-decision[data-cols] .c-facts { display: contents; }
+c-decision[data-cols] .c-opt-facts { display: contents; }
 c-decision[data-cols] c-option c-fact { grid-column: 2; grid-template-columns: none; align-content: start; }
 c-decision[data-cols] .c-fact-name { font-size: 12.5px; }
 c-decision[data-cols] .c-opt-more, c-decision[data-cols] .c-remark { margin-inline-start: 0; }
@@ -376,6 +376,55 @@ c-linked .c-code-body > [data-link][data-hot] { background: color-mix(in srgb, v
 .hljs-attr, .hljs-attribute, .hljs-property { color: var(--hl-attr); }
 .hljs-type, .hljs-class .hljs-title, .hljs-title.class_ { color: var(--hl-type); }
 .hljs-variable, .hljs-params, .hljs-meta { color: var(--hl-variable); }
+
+/* ---------- Blocks: plain HTML with a kit class, for what most pages repeat ---------- */
+/* The opening answer, verdict or goal, in one sentence. */
+.c-lede { font-size: 18px; line-height: 1.5; max-width: 58ch; }
+
+/* A state: a dot with a word, never colour alone. */
+.c-state { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.c-state::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c-dot, var(--text-3)); }
+.c-state[data-state='running'] { --c-dot: var(--running); }
+.c-state[data-state='done'] { --c-dot: var(--done); }
+.c-state[data-state='waiting'] { --c-dot: var(--waiting); }
+.c-state[data-state='failed'] { --c-dot: var(--failed); }
+
+/* dl.c-facts: labels in one column, values in the next. */
+dl.c-facts { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 6px 16px; margin: 0; max-width: 72ch; }
+dl.c-facts dt { color: var(--text-2); }
+dl.c-facts dd { margin: 0; }
+
+/* ol.c-assume: numbered assumptions, under the conclusion they support. */
+ol.c-assume { display: grid; gap: 4px; margin: 0; padding-left: 20px; max-width: 68ch; color: var(--text-2); font-size: 13.5px; line-height: 1.5; }
+ol.c-assume::before { content: 'Assumes'; margin-left: -20px; color: var(--text-3); font-size: 12.5px; }
+ol.c-assume > li::marker { color: var(--text-3); }
+
+/* dl.c-risks: each risk next to what you would do about it, a hairline between rows. */
+dl.c-risks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 0; }
+dl.c-risks > dt, dl.c-risks > dd { margin: 0; padding: 8px 0; border-top: 1px solid var(--line); }
+dl.c-risks > dt { padding-right: 16px; }
+dl.c-risks > dd { color: var(--text-2); }
+
+/* table.c-compare: rows of one property, then a column per state (before, after); the last column is the point. */
+table.c-compare tbody th { color: var(--text-2); font-weight: 400; font-size: 13.5px; }
+table.c-compare td { color: var(--text-2); }
+table.c-compare td:last-child { color: var(--text); }
+table.c-compare del { color: var(--text-3); }
+table.c-compare ins { text-decoration: none; font-weight: 500; }
+
+/* c-contents: the sections, and the questions with their state. */
+c-contents ol { display: grid; margin: 0; padding: 0; list-style: none; max-width: 72ch; }
+c-contents li { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+c-contents li:last-child { border-bottom: 1px solid var(--line); }
+c-contents li > a { min-width: 0; }
+c-contents li > .c-state { margin-left: auto; }
+
+/* c-decision settled: one line under the question; the rest stays in the source, hidden. */
+c-decision[data-settled] { gap: 4px; }
+c-decision[data-settled] > :not(h1, h2, h3, h4, .c-settled-line) { display: none; }
+c-decision[data-settled] > :is(h1, h2, h3, h4) { font-size: 15px; font-weight: 500; }
+.c-settled-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.c-settled-pick { display: inline-flex; align-items: center; gap: 8px; }
 
 /* The quiet answers bar at the bottom (standalone pages; the bridge adds the mode switch). */
 html[data-c-bar] body { padding-bottom: 96px; }

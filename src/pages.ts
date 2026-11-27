@@ -24,7 +24,13 @@ export type PageVersion = { n: number; mtime: number };
 
 /** A problem the panel measured in the real render. */
 export type LayoutIssue = { kind: 'overflow' | 'clipped' | 'overlap'; label: string; selector: string; line?: number; detail?: string };
-export type LayoutReport = { width: number; height: number; issues: LayoutIssue[] };
+/** One render's measurements. */
+export type LayoutMeasure = { width: number; height: number; issues: LayoutIssue[] };
+/** The panel's own render, and `narrow`: a second render at the usual panel width when the panel is wider. */
+export type LayoutReport = LayoutMeasure & { narrow?: LayoutMeasure };
+
+/** The width of the second render: about what the Page panel has next to a chat. */
+export const NARROW_PAGE_WIDTH = 520;
 
 /** The `page` event: an agent showed a page; open panels showing that agent open it, and one answers `request`. */
 export type PageShown = { agentId: string; path: string; title: string | null; version: number; request: string };

@@ -14,6 +14,7 @@ import {
   samePage,
   type PageInfo,
   type PagePanelState,
+  type LayoutIssue,
   type PageQuestion,
 } from './pageStore';
 import { store } from './store';
@@ -36,6 +37,17 @@ const CHANNEL = 'centurion-page';
 const COMPACT_BELOW = 620;
 const MIN_WIDTH = 320;
 const MIN_REST = 320;
+/** The layout check also renders the page this wide (NARROW_PAGE_WIDTH in src/pages.ts) when the panel is wider. */
+const NARROW = 520;
+/** How long the panel waits for both renders before sending what it has (show_page waits 8 s in all). */
+const MEASURE_MS = 6000;
+
+type Measure = { width: number; height: number; issues: LayoutIssue[] };
+const readMeasure = (m: Record<string, unknown>): Measure => ({
+  width: Number(m.width) || 0,
+  height: Number(m.height) || 0,
+  issues: Array.isArray(m.issues) ? (m.issues as LayoutIssue[]) : [],
+});
 
 type Props = { agent: AgentRecord; pane: number; state: PagePanelState; onSelect: (id: string) => void };
 type Mode = 'use' | 'comment';
@@ -108,14 +120,53 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
   const questions = useRef<PageQuestion[]>([]);
 
   const post = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ channel: CHANNEL, ...m }, '*');
+
+  // The layout check: the panel's own render, and a hidden one at NARROW when the panel is wider (or has no size).
+  // Both reports go to the server together.
+  const probe = useRef<HTMLIFrameElement>(null);
+  const [probeRequest, setProbeRequest] = useState<string | null>(null);
+  const measuring = useRef<{ request: string; main?: Measure; narrow?: Measure | null; timer: number } | null>(null);
+  const sendLayout = () => {
+    const m = measuring.current;
+    if (!m) return;
+    measuring.current = null;
+    window.clearTimeout(m.timer);
+    setProbeRequest(null);
+    if (!m.main && !m.narrow) return;
+    void pageApi
+      .layout(agent.id, { request: m.request, ...(m.main ?? { width: 0, height: 0, issues: [] }), ...(m.narrow ? { narrow: m.narrow } : {}) })
+      .catch(() => {});
+  };
+  const startMeasure = (request: string) => {
+    if (measuring.current) window.clearTimeout(measuring.current.timer);
+    const width = frame.current?.clientWidth ?? 0;
+    const narrow = width === 0 || width > NARROW + 40;
+    measuring.current = { request, narrow: narrow ? undefined : null, timer: window.setTimeout(sendLayout, MEASURE_MS) };
+    setProbeRequest(narrow ? request : null);
+    post({ type: 'measure', request });
+  };
+  const measured = (part: 'main' | 'narrow', m: Record<string, unknown>) => {
+    const pending = measuring.current;
+    if (!pending || m.request !== pending.request) return;
+    pending[part] = readMeasure(m);
+    if (pending.main && pending.narrow !== undefined) sendLayout();
+  };
+  useEffect(() => () => window.clearTimeout(measuring.current?.timer), []);
   const theme = () => document.documentElement.getAttribute('data-theme');
 
   // The page's bridge talks only through these messages; anything else from the frame is ignored.
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (!frame.current || e.source !== frame.current.contentWindow) return;
       const m = e.data as { channel?: string; type?: string; [k: string]: unknown };
       if (!m || m.channel !== CHANNEL) return;
+      // The hidden narrow render only answers the layout check.
+      if (probe.current && e.source === probe.current.contentWindow) {
+        const request = measuring.current?.request;
+        if (m.type === 'ready' && request) probe.current.contentWindow?.postMessage({ channel: CHANNEL, type: 'measure', request }, '*');
+        if (m.type === 'layout') measured('narrow', m);
+        return;
+      }
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
       const { info: i, live: isLive, title: t } = now.current;
       const version = i?.current ?? i?.versions.at(-1)?.n ?? null;
       switch (m.type) {
@@ -137,7 +188,7 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
           const request = layoutRequests.get(requestKey(agent.id, path));
           if (request && isLive) {
             layoutRequests.delete(requestKey(agent.id, path));
-            post({ type: 'measure', request });
+            startMeasure(request);
           }
           break;
         }
@@ -157,11 +208,7 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
           setMode(m.mode === 'comment' ? 'comment' : 'use');
           break;
         case 'layout':
-          if (typeof m.request === 'string') {
-            void pageApi
-              .layout(agent.id, { request: m.request, width: Number(m.width) || 0, height: Number(m.height) || 0, issues: Array.isArray(m.issues) ? (m.issues as never) : [] })
-              .catch(() => {});
-          }
+          measured('main', m);
           break;
       }
     };
@@ -262,6 +309,9 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
         <iframe key={`${path}\n${state.version ?? ''}`} ref={frame} className="page-frame" srcDoc={doc} title={name} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       ) : (
         <p className="page-note">Loading…</p>
+      )}
+      {probeRequest && doc !== null && (
+        <iframe ref={probe} className="page-probe" style={{ width: NARROW }} srcDoc={doc} title="Layout check" aria-hidden="true" tabIndex={-1} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       )}
     </aside>
   );

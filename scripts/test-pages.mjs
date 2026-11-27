@@ -98,6 +98,15 @@ test('text symbols are not emoji', () => {
   assert.ok(messages(page('<p>Done ✔️</p>')).some((x) => /Emoji/.test(x)));
 });
 
+test('kit blocks: contents and settled decisions', () => {
+  const opts = '<h2>Where?</h2><c-option key="memory" title="In memory"></c-option><c-option key="redis" title="In Redis"></c-option>';
+  const ok = page(`<c-contents></c-contents><c-decision key="cache" settled="memory">${opts}</c-decision>
+<c-decision key="pick" settled="memory, redis">${opts}</c-decision><c-decision key="words" settled="Neither, keep both behind a flag">${opts}</c-decision>`);
+  assert.deepEqual(messages(ok), []);
+  const bad = messages(page(`<c-decision key="cache" settled="disk">${opts}</c-decision>`));
+  assert.ok(bad.some((x) => /settled="disk" names no option/.test(x)), bad.join(' | '));
+});
+
 test('warnings carry source lines', () => {
   const html = page('<p>ok</p>\n<c-card></c-card>');
   const issue = checkPage(html).find((i) => /c-card/.test(i.message));

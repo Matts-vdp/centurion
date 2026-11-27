@@ -46,7 +46,7 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
 </style>
 ```
 
-**Before and after, to scale**, for a finding about size or speed: two bars on one axis.
+**Before and after, to scale**, for a finding about size or speed: two bars on one axis (a `table.c-compare` when the numbers alone say it).
 
 ```html
 <div class="measure">
@@ -72,10 +72,8 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
 <title>Review: token refresh</title>
 <style>
   main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  section, .finding { display: grid; gap: 12px; }
-  .verdict { font-size: 18px; margin-top: 12px; max-width: 58ch; }
-  .top { margin: 12px 0 0; padding-left: 20px; }
-  .assume { margin: 12px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--text-2); max-width: 68ch; }
+  header, section, .finding { display: grid; gap: 12px; }
+  .top { margin: 0; padding-left: 20px; }
   .sure { font-size: 13.5px; color: var(--text-3); }
   .sev { font-size: 13.5px; font-weight: 500; color: var(--failed); }
   .sev.minor { color: var(--text-2); }
@@ -84,9 +82,9 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
 <body>
 <main>
   <header><h1>Review: token refresh</h1>
-    <p class="verdict">Ready after one fix: the retry skips the refresh.</p>
+    <p class="c-lede">Ready after one fix: the retry skips the refresh.</p>
     <ol class="top"><li><a href="#r1">R1 Retry skips the refresh</a></li></ol>
-    <ol class="assume"><li>Assumes retries only run on the checkout path.</li></ol></header>
+    <ol class="c-assume"><li>Retries only run on the checkout path.</li></ol></header>
   <section><h2>Blocks</h2>
     <article class="finding" id="r1"><h3>R1 · The retry skips the token refresh</h3>
       <p>Why it matters, in one or two sentences. <span class="sev">Blocks</span></p>

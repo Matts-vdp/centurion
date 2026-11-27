@@ -14,7 +14,7 @@ import { commitFileDiff, DIFF_SIDES, diffSideText, fileDiff, gitBranches, gitCom
 import { conflictFile } from './gitconflict.js';
 import { APPLY_ACTIONS, applyPartial, cancelNetwork, commit, createBranch, deleteBranch, discardPaths, finishOperation, gitEvents, GitError, mergeBranch, preparedMergeMessage, rebaseBranch, rebaseSafety, remoteAction, resolveConflict, resolveSimpleConflicts, stagePaths, switchBranch, undoCommit, unstagePaths, updateFromDefault, type ApplyAction } from './gitwrite.js';
 import { isInside } from './confine.js';
-import { currentVersion, listVersions, servePage, versionFile, type LayoutIssue } from './pages.js';
+import { currentVersion, listVersions, servePage, versionFile, type LayoutIssue, type LayoutMeasure } from './pages.js';
 import { EFFORT_LEVELS, IMAGE_TYPES, type EffortLevel, type ImageData, type PermissionDecision } from './types.js';
 import { preview } from './cron.js';
 
@@ -377,21 +377,12 @@ export const routes: Route[] = [
     method: 'POST',
     path: '/api/agents/:id/page/layout',
     summary: "A page panel's layout measurements for a `page` event's `request`, which the waiting `show_page` returns to the agent",
-    body: '`{ request, width, height, issues: [{ kind: "overflow" | "clipped" | "overlap", label, selector, line?, detail? }] }`',
+    body: '`{ request, width, height, issues: [{ kind: "overflow" | "clipped" | "overlap", label, selector, line?, detail? }], narrow? }`; `narrow` is `{ width, height, issues }` from a second render at the usual panel width',
     result: '`{ taken }`: false when nobody waits for it any more',
-    handler: ({ manager, body }) => ({
-      taken: manager.pages.report(str(body.request, 'request'), {
-        width: Math.round(Number(body.width) || 0),
-        height: Math.round(Number(body.height) || 0),
-        issues: list(body.issues ?? [], 'issues').slice(0, 50).map((i) => ({
-          kind: (['overflow', 'clipped', 'overlap'].includes(i.kind) ? i.kind : 'overflow') as LayoutIssue['kind'],
-          label: String(i.label ?? '').slice(0, 200),
-          selector: String(i.selector ?? '').slice(0, 300),
-          ...(Number.isInteger(i.line) ? { line: i.line } : {}),
-          ...(i.detail ? { detail: String(i.detail).slice(0, 200) } : {}),
-        })),
-      }),
-    }),
+    handler: ({ manager, body }) => {
+      const narrow = body.narrow && typeof body.narrow === 'object' ? layoutMeasure(body.narrow) : null;
+      return { taken: manager.pages.report(str(body.request, 'request'), { ...layoutMeasure(body), ...(narrow ? { narrow } : {}) }) };
+    },
   },
   {
     method: 'GET',
@@ -1045,6 +1036,21 @@ async function serveUi(dir: string, pathname: string, res: http.ServerResponse):
     }
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(NOT_BUILT);
+}
+
+/** One render's measurements from a page panel, checked and trimmed. */
+function layoutMeasure(body: Record<string, any>): LayoutMeasure {
+  return {
+    width: Math.round(Number(body.width) || 0),
+    height: Math.round(Number(body.height) || 0),
+    issues: list(body.issues ?? [], 'issues').slice(0, 50).map((i) => ({
+      kind: (['overflow', 'clipped', 'overlap'].includes(i.kind) ? i.kind : 'overflow') as LayoutIssue['kind'],
+      label: String(i.label ?? '').slice(0, 200),
+      selector: String(i.selector ?? '').slice(0, 300),
+      ...(Number.isInteger(i.line) ? { line: i.line } : {}),
+      ...(i.detail ? { detail: String(i.detail).slice(0, 200) } : {}),
+    })),
+  };
 }
 
 function str(value: unknown, field: string): string {

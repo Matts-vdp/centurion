@@ -10,6 +10,11 @@
  *   The kit adds Other (a text field; typing selects it) and "Add a remark" inside a chosen option.
  *   "Recommended" is a label, never a preselection. Each decision's answer is
  *   { key, question, choices: [{ key, title }], other: string | null, remarks: { [optionKey]: string } }.
+ *   settled="key[,key]" (or the answer in words) shows an answered decision as one Settled line, with no inputs.
+ *   <c-contents>    the page's h2 sections, linked, with each question's state (Open, Answered, Settled).
+ *
+ *   Plain blocks need no script, only page.css: p.c-lede, dl.c-facts, ol.c-assume, dl.c-risks, table.c-compare
+ *   and span.c-state[data-state].
  *
  *   <c-steps>       elements with data-step="n" inside are ghosted until step n (data-current while it is the
  *                   step); <c-step> children are the captions in order. The kit adds Back, Next, dots and
@@ -218,6 +223,8 @@
   /** Answers from the page's own widgets, set with CenturionKit.answer(): key -> { key, question, text }. */
   const custom = new Map(Object.entries(stored.custom ?? {}));
   const decisions = []; // { root, key, question, options: [{ key, title, node, input }], other, otherText }
+  const settledDecisions = []; // { root, key, options: [{ key, node }] }: answered in an earlier version
+  const contents = []; // refresh functions of the <c-contents> blocks
   const listeners = new Set();
   const exporters = [];
   const readyFns = [];
@@ -228,6 +235,7 @@
     const list = answers();
     if (!quiet) for (const fn of listeners) fn(list);
     bar.refresh();
+    for (const fn of contents) fn();
   }
 
   function answerOf(d) {
@@ -383,6 +391,7 @@
 
   /* ---------- <c-decision> ---------- */
   function upgradeDecision(root, index) {
+    if (root.hasAttribute('settled')) return upgradeSettled(root);
     const key = root.getAttribute('key') || `decision-${index + 1}`;
     const multiple = root.hasAttribute('multiple');
     const recommend = root.getAttribute('recommend');
@@ -427,7 +436,8 @@
       const head = h('div', { class: 'c-opt-head', 'data-kit': '' },
         h('span', { class: 'c-letter', 'aria-hidden': 'true', text: LETTERS[i] ?? String(i + 1) }),
         h('span', { class: 'c-opt-title', text: title }),
-        okey === recommend ? h('span', { class: 'c-rec', text: 'Recommended' }) : null);      const factsBox = h('div', { class: 'c-facts', 'data-kit': '' });
+        okey === recommend ? h('span', { class: 'c-rec', text: 'Recommended' }) : null);
+      const factsBox = h('div', { class: 'c-opt-facts', 'data-kit': '' });
       for (const fname of factNames) {
         const f = facts.find((x) => (x.getAttribute('name') ?? '') === fname);
         if (f) {
@@ -489,6 +499,39 @@
     });
     decisions.push(d);
     syncDecision(d);
+  }
+
+  /**
+   * <c-decision settled="memory">: an answered question, shown as one line under its heading (Settled, the letter
+   * and title of each chosen option). A value that is not a list of option keys is the answer in words. The rest
+   * of the decision stays in the source but is hidden, and it is no longer a question: no inputs, no answer.
+   */
+  function upgradeSettled(root) {
+    const key = root.getAttribute('key') || '';
+    const value = (root.getAttribute('settled') ?? '').trim();
+    const optionNodes = [...root.querySelectorAll(':scope > c-option')];
+    const keys = optionNodes.map((o, i) => o.getAttribute('key') || String(i + 1));
+    optionNodes.forEach((o, i) => o.setAttribute('data-hue', String(OPTION_HUES[i % 6])));
+    const parts = value.split(',').map((p) => p.trim()).filter(Boolean);
+    const picked = parts.length && parts.every((p) => keys.includes(p)) ? parts : null;
+    const line = h('p', { class: 'c-settled-line', 'data-kit': '' }, h('span', { class: 'c-state', 'data-state': 'done', text: 'Settled' }));
+    if (picked) {
+      for (const k of picked) {
+        const i = keys.indexOf(k);
+        line.append(h('span', { class: 'c-settled-pick', 'data-kit': '' },
+          h('span', { class: 'c-letter', 'data-hue': String(OPTION_HUES[i % 6]), 'aria-hidden': 'true', text: LETTERS[i] ?? String(i + 1) }),
+          h('span', { text: optionNodes[i].getAttribute('title') || k })));
+      }
+    } else if (value) {
+      line.append(h('span', { class: 'c-settled-pick', 'data-kit': '', text: value }));
+    }
+    const heading = root.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4');
+    if (heading) {
+      if (key) heading.id ||= `c-q-${key}`;
+      heading.after(line);
+    } else root.prepend(line);
+    root.setAttribute('data-settled', '');
+    settledDecisions.push({ root, key, options: optionNodes.map((node, i) => ({ key: keys[i], node })) });
   }
 
   function wireOption(node, input) {
@@ -588,6 +631,48 @@
     }
   }
 
+  /* ---------- <c-contents> ---------- */
+  /**
+   * The page's h2 sections, linked; a question's row also shows its state (Open, Answered, Settled) and follows
+   * the reader's choices. The kit writes the list, so it never goes stale across versions.
+   */
+  function upgradeContents(root) {
+    const used = new Set();
+    const slug = (text) => {
+      const base = 'c-s-' + (text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'section');
+      let id = base;
+      for (let n = 2; used.has(id) || document.getElementById(id); n++) id = `${base}-${n}`;
+      used.add(id);
+      return id;
+    };
+    const rows = [];
+    for (const heading of document.body.querySelectorAll('h2')) {
+      if (heading.closest('c-contents, [data-kit], [data-bridge]')) continue;
+      heading.id ||= slug(words(heading));
+      const link = h('a', { href: '#' + heading.id, text: words(heading) });
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        heading.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
+      const state = h('span', { class: 'c-state', 'data-kit': '' });
+      const owner = heading.closest('c-decision');
+      const d = owner && decisions.find((x) => x.root === owner);
+      const settled = owner && settledDecisions.some((x) => x.root === owner);
+      rows.push({ d, settled, state, row: h('li', {}, link, d || settled ? state : null) });
+    }
+    const refresh = () => {
+      for (const r of rows) {
+        const [word, hue] = r.settled ? ['Settled', 'done'] : r.d ? (answerOf(r.d) ? ['Answered', 'running'] : ['Open', 'waiting']) : [null, null];
+        if (!word) continue;
+        r.state.textContent = word;
+        r.state.setAttribute('data-state', hue);
+      }
+    };
+    root.replaceChildren(h('nav', { 'aria-label': 'On this page', 'data-kit': '' }, h('ol', { 'data-kit': '' }, ...rows.map((r) => r.row))));
+    contents.push(refresh);
+    refresh();
+  }
+
   /* ---------- <c-code> ---------- */
   function rootUrl() {
     const meta = document.querySelector('meta[name="c-root"]')?.getAttribute('content');
@@ -625,7 +710,7 @@
     for (const n of scope.querySelectorAll('[data-repo]:not([data-hue])')) n.setAttribute('data-hue', String(repoHue(n.dataset.repo)));
     for (const n of scope.querySelectorAll('[data-option]:not([data-hue])')) {
       const [dkey, okey] = n.dataset.option.includes(':') ? n.dataset.option.split(':') : [null, n.dataset.option];
-      for (const d of decisions) {
+      for (const d of [...decisions, ...settledDecisions]) {
         if (dkey && d.key !== dkey) continue;
         const o = d.options.find((x) => x.key === okey);
         if (o) { n.setAttribute('data-hue', o.node.dataset.hue); break; }
@@ -640,6 +725,7 @@
     for (const n of fresh('c-decision')) { n.setAttribute('data-kit-ready', ''); upgradeDecision(n, decisions.length); }
     for (const n of fresh('c-steps')) { n.setAttribute('data-kit-ready', ''); upgradeSteps(n); }
     for (const n of fresh('c-linked')) { n.setAttribute('data-kit-ready', ''); upgradeLinked(n); }
+    for (const n of fresh('c-contents')) { n.setAttribute('data-kit-ready', ''); upgradeContents(n); }
     applyHues(scope);
     highlightPasted(scope);
     if (decisions.length) bar.wanted = true;

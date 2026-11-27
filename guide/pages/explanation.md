@@ -78,25 +78,21 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 <title>Resumed chats counted twice</title>
 <style>
   main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  section { display: grid; gap: 16px; }
-  .answer { font-size: 18px; max-width: 58ch; margin-top: 12px; }
-  .assume { margin: 12px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--text-2); max-width: 68ch; }
-  .checked { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 24px; margin: 0; }
-  .checked dt { color: var(--text-2); }
+  header, section { display: grid; gap: 16px; }
   .later { font-size: 13.5px; color: var(--text-3); }
 </style>
 </head>
 <body>
 <main>
   <header><h1>Why resumed chats counted their cost twice</h1>
-    <p class="answer">The answer in one sentence, then the fact that proves it.</p>
-    <ol class="assume"><li>Assumes …, which I didn't check.</li></ol></header>
+    <p class="c-lede">The answer in one sentence, then the fact that proves it.</p>
+    <ol class="c-assume"><li>Something you didn't check.</li></ol></header>
   <section><h2>A resumed process starts from the restored total</h2><!-- the mechanism, drawn or stepped through --></section>
   <section><h2>Line 383 subtracts a base of zero</h2>
     <c-code file="src/agent.ts" lines="382-386" mark="383"></c-code>
     <p>One sentence on what these lines show.</p></section>
   <section><h2>Two runs confirm it; one cause is still a guess</h2>
-    <dl class="checked"><dt>F1 The fact</dt><dd>How it was checked</dd><dt>F2 The guess</dt><dd>A guess: why you think so</dd></dl></section>
+    <dl class="c-facts"><dt>F1 The fact</dt><dd>How it was checked</dd><dt>F2 The guess</dt><dd>A guess: why you think so</dd></dl></section>
   <p class="later">Left out: … · Next to look at: … · Sources: …</p>
 </main>
 </body>

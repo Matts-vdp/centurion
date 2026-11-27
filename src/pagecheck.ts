@@ -5,7 +5,7 @@
  */
 
 /** The kit's tags (kit/kit.js). Others with a `c-` prefix are a typo or a guess. */
-export const KIT_TAGS = ['c-decision', 'c-option', 'c-fact', 'c-sketch', 'c-steps', 'c-step', 'c-linked', 'c-code'];
+export const KIT_TAGS = ['c-decision', 'c-option', 'c-fact', 'c-sketch', 'c-steps', 'c-step', 'c-linked', 'c-code', 'c-contents'];
 
 export const PAGE_BUDGET = {
   /** Running text before something else (a list, a table, a picture, code, a choice). The guide says about 60. */
@@ -175,6 +175,11 @@ function closeEl(el: { name: string; line: number; attrs: string; items: number;
     if (el.options.length > PAGE_BUDGET.options) add(el.line, `<c-decision> with ${el.options.length} options; group them or split the question past about ${PAGE_BUDGET.options}.`);
     const rec = attr(el.attrs, 'recommend');
     if (rec && !el.options.includes(rec)) add(el.line, `recommend="${rec}" names no option of this decision (keys: ${el.options.join(', ') || 'none'}).`);
+    const settled = attr(el.attrs, 'settled')?.trim();
+    const parts = settled ? settled.split(',').map((p) => p.trim()) : [];
+    if (settled && /^[\w-]+(\s*,\s*[\w-]+)*$/.test(settled) && !parts.every((p) => el.options.includes(p))) {
+      add(el.line, `settled="${settled}" names no option of this decision (keys: ${el.options.join(', ') || 'none'}), so it shows as the answer in words.`);
+    }
   }
   if (el.name === 'p') {
     const sentences = (el.text.replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]+(\s|$)/g) ?? []).length;

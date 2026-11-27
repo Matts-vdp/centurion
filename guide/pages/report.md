@@ -8,7 +8,7 @@ Three lines, each starting with its state: what is **done**, what is **not done*
 
 ## Body
 
-- **One row per track or item:** an ID (`T1`, `T2`), its name, its repo with `data-repo`, its state as a dot with a word, the result in one line, and a link to its findings or branch. Numbers that matter (duration, cost, tests passed) in a mono column on the right.
+- **One row per track or item:** an ID (`T1`, `T2`), its name, its repo with `data-repo`, its state as a `span.c-state`, the result in one line, and a link to its findings or branch. Numbers that matter (duration, cost, tests passed) in a mono column on the right.
 - Rows in the order the reader acts on them: needs you, failed, running, done.
 - Detail only where it changes what the user does next; the rest behind the link or in a closed `<details>`.
 - When timing matters (what ran in parallel, what waited), draw it.
@@ -30,9 +30,9 @@ The next steps, each one line saying who does it. A choice among them is a `<c-d
 
 ```html
 <figure class="lanes">
-  <div class="lane" data-repo="auth"><span class="who">auth</span><div class="track"><i style="left:0; width:30%"></i></div><span class="st done">Done</span></div>
-  <div class="lane" data-repo="web"><span class="who">web</span><div class="track"><i style="left:0; width:55%"></i></div><span class="st done">Done</span></div>
-  <div class="lane" data-repo="api"><span class="who">api</span><div class="track"><i style="left:30%; width:45%"></i></div><span class="st run">Running</span></div>
+  <div class="lane" data-repo="auth"><span class="who">auth</span><div class="track"><i style="left:0; width:30%"></i></div><span class="c-state" data-state="done">Done</span></div>
+  <div class="lane" data-repo="web"><span class="who">web</span><div class="track"><i style="left:0; width:55%"></i></div><span class="c-state" data-state="done">Done</span></div>
+  <div class="lane" data-repo="api"><span class="who">api</span><div class="track"><i style="left:30%; width:45%"></i></div><span class="c-state" data-state="running">Running</span></div>
   <div class="ticks"><span style="left:0">0</span><span style="left:50%">20</span><span style="left:100%">40 min</span></div>
   <figcaption>api waited for auth's new token format, then started at 12 min.</figcaption>
 </figure>
@@ -41,8 +41,6 @@ The next steps, each one line saying who does it. A choice among them is a `<c-d
   .who { color: var(--hue-fg); font-weight: 500; font-size: 13.5px; }
   .track { position: relative; height: 14px; }
   .track i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--hue-bg); box-shadow: inset 0 0 0 1px var(--hue-fg); }
-  .st { font-size: 13px; } .st::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; }
-  .st.done { color: var(--done); } .st.run { color: var(--running); }
   .ticks { position: relative; height: 18px; margin: 4px 100px 0 68px; font: 12px var(--mono); color: var(--text-3); }
   .ticks span { position: absolute; translate: -50% 0; white-space: nowrap; }
   .lanes figcaption { font-size: 13.5px; color: var(--text-3); margin-top: 8px; }
@@ -74,7 +72,7 @@ The next steps, each one line saying who does it. A choice among them is a `<c-d
   <header><h1>Round 2: token refresh</h1>
     <ul class="status"><li><b>Done</b>…</li><li><b>Not done</b>…</li><li><b>Needs you</b>…</li></ul></header>
   <section><h2>Two tracks done; api waits on the new token format</h2><div class="rows">
-    <div><span class="id">T1</span><span>Name</span><span class="repo" data-repo="auth">auth</span><span>State, and the result in one line · <a href="…">findings</a></span><span class="num">12 min</span></div>
+    <div><span class="id">T1</span><span>Name</span><span class="repo" data-repo="auth">auth</span><span><span class="c-state" data-state="done">Done</span> The result in one line · <a href="…">findings</a></span><span class="num">12 min</span></div>
   </div></section>
   <section><h2>Next</h2><ol><li>Who does what</li></ol></section>
 </main>

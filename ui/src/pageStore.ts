@@ -18,7 +18,7 @@ export const pageApi = {
   /** The document the panel shows (served through the API, loaded as srcdoc: see docs/pages-research.md 5.3). */
   document: (id: string, path: string, version?: number | null) =>
     api<{ html: string; warnings: string[] }>(`/api/agents/${id}/page/document?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
-  layout: (id: string, body: { request: string; width: number; height: number; issues: LayoutIssue[] }) =>
+  layout: (id: string, body: { request: string; width: number; height: number; issues: LayoutIssue[]; narrow?: { width: number; height: number; issues: LayoutIssue[] } }) =>
     api<{ taken: boolean }>(`/api/agents/${id}/page/layout`, { method: 'POST', body }),
 };
 

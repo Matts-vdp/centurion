@@ -5,7 +5,7 @@ import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from '@
 import { z } from 'zod';
 import { packageVersion, pagesGuideDir } from './paths.js';
 import { checkPage } from './pagecheck.js';
-import { MAX_PAGE_BYTES, recordVersion, servePage, type LayoutReport } from './pages.js';
+import { MAX_PAGE_BYTES, recordVersion, servePage, type LayoutIssue, type LayoutReport } from './pages.js';
 import { resolveInside } from './files.js';
 import type { Manager } from './manager.js';
 import type { AgentRecord } from './types.js';
@@ -213,11 +213,21 @@ function layoutText(report: LayoutReport | null, nobody: boolean): string {
       ? 'No page panel is open, so the layout was not checked; only the text checks ran.'
       : `No page panel rendered the page within ${LAYOUT_WAIT_MS / 1000} s (the user may not be looking at this chat), so the layout was not checked; only the text checks ran.`;
   }
-  if (report.width === 0) return 'The panel opened the page but had no size yet (the window may be hidden), so the layout was not checked; only the text checks ran.';
-  const at = `${report.width} px wide (the panel)`;
-  if (!report.issues.length) return `Layout at ${at}: no overflow, clipped text or overlaps.`;
-  const lines = report.issues.slice(0, 12).map((i) => `- ${i.kind}: ${i.label}${i.line ? ` (line ${i.line})` : ''}${i.detail ? `: ${i.detail}` : ''}`);
-  if (report.issues.length > 12) lines.push(`- and ${report.issues.length - 12} more`);
+  const main = report.width > 0 ? report : null;
+  const narrow = report.narrow && report.narrow.width > 0 ? report.narrow : null;
+  if (!main && !narrow) return 'The panel opened the page but had no size yet (the window may be hidden), so the layout was not checked; only the text checks ran.';
+  const at = main && narrow
+    ? `${main.width} px (the panel) and ${narrow.width} px (a narrower panel)`
+    : main ? `${main.width} px wide (the panel)` : `${narrow!.width} px wide (the usual panel width)`;
+  // An issue the narrow render shares with the panel's is listed once; the others say where they were seen.
+  const same = (a: LayoutIssue, b: LayoutIssue) => a.kind === b.kind && a.selector === b.selector;
+  const issues = [
+    ...(main?.issues ?? []).map((i) => ({ i, only: '' })),
+    ...(narrow?.issues ?? []).filter((i) => !main?.issues.some((m) => same(m, i))).map((i) => ({ i, only: main ? ` (at ${narrow!.width} px only)` : '' })),
+  ];
+  if (!issues.length) return `Layout at ${at}: no overflow, clipped text or overlaps.`;
+  const lines = issues.slice(0, 12).map(({ i, only }) => `- ${i.kind}: ${i.label}${i.line ? ` (line ${i.line})` : ''}${i.detail ? `: ${i.detail}` : ''}${only}`);
+  if (issues.length > 12) lines.push(`- and ${issues.length - 12} more`);
   return `Layout at ${at}, measured in the real render. Fix these:\n${lines.join('\n')}`;
 }
 

@@ -6948,6 +6948,16 @@ button.diff-nums:hover .diff-num {
   background: var(--canvas);
 }
 
+/* The layout check's second render, at the usual panel width: laid out off screen, never seen. */
+.page-probe {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  height: 900px;
+  border: 0;
+  pointer-events: none;
+}
+
 .page-note {
   flex: none;
   margin: 0;
