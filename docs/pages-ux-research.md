@@ -106,6 +106,39 @@ For the next step, each sample page (`decision.html`, `plan.html`, `investigatio
 9. A picture made for the topic where the topic has a mechanism, and only there.
 10. Reading cost: how long to get the answer (first screen) and to read it all (about 250 words a minute)?
 
+## 10. Review of the guide and the kit (2026-11-27)
+
+`guide/pages/` and `kit/` read against this note, and `docs/mockups/pages/kit-demo.html` checked at 560 px and 1100 px wide, in light and dark.
+
+**What already matches the research.** `design.md` gets the big things right: answer first, headings as statements, proximity before hairlines before surfaces, three colour meanings, diagrams to scale with labels on them, "everything that matters must be readable without hovering", and the Don't/Do table. The patterns open with the answer, decisions end each option with `Then`, nothing is preselected, Other and the remark are built in, review findings have stable IDs, and `<c-code>` keeps evidence next to the claim. The kit renders cleanly at panel width in both themes; three-column decisions fall back to rows, as intended.
+
+### Bugs and contradictions
+
+1. **Option hues don't match what the guide tells the agent.** `components.md` says the first option gets `--id-0-…`, the second `--id-1-…`. `page.css` maps `data-hue="0"` to `--id-3`, `1` to `--id-2`, `2` to `--id-5`, and so on. An agent that follows the guide colours option A pink in its chart while the kit shows A in blue. On top of that, the UI's own `[data-hue='n']` means `--id-n`, so the same attribute means two different hues in the app and on the page. Fix: tell agents to put `data-hue="n"` (the option's index) on their own elements and use `var(--h-bg)` / `var(--h-fg)`, which `page.css` already defines globally, never raw `--id-` numbers for options. Then rename the kit's variable or attribute so it can't be mixed up with the app's.
+2. **The agent can't know a repo's hue.** `plan.md` and `report.md` say "in the repo's identity hue", but the app picks it by hashing the folder name (`repoHue` in `ui/src/status.ts`). An agent can only guess, and a wrong guess breaks the rule that each thing keeps its hue. Fix: a `data-repo="auth"` attribute that `kit.js` turns into the same hue as the app, with the same hash.
+3. **Step-through hides most of its content when nobody clicks.** `<c-steps>` ghosts later steps at `opacity: 0.18` and shows one caption at a time. `design.md` itself says no text below 0.45, and section 5 says the still page must make the point. At rest, a reader sees step 1 and a faint grid. Fix: ghost at about 0.4, and add a "Show all" mode that lists every caption in order. That mode also helps comment mode and standalone copies.
+
+### Guide changes the research supports
+
+4. **The skeletons use topic headings.** "How it happens", "Where in the code", "What was checked", "Steps", "Tracks", "Blocks": agents copy skeletons more faithfully than prose rules, so this contradicts `design.md`'s own rule at the point that matters most. Make the content headings claim placeholders (`<h2>The retry runs before the refresh</h2>`, with a comment saying a claim, not a topic). Labels of fixed lists (Risks, Settled, Check by hand) can stay.
+5. **Sparring isn't in the guide yet** (section 7). The decision pattern asks for a recommendation and one sentence of why, and nothing that invites the user to disagree. Add a short section to `design.md` and a line to each pattern:
+   - decision: under the recommendation, the strongest case against it and what would change your mind;
+   - plan: the assumptions you want the user to check;
+   - explanation and review: confidence, or verified vs guessed, per finding (the explanation pattern has the second; extend it).
+   - Optional, offered by the guide rather than required: a `<c-decision ask-first>` that hides the Recommended label until the user picks or asks for it, for decisions that matter, and a "predict first" prompt for explanations.
+6. **Option letters aren't stable names.** The kit gives letters by position, so adding or reordering an option in the next version changes what "B" means in the chat. Tell agents to add new options at the end and to name options in chat by letter and title ("B, Google Fonts"). Report rows have no IDs at all; give them some, like review findings.
+7. **Folding isn't cutting.** `base.md` says prose over the budget goes "in a closed `<details>`". Change it to: cut first, and fold only what is optional (sources, raw output, edge cases).
+8. **Too many options per question.** `components.md` allows "about six". Four before grouping fits working memory better.
+9. **Show what the rest of a long page holds.** Only the decision pattern opens with a list of what follows. For any page over about two screens, the first screen should list its sections (an index, a map, or the review's linked top findings).
+10. **The chat reply.** `base.md` says "don't repeat the page". Add what to say instead: one line on what the page holds and what you need from the user. The reader moves between two places, and the reply should send them to the page.
+
+### Kit details
+
+11. **`<c-code>` at panel width.** Lines in this codebase run past 560 px, so the marked part of a line is often scrolled out of view, and there's no syntax highlighting (the UI already ships highlight.js). Wrap long lines with a hanging indent when the panel is narrow; highlighting is lower priority.
+12. **Too many primary buttons.** Each step-through's Next is a filled accent button, so two step-throughs on a page mean two primaries, against "the one primary button". A plain button, or accent text, is enough.
+13. **Where "Recommended" sits (a judgment call).** It's at the right end of the title row in quiet 12.5 px text, which is the least-scanned place. Quiet suits the overreliance research. Placed next to the title, it would still be quiet but would be seen.
+14. **The demo shows a pattern the guide bans.** The "How a turn's cost is counted" section is three sunken boxes with short paragraphs: the "grid of cards with short paragraphs" from the Don't table. It's also cramped at 560 px. And the demo puts three options in columns while the guide says columns only for two. The demo is the reference people compare against, so it should follow the guide.
+
 ## Sources
 
 - NN/g: [text-scanning patterns](https://www.nngroup.com/articles/text-scanning-patterns-eyetracking/), [layer-cake pattern](https://www.nngroup.com/articles/layer-cake-pattern-scanning/), [banner blindness](https://www.nngroup.com/articles/banner-blindness-old-and-new-findings/), [accordions on desktop](https://www.nngroup.com/articles/accordions-on-desktop/)
