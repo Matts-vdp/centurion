@@ -12,6 +12,7 @@
  *     answers  { answers: Answer[] }                             the answered decisions, after every change
  *     scroll   { y }                                             where the reader is, after scrolling stops
  *     layout   { request, width, height, issues: Issue[] }       the answer to measure
+ *     link     { link }                                          a file:, expert: or web link the reader clicked
  *   host → page
  *     theme    { theme: 'light' | 'dark' | null }                sets data-theme on <html>; null follows the system
  *     mode     { mode: 'use' | 'comment' }                       switches the mode (the panel's Use | Comment)
@@ -502,6 +503,16 @@
     const el = targetOf(e.target);
     if (el) openPop(el.getBoundingClientRect(), el, -1, draftFor(el, 'element'));
   }, true);
+  // Links the app follows (file:path[:line], expert:name, web links) go to the host: the sandboxed panel can't open
+  // them itself. In comment mode the click above makes a note instead. On its own, a page opens web links itself.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href]');
+    if (!a || a.closest('[data-bridge]') || !hosted) return;
+    const href = a.getAttribute('href').trim();
+    if (!/^(file:|expert:|https?:\/\/)/i.test(href)) return;
+    e.preventDefault();
+    post('link', { link: href });
+  });
   document.addEventListener('mouseup', (e) => {
     if (mode !== 'comment' || e.target.closest('[data-bridge]') || e.target.closest(CONTROLS)) return;
     const sel = window.getSelection();

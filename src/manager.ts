@@ -143,6 +143,11 @@ export class Manager extends EventEmitter<ManagerEvents> {
 
   /** Pages agents show beside the chat (`show_page`): their second origin and layout checks. */
   readonly pages = new PageHost();
+  /**
+   * The session each agent last got `page_guide`'s design rules and components in, so later calls send only the
+   * pattern. In memory: a restart, a fork, a rewind or a compaction (the summary drops them) sends them again.
+   */
+  readonly pageGuideSent = new Map<string, string>();
 
   constructor(private readonly config: Config) {
     super();
@@ -1314,6 +1319,7 @@ export class Manager extends EventEmitter<ManagerEvents> {
         onStarted: (r, q) => void this.learnFrom(r.cwd, q),
         onMessage: (r, message) => {
           if (message.type === 'system' && message.subtype === 'commands_changed') this.setCommands(r.cwd, message.commands);
+          if (message.type === 'system' && message.subtype === 'compact_boundary') this.pageGuideSent.delete(r.id);
           this.emit('message', { agentId: r.id, message });
         },
         content: (_r, message) => this.messageContent(message),

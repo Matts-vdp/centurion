@@ -91,6 +91,13 @@ test('banned CSS, inline colours, preselection, emoji, network', () => {
   assert.ok(m.some((x) => /^1 colour written out/.test(x)), m.join('\n'));
 });
 
+test('text symbols are not emoji', () => {
+  const m = messages(page('<p>Rated ★★★ · ✓ done · → next · © 2026</p>'));
+  assert.ok(!m.some((x) => /Emoji/.test(x)), m.join('\n'));
+  assert.ok(messages(page('<p>Rated ⭐</p>')).some((x) => /Emoji/.test(x)));
+  assert.ok(messages(page('<p>Done ✔️</p>')).some((x) => /Emoji/.test(x)));
+});
+
 test('warnings carry source lines', () => {
   const html = page('<p>ok</p>\n<c-card></c-card>');
   const issue = checkPage(html).find((i) => /c-card/.test(i.message));

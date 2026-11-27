@@ -117,8 +117,14 @@ export type PageAnswer = {
   text?: string;
 };
 
-/** What one page collected for the next message. `sent`: each answer's JSON when it last went out (or was removed). */
-export type PageInput = { path: string; title: string | null; version: number | null; notes: PageNote[]; answers: PageAnswer[]; sent: Record<string, string> };
+/** A question on the page (a `<c-decision>`), as the bridge reports it when the page is ready. */
+export type PageQuestion = { key: string; question: string };
+
+/**
+ * What one page collected for the next message. `sent`: each answer's JSON when it last went out (or was removed).
+ * `questions`: the page's decisions, so the message can name the ones still unanswered.
+ */
+export type PageInput = { path: string; title: string | null; version: number | null; notes: PageNote[]; answers: PageAnswer[]; sent: Record<string, string>; questions?: PageQuestion[] };
 
 const INPUT_KEY = (agentId: string) => `centurion-page-input:${agentId}`;
 const EMPTY: PageInput[] = [];
@@ -126,6 +132,12 @@ const EMPTY: PageInput[] = [];
 /** Answers that changed since they last went out. */
 export function pendingAnswers(input: PageInput): PageAnswer[] {
   return input.answers.filter((a) => input.sent[a.key] !== JSON.stringify(a));
+}
+
+/** The page's decisions with no answer yet (an answer sent earlier counts). */
+export function openQuestions(input: PageInput): PageQuestion[] {
+  const answered = new Set(input.answers.map((a) => a.key));
+  return (input.questions ?? []).filter((q) => !answered.has(q.key));
 }
 
 export function hasInput(input: PageInput): boolean {
@@ -208,7 +220,11 @@ export function chipLabel(input: PageInput): string {
   const parts = [pageName(input)];
   if (input.notes.length) parts.push(plural(input.notes.length, 'note'));
   const answers = pendingAnswers(input).length;
-  if (answers) parts.push(plural(answers, 'answer'));
+  if (answers) {
+    parts.push(plural(answers, 'answer'));
+    const open = openQuestions(input).length;
+    if (open) parts.push(`${open} open`);
+  }
   return parts.join(' · ');
 }
 
@@ -238,7 +254,11 @@ export function formatPageInput(input: PageInput, cwd: string): string {
   const head = `[Page ${pagePath(input.path, cwd)}${input.version ? ` · version ${input.version}` : ''}${input.title ? ` · “${input.title}”` : ''}]`;
   const out = [head];
   const answers = pendingAnswers(input);
-  if (answers.length) out.push('Answers:', ...answers.map(answerLine));
+  if (answers.length) {
+    out.push('Answers:', ...answers.map(answerLine));
+    const open = openQuestions(input);
+    if (open.length) out.push(`Not answered: ${open.map((q) => `${q.question || q.key} [${q.key}]`).join('; ')}`);
+  }
   if (input.notes.length) out.push('Notes:', ...input.notes.map(noteLine));
   return out.join('\n');
 }

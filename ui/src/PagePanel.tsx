@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AgentRecord, LiveMessage } from './api';
-import { editedPath } from './fileStore';
+import { editedPath, fileLinks, joinPath } from './fileStore';
+import { splitFileLink } from '../../src/visual';
 import { CloseIcon, OpenIcon, RefreshIcon } from './icons';
 import {
   layoutRequests,
@@ -13,8 +14,17 @@ import {
   samePage,
   type PageInfo,
   type PagePanelState,
+  type PageQuestion,
 } from './pageStore';
 import { store } from './store';
+
+/** The bridge's `decisions` list, keeping only well-formed entries. */
+function readQuestions(value: unknown): PageQuestion[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((d): d is PageQuestion => !!d && typeof d.key === 'string' && d.key !== '')
+    .map((d) => ({ key: d.key, question: typeof d.question === 'string' ? d.question : '' }));
+}
 
 /**
  * The Page panel (docs/pages-research.md 5.2): a page an agent showed, in a sandboxed frame from the pages origin.
@@ -27,10 +37,10 @@ const COMPACT_BELOW = 620;
 const MIN_WIDTH = 320;
 const MIN_REST = 320;
 
-type Props = { agent: AgentRecord; pane: number; state: PagePanelState };
+type Props = { agent: AgentRecord; pane: number; state: PagePanelState; onSelect: (id: string) => void };
 type Mode = 'use' | 'comment';
 
-export function PagePanel({ agent, pane, state }: Props) {
+export function PagePanel({ agent, pane, state, onSelect }: Props) {
   const path = state.path!;
   const live = state.version === null;
   const ref = useRef<HTMLElement>(null);
@@ -76,6 +86,27 @@ export function PagePanel({ agent, pane, state }: Props) {
     };
   }, [agent.id, path, state.version, reload]);
 
+  /** A link the reader clicked in the page: a file opens in the Files panel (its Back returns here), an expert is selected, a web link opens in a tab. */
+  const followLink = (link: string, title: string | null) => {
+    if (/^https?:\/\//i.test(link)) {
+      window.open(link, '_blank', 'noopener,noreferrer');
+    } else if (link.startsWith('expert:')) {
+      const wanted = link.slice(7).trim().toLowerCase();
+      const rootId = agent.parentId ?? agent.id;
+      for (const a of store.getState().agents.values()) {
+        if ((a.id === rootId || a.parentId === rootId) && (a.id.toLowerCase() === wanted || a.name.toLowerCase() === wanted)) return onSelect(a.id);
+      }
+    } else if (link.startsWith('file:')) {
+      const { path: p, line } = splitFileLink(link);
+      if (!p) return;
+      const full = /^([a-zA-Z]:[\\/]|[\\/])/.test(p) ? p : joinPath(agent.cwd, p);
+      fileLinks.open({ agentId: agent.id, path: full, mode: 'file', line, fromPage: { path, title } });
+    }
+  };
+
+  // The page's decisions, from its ready message: the answers block names the unanswered ones.
+  const questions = useRef<PageQuestion[]>([]);
+
   const post = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ channel: CHANNEL, ...m }, '*');
   const theme = () => document.documentElement.getAttribute('data-theme');
 
@@ -89,6 +120,7 @@ export function PagePanel({ agent, pane, state }: Props) {
       const version = i?.current ?? i?.versions.at(-1)?.n ?? null;
       switch (m.type) {
         case 'ready': {
+          questions.current = readQuestions(m.decisions);
           const shown = t || (typeof m.title === 'string' && m.title ? m.title : null);
           setTitle(shown);
           post({ type: 'theme', theme: theme() });
@@ -97,6 +129,7 @@ export function PagePanel({ agent, pane, state }: Props) {
             if (input?.notes.length) post({ type: 'notes', notes: input.notes });
             if (input?.answers.length) post({ type: 'answers', answers: input.answers });
             if (shown && input && input.title !== shown) pageInputs.update(agent.id, path, { title: shown });
+            if (input && JSON.stringify(input.questions ?? []) !== JSON.stringify(questions.current)) pageInputs.update(agent.id, path, { questions: questions.current });
           }
           const y = pageScroll.get(now.current.scrollKey);
           if (y) post({ type: 'scroll', y });
@@ -109,10 +142,13 @@ export function PagePanel({ agent, pane, state }: Props) {
           break;
         }
         case 'notes':
-          if (isLive && Array.isArray(m.notes)) pageInputs.update(agent.id, path, { notes: m.notes as never, title: t, version });
+          if (isLive && Array.isArray(m.notes)) pageInputs.update(agent.id, path, { notes: m.notes as never, title: t, version, questions: questions.current });
           break;
         case 'answers':
-          if (isLive && Array.isArray(m.answers)) pageInputs.update(agent.id, path, { answers: m.answers as never, title: t, version });
+          if (isLive && Array.isArray(m.answers)) pageInputs.update(agent.id, path, { answers: m.answers as never, title: t, version, questions: questions.current });
+          break;
+        case 'link':
+          if (typeof m.link === 'string') followLink(m.link, t);
           break;
         case 'scroll':
           if (typeof m.y === 'number') pageScroll.set(now.current.scrollKey, m.y);

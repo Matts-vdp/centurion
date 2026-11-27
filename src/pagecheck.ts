@@ -124,7 +124,8 @@ export function checkPage(html: string, options: CheckOptions = {}): PageIssue[]
     // Text.
     const text = decode(raw);
     if (!text.trim()) continue;
-    if (!firstEmoji && /\p{Extended_Pictographic}/u.test(text.replace(/[©®™↔-⇿]/g, ''))) firstEmoji = line;
+    // Emoji drawn as pictures only: text symbols such as ★, ✓ or → stay allowed unless U+FE0F asks for the emoji form.
+    if (!firstEmoji && /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/u.test(text)) firstEmoji = line;
     const p = findLastOf(stack, ['p']);
     if (p) p.text += text;
     if (inside(NOT_PROSE) || stack.some((s) => s.name.startsWith('c-') && s.name !== 'c-linked')) continue;

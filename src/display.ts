@@ -96,7 +96,7 @@ export const LAYOUT_WAIT_MS = 8000;
 
 const PAGE_DESCRIPTION = readFileSync(path.join(pagesGuideDir, 'base.md'), 'utf8').trim();
 
-const GUIDE_DESCRIPTION = `Returns the guide for writing a page before you call show_page: the design rules, the kit's components, and the pattern for this kind of page with its skeleton (as text: copy it into your file and fill it in). Patterns: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). Call it once per page, before writing it.`;
+const GUIDE_DESCRIPTION = `Returns the guide for writing a page before you call show_page: the design rules, the kit's components, and the pattern for this kind of page with its skeleton (as text: copy it into your file and fill it in). Patterns: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). Call it once per page, before writing it. The design rules and components come only on the first call in a conversation; pass full: true when you no longer have them.`;
 
 /** `show_visual`, `show_page` and `page_guide` (the `display` server's tools). Links are checked against that agent's experts and folders. */
 export function displayTools(manager: Manager, agentId: string) {
@@ -139,8 +139,9 @@ export function displayTools(manager: Manager, agentId: string) {
     {
       pattern: z.enum(PAGE_PATTERNS).describe('The kind of page.'),
       task: z.string().describe('One line on what the page is for, such as "compare two caching options for the auth repo".'),
+      full: z.boolean().optional().describe('Send the design rules and components again (after a summary, or in a subagent that never got them).'),
     },
-    async (args) => text(await pageGuide(manager, agentId, args.pattern, args.task)),
+    async (args) => text(await pageGuide(manager, agentId, args.pattern, args.task, args.full === true)),
   ),
   ];
 }
@@ -156,7 +157,7 @@ async function showPage(manager: Manager, agentId: string, given: string, title:
   if (size > MAX_PAGE_BYTES) return text(`${given} is ${Math.round(size / 1024)} KB; pages stay under ${MAX_PAGE_BYTES / 1024} KB. Cut it, or split it into pages.`, true);
 
   const source = await readFile(file, 'utf8');
-  const issues = checkPage(source, { extraTags: await savedTags(manager, agentId) });
+  const issues = [...checkPage(source, { extraTags: await savedTags(manager, agentId) }), ...(await checkPageLinks(manager, agentId, source, roots))].sort((a, b) => a.line - b.line);
   let served: string[];
   try {
     served = (await servePage(file, roots)).warnings;
@@ -180,6 +181,32 @@ async function showPage(manager: Manager, agentId: string, given: string, title:
   return text(parts.join('\n\n'));
 }
 
+/** `file:` and `expert:` links must name a file in the page's folders or an agent of this chat. */
+async function checkPageLinks(manager: Manager, agentId: string, source: string, roots: string[]): Promise<{ line: number; message: string }[]> {
+  const out: { line: number; message: string }[] = [];
+  const where = `your folder${roots.length > 1 ? 's' : ''}`;
+  const jobs: Promise<void>[] = [];
+  for (const m of source.matchAll(/<a\b[^>]*?\bhref\s*=\s*(["'])((?:file|expert):[^"']*)\1/gi)) {
+    const link = m[2].trim();
+    const line = source.slice(0, m.index).split('\n').length;
+    if (link.startsWith('expert:')) {
+      const name = link.slice(7).trim().toLowerCase();
+      if (!linkableAgents(manager, agentId).some((a) => a.id.toLowerCase() === name || a.name.toLowerCase() === name)) {
+        out.push({ line, message: `${link}: no expert by that name or id in this chat.` });
+      }
+    } else {
+      const { path: p } = splitFileLink(link);
+      jobs.push(
+        findFile(roots, p).then((found) => {
+          if (!found) out.push({ line, message: `${link}: no such file in ${where}. Link only files that exist.` });
+        }),
+      );
+    }
+  }
+  await Promise.all(jobs);
+  return out;
+}
+
 function layoutText(report: LayoutReport | null, nobody: boolean): string {
   if (!report) {
     return nobody
@@ -194,8 +221,11 @@ function layoutText(report: LayoutReport | null, nobody: boolean): string {
   return `Layout at ${at}, measured in the real render. Fix these:\n${lines.join('\n')}`;
 }
 
-/** `page_guide`: the design rules, the components and the pattern (the chat's own replacements first), and saved components. */
-async function pageGuide(manager: Manager, agentId: string, pattern: string, task: string): Promise<string> {
+/**
+ * `page_guide`: the design rules, the components and the pattern (the chat's own replacements first), and saved
+ * components. The rules and components go out once per session (`Manager.pageGuideSent`), unless `full`.
+ */
+async function pageGuide(manager: Manager, agentId: string, pattern: string, task: string, full: boolean): Promise<string> {
   const { prompts, chat } = manager.pageFoldersOf(agentId);
   const read = async (name: string) => {
     for (const dir of [path.join(prompts, 'pages'), pagesGuideDir]) {
@@ -207,13 +237,19 @@ async function pageGuide(manager: Manager, agentId: string, pattern: string, tas
     }
     return '';
   };
-  const [design, components, body] = await Promise.all([read('design'), read('components'), read(pattern)]);
+  const session = manager.get(agentId).sessionId;
+  const general = full || !session || manager.pageGuideSent.get(agentId) !== session;
+  const [design, components, body] = await Promise.all([general ? read('design') : '', general ? read('components') : '', read(pattern)]);
+  if (general && session) manager.pageGuideSent.set(agentId, session);
   const saved = await savedComponents(chat);
   const kit = saved.length
     ? `# Saved components\n\nIn .centurion/pages/kit/ of the chat's folder. Reuse them when they fit (copy their markup, styles and script into the page):\n${saved.map((s) => `- ${s.file}${s.summary ? `: ${s.summary}` : ''}`).join('\n')}`
     : '# Saved components\n\nNone yet in .centurion/pages/kit/.';
   const intro = `The page is for: ${task.trim()}\nWrite it to .centurion/pages/<name>.html (unless the repo's instructions name another place), then call show_page.`;
-  return [intro, design, components, body, kit].filter(Boolean).join('\n\n---\n\n');
+  const again = general
+    ? ''
+    : "The design rules and the kit's components are the ones from your earlier page_guide call in this conversation, unchanged. If you no longer have them (after a summary, or in a subagent), call page_guide again with full: true.";
+  return [intro, again, design, components, body, kit].filter(Boolean).join('\n\n---\n\n');
 }
 
 /** Files in the chat's `.centurion/pages/kit/`, each with its first comment or heading as a summary, and the c- tags it defines. */

@@ -34,6 +34,7 @@ import { ConflictViewer } from './ConflictViewer';
 import { ThreePaneResolver } from './ThreePaneResolver';
 import { parseDiff } from './diffModel';
 import { store } from './store';
+import { pagePanels } from './pageStore';
 import { highlight, languageOf } from './highlight';
 import { Markdown } from './Transcript';
 import { Log, LogViewer } from './Log';
@@ -283,6 +284,9 @@ export function FilesPanel({ agent, pane, request, onRequestDone }: Props) {
     else if (!view.side && partly) setView({ ...view, side: appliedSide.current === 'staged' ? 'staged' : 'worktree' });
   }, [status]);
 
+  // A file opened from a page's link: the viewer's Back returns to that page while it shows that file.
+  const [backToPage, setBackToPage] = useState<{ path: string; title: string | null; root: number; file: string } | null>(null);
+
   // A transcript link: find the file's root, then show its diff if git has changes for it.
   useEffect(() => {
     if (!request || !roots) return;
@@ -294,6 +298,7 @@ export function FilesPanel({ agent, pane, request, onRequestDone }: Props) {
       return;
     }
     setTab('files');
+    setBackToPage(request.fromPage ? { ...request.fromPage, root: at.root, file: at.path } : null);
     const hasDiff = at.root === 0 && changed.has(at.path);
     openFile(at.root, at.path, request.mode === 'diff' && hasDiff && !request.line ? 'diff' : 'file', request.line);
   }, [request, roots, changed, openFile, onRequestDone, agent.name]);
@@ -332,6 +337,7 @@ export function FilesPanel({ agent, pane, request, onRequestDone }: Props) {
   const width = resolving ? '100%' : viewing ? (state.viewWidth !== null ? `${state.viewWidth}px` : '60%') : `${state.width}px`;
   const running = agent.status === 'running';
   const showTree = !(compact && viewing);
+  const fromPage = backToPage && view && view.root === backToPage.root && view.path === backToPage.file ? backToPage : null;
 
   return (
     <aside
@@ -476,7 +482,13 @@ export function FilesPanel({ agent, pane, request, onRequestDone }: Props) {
                 }}
                 onResult={setGitResult}
                 onRefresh={refresh}
-                onClose={() => setView(null)}
+                backLabel={fromPage ? 'Back to the page' : undefined}
+                onClose={() => {
+                  if (fromPage) {
+                    setBackToPage(null);
+                    pagePanels.open(pane, agent.id, fromPage.path, fromPage.title);
+                  } else setView(null);
+                }}
                 onFolder={(dir) => {
                   setTab('files');
                   setFilter('');
@@ -756,6 +768,7 @@ function Viewer({
   onResult,
   onRefresh,
   onClose,
+  backLabel,
   onFolder,
 }: {
   agentId: string;
@@ -773,6 +786,8 @@ function Viewer({
   onResult: (r: ResultLine | null) => void;
   onRefresh: () => void;
   onClose: () => void;
+  /** What Back returns to, when not the file list (a page the file was opened from). */
+  backLabel?: string;
   onFolder: (dir: string) => void;
 }) {
   const rootIndex = view.root;
@@ -941,7 +956,7 @@ function Viewer({
   return (
     <div className="viewer" ref={ref}>
       <div className="viewer-head">
-        <button className="icon-button" title="Back to the files (Esc)" aria-label="Back to the files" onClick={onClose}>
+        <button className="icon-button" title={`${backLabel ?? 'Back to the files'} (Esc)`} aria-label={backLabel ?? 'Back to the files'} onClick={onClose}>
           <BackIcon size={15} />
         </button>
         <nav className="viewer-path mono" aria-label="Path" title={absolute}>

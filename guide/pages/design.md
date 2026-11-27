@@ -12,7 +12,7 @@ Readers scan: the first screen, then the first words of each block, down the lef
 
 ## Writing
 
-Plain words, short sentences, active voice, sentence case everywhere. Numbers instead of adjectives ("3 of 12 calls", not "several"). Name each thing one way throughout. No filler ("it's worth noting", "in order to") or stacked hedges. Link files and code instead of describing where they are.
+Plain words, short sentences, active voice, sentence case everywhere. Numbers instead of adjectives ("3 of 12 calls", not "several"). Name each thing one way throughout. No filler ("it's worth noting", "in order to") or stacked hedges. Link files instead of describing where they are: `<a href="file:src/auth.ts:40">` (relative to your folder, the line optional) opens the Files panel there, and `<a href="expert:auth-fix">` opens an expert of this chat; `show_page` checks that both exist.
 
 ## Making disagreement easy
 

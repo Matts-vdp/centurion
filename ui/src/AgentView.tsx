@@ -172,7 +172,7 @@ export function AgentView({ agent, agents, epoch, pane, focused, onSelect, onClo
       <Composer agent={agent} agents={agents} focused={focused} run={run} onInterrupt={interrupt} />
       </div>
       <SideChat agent={agent} focused={focused} />
-      {pageOpen ? <PagePanel key={`${agent.id}:${page.path}`} agent={agent} pane={pane} state={page} /> : files.open && <FilesPanel key={agent.id} agent={agent} pane={pane} request={fileRequest} onRequestDone={doneRequest} />}
+      {pageOpen ? <PagePanel key={`${agent.id}:${page.path}`} agent={agent} pane={pane} state={page} onSelect={onSelect} /> : files.open && <FilesPanel key={agent.id} agent={agent} pane={pane} request={fileRequest} onRequestDone={doneRequest} />}
       </div>
     </div>
   );

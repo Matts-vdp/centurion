@@ -333,8 +333,8 @@ export const commitAllAlways = {
 
 // ---------- requests to open a file (from transcript links) ----------
 
-/** `line`: open the file at that line (links from visuals). */
-export type OpenRequest = { agentId: string; path: string; mode: 'file' | 'diff'; line?: number };
+/** `line`: open the file at that line (links from visuals). `fromPage`: a page's link, so Back returns to that page. */
+export type OpenRequest = { agentId: string; path: string; mode: 'file' | 'diff'; line?: number; fromPage?: { path: string; title: string | null } };
 const openListeners = new Set<(r: OpenRequest) => void>();
 
 export const fileLinks = {
