@@ -2,7 +2,7 @@
 
 The ask: an agent writes an HTML file that explains something or asks for decisions, calls a tool with its path, and the UI shows it in a panel next to the transcript. The UI adds a script to the page so the user can use it as a page (click, choose, fill in) or switch to a comment mode to select elements and leave feedback. Both kinds of input collect into the next message. The hard part is not the plumbing, it is getting the agent to write pages that are easy and pleasant to read: no walls of text, and not the default agent look of bordered cards with a coloured left edge.
 
-This note covers what existing skills do (section 1), why agent pages look the way they do and what actually helps (sections 2 and 3), the interaction patterns worth borrowing (section 4), and a proposal for Centurion (sections 5 to 7). Nothing is built yet.
+This note covers what existing skills do (section 1), why agent pages look the way they do and what actually helps (sections 2 and 3), the interaction patterns worth borrowing (section 4), and a proposal for Centurion (sections 5 to 7). Nothing is built yet. The research on reading, understanding, deciding and sparring behind the guide is in `docs/pages-ux-research.md`.
 
 ## 1. What exists
 
