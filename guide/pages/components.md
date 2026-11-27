@@ -63,7 +63,7 @@ Elements sharing a `data-link` value highlight together when one is pointed at o
 <c-code file="src/agent.ts" lines="382-386" mark="383" links="383=cost"></c-code>
 ```
 
-Shows those lines as they are in the repo now, numbered, with `mark` lines emphasised. Long lines wrap under their own indent, so a marked line is always seen whole. `file` is relative to your folder (the repo root you work in). `lines` is one range; `mark` is a list (`12,14-15`). The optional `links` gives lines a `data-link` (`382-383=total,384=cost`), so they take part in a surrounding `<c-linked>`. Use it instead of pasting code, so it can't drift; show the few lines that prove the point, not the whole function. Paste code only for code that isn't in the repo (a proposed change).
+Shows those lines as they are in the repo now, numbered, syntax highlighted (the language comes from the file name), with `mark` lines emphasised. Long lines wrap under their own indent, so a marked line is always seen whole. `file` is relative to your folder (the repo root you work in). `lines` is one range; `mark` is a list (`12,14-15`). The optional `links` gives lines a `data-link` (`382-383=total,384=cost`), so they take part in a surrounding `<c-linked>`. Use it instead of pasting code, so it can't drift; show the few lines that prove the point, not the whole function. Paste code only for code that isn't in the repo (a proposed change, an old line), as `<pre><code class="language-ts">…</code></pre>` with the text escaped; the kit highlights it. Code you mark up yourself (spans with `data-link`) stays as you wrote it.
 
 ## Hues on your own elements
 

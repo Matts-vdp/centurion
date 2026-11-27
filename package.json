@@ -28,7 +28,7 @@
     "start": "tsx src/cli.ts",
     "dev": "concurrently -k -n manager,ui -c blue,magenta \"tsx watch src/cli.ts\" \"vite --config ui/vite.config.ts\"",
     "build": "npm run build:kit && npm run build:ui && npm run build:server",
-    "build:kit": "node scripts/kit-fonts.mjs",
+    "build:kit": "node scripts/kit-fonts.mjs && node scripts/kit-highlight.mjs",
     "build:ui": "vite build --config ui/vite.config.ts",
     "build:server": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",

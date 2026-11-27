@@ -7,3 +7,5 @@ centurion.config.json
 handoffs/
 # The page kit's fonts, copied from @fontsource by npm run build:kit
 kit/fonts/
+# The page kit's highlighter, bundled from highlight.js by npm run build:kit
+kit/highlight.js

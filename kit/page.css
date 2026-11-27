@@ -47,6 +47,14 @@
   --id-5-bg: #f2ebd9; --id-5-fg: #7a6020;
   --diff-add: rgb(30 138 76 / 0.12);
   --diff-del: rgb(194 57 42 / 0.1);
+  --hl-keyword: #8a3ffc;
+  --hl-string: #1e7a45;
+  --hl-comment: #8a867f;
+  --hl-number: #a65a00;
+  --hl-title: #1f5fc4;
+  --hl-attr: #9c3d2e;
+  --hl-type: #0f7a85;
+  --hl-variable: #1c1b19;
   --shadow-float: 0 8px 24px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06);
   --focus: color-mix(in srgb, var(--accent) 70%, transparent);
 }
@@ -84,6 +92,14 @@
     --id-5-bg: #3a3324; --id-5-fg: #dcc794;
     --diff-add: rgb(99 201 138 / 0.12);
     --diff-del: rgb(255 122 107 / 0.12);
+    --hl-keyword: #c9a2ff;
+    --hl-string: #8fd4a6;
+    --hl-comment: #8a867f;
+    --hl-number: #f0b968;
+    --hl-title: #8cbcff;
+    --hl-attr: #ff9d8f;
+    --hl-type: #7fd3dc;
+    --hl-variable: #efede9;
     --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px var(--line), 0 12px 32px rgb(0 0 0 / 0.45);
   }
 }
@@ -120,6 +136,14 @@
   --id-5-bg: #3a3324; --id-5-fg: #dcc794;
   --diff-add: rgb(99 201 138 / 0.12);
   --diff-del: rgb(255 122 107 / 0.12);
+  --hl-keyword: #c9a2ff;
+  --hl-string: #8fd4a6;
+  --hl-comment: #8a867f;
+  --hl-number: #f0b968;
+  --hl-title: #8cbcff;
+  --hl-attr: #ff9d8f;
+  --hl-type: #7fd3dc;
+  --hl-variable: #efede9;
   --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px var(--line), 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
@@ -333,7 +357,7 @@ c-code { border-radius: 8px; overflow: hidden; background: var(--sunken); }
 .c-code-body i { padding: 0 12px 0 8px; color: var(--text-3); font-style: normal; text-align: right; user-select: none; }
 /* Long lines wrap rather than scroll, so a marked line is always seen whole. A wrapped line continues under its own
    code, 4 columns further in (--i is the line's indent, set by kit.js). */
-.c-code-body span {
+.c-code-body > div > span {
   white-space: pre-wrap; overflow-wrap: anywhere;
   padding-left: calc(var(--i, 0ch) + 4ch); text-indent: calc(-1 * (var(--i, 0ch) + 4ch));
 }
@@ -342,6 +366,16 @@ c-code { border-radius: 8px; overflow: hidden; background: var(--sunken); }
 c-linked .c-code-body > [data-link][data-hot] { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .c-code-note { padding: 8px 12px; color: var(--text-3); font: 13px var(--font); }
 .c-code-note[data-error] { color: var(--failed); }
+
+/* Syntax colours (highlight.js classes), the same as the app's file viewer. */
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in { color: var(--hl-keyword); }
+.hljs-string, .hljs-regexp, .hljs-template-string { color: var(--hl-string); }
+.hljs-comment, .hljs-quote { color: var(--hl-comment); font-style: italic; }
+.hljs-number { color: var(--hl-number); }
+.hljs-title, .hljs-section, .hljs-function .hljs-title { color: var(--hl-title); }
+.hljs-attr, .hljs-attribute, .hljs-property { color: var(--hl-attr); }
+.hljs-type, .hljs-class .hljs-title, .hljs-title.class_ { color: var(--hl-type); }
+.hljs-variable, .hljs-params, .hljs-meta { color: var(--hl-variable); }
 
 /* The quiet answers bar at the bottom (standalone pages; the bridge adds the mode switch). */
 html[data-c-bar] body { padding-bottom: 96px; }

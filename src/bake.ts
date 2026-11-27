@@ -9,10 +9,14 @@ import { packageRoot } from './paths.js';
 /**
  * The standalone copy of a page (docs/pages-research.md 5.4): one HTML file that opens in any browser without
  * Centurion, the repo or the network. The kit's stylesheet (with its fonts as data URIs) and kit.js are inlined,
- * <c-code> excerpts are baked to the lines as they are now, and the bridge is left out.
+ * <c-code> excerpts are baked to the lines as they are now, syntax highlighted like pasted
+ * <pre><code class="language-…"> blocks, and the bridge and the highlighter are left out.
  */
 
-/** The page kit's folder: page.css, kit.js, bridge.js, fonts.json and fonts/ (copied by scripts/kit-fonts.mjs). */
+/**
+ * The page kit's folder: page.css, kit.js, bridge.js, fonts.json, fonts/ (copied by scripts/kit-fonts.mjs) and
+ * highlight.js (bundled by scripts/kit-highlight.mjs).
+ */
 export const kitDir = path.join(packageRoot, 'kit');
 
 export interface BakeOptions {
@@ -38,6 +42,7 @@ interface CodeSpec {
 
 interface KitHelpers {
   codeMarkup(file: string, text: string, spec: CodeSpec): string;
+  highlight(text: string, lang: string): string | null;
 }
 
 const cache = new Map<string, Promise<{ css: string; js: string; helpers: KitHelpers }>>();
@@ -60,13 +65,36 @@ function loadKit(dir: string): Promise<{ css: string; js: string; helpers: KitHe
       const inlined = css.replace(/url\(\s*['"]?fonts\/([^'")\s]+)['"]?\s*\)/g, (_, name: string) => `url(data:font/woff2;base64,${data.get(name)})`);
       const context: Record<string, unknown> = {};
       context.window = context;
-      vm.runInNewContext(js, context, { filename: path.join(dir, 'kit.js') });
+      vm.createContext(context);
+      await loadHighlighter(dir, context);
+      vm.runInContext(js, context, { filename: path.join(dir, 'kit.js') });
       return { css: inlined, js, helpers: context.CenturionKit as KitHelpers };
     })();
     entry.catch(() => cache.delete(dir));
     cache.set(dir, entry);
   }
   return entry;
+}
+
+/**
+ * Puts highlight.js in the kit's VM as `hljs`: kit/highlight.js, or straight from the highlight.js package in a
+ * checkout that hasn't run `npm run build:kit`. Without either, code is baked without colours.
+ */
+async function loadHighlighter(dir: string, context: vm.Context): Promise<void> {
+  const bundle = path.join(dir, 'highlight.js');
+  if (existsSync(bundle)) {
+    vm.runInContext(await readFile(bundle, 'utf8'), context, { filename: bundle });
+    return;
+  }
+  try {
+    const require = createRequire(path.join(packageRoot, 'package.json'));
+    const hljs = require('highlight.js/lib/common');
+    hljs.registerLanguage('dockerfile', require('highlight.js/lib/languages/dockerfile'));
+    hljs.registerLanguage('powershell', require('highlight.js/lib/languages/powershell'));
+    context.hljs = hljs;
+  } catch {
+    // No highlighter: the bake still works, in plain text.
+  }
 }
 
 /** A font from kit/fonts/, or straight from @fontsource in a checkout that hasn't run `npm run build:kit`. */
@@ -119,6 +147,13 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
   let i = 0;
   out = out.replace(/<c-code\b([^>]*)>([\s\S]*?)<\/c-code\s*>/gi, () => baked[i++]);
 
+  // Pasted code with a language and plain text only (highlighted code has tags, so baking twice changes nothing).
+  out = out.replace(/(<pre\b[^>]*>\s*<code\b([^>]*)>)([^<]*)(<\/code\s*>)/gi, (whole, open: string, attrs: string, text: string, close: string) => {
+    const lang = /(?:^|\s)language-(\S+)/.exec(parseAttrs(attrs).class ?? '')?.[1];
+    const lit = lang ? kit.helpers.highlight(decodeEntities(text), lang) : null;
+    return lit == null ? whole : `${open}${lit}${close}`;
+  });
+
   const inject =
     `<style data-c-kit>\n${kit.css}\n</style>\n` +
     `<script data-c-kit>\n${kit.js.replace(/<\/(script)/gi, '<\\/$1')}\n</script>\n`;
@@ -139,7 +174,7 @@ function stripKit(html: string): string {
 }
 
 function isKitRef(url: string | null | undefined): boolean {
-  return !!url && /(^|\/)kit\/(page\.css|kit\.js|bridge\.js)([?#].*)?$/.test(url);
+  return !!url && /(^|\/)kit\/(page\.css|highlight\.js|kit\.js|bridge\.js)([?#].*)?$/.test(url);
 }
 
 /** Puts `text` at the top of <head>, after a leading <meta charset> so the encoding stays in the first bytes. */
@@ -166,7 +201,10 @@ function parseAttrs(source: string): Record<string, string | null> {
 }
 
 function decodeEntities(s: string): string {
-  return s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'" })[e] ?? _);
+  return s
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' })[e] ?? _);
 }
 
 function escapeHtml(s: string): string {

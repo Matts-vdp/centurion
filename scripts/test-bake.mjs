@@ -54,10 +54,32 @@ test('bakes <c-code> to the lines as they are now', async () => {
   const code = /<c-code[^>]*>([\s\S]*?)<\/c-code>/.exec(bodyOf(html));
   assert.match(code[0], /^<c-code file="src\/a\.ts" lines="2-4" mark="3" links="2=fn" data-baked>/);
   assert.match(code[1], /<code>src\/a\.ts<\/code><span>2–4<\/span>/);
-  assert.match(code[1], /<div data-line="2" data-link="fn" tabindex="0"><i>2<\/i><span>function f\(\) \{<\/span><\/div>/, 'dedented, linked');
-  assert.match(code[1], /<div data-line="3" data-mark><i>3<\/i><span style="--i:2ch">  return 1 &lt; 2;<\/span><\/div>/, 'marked, escaped, indent kept for wrapping');
+  assert.match(code[1], /<div data-line="2" data-link="fn" tabindex="0"><i>2<\/i><span><span class="hljs-keyword">function<\/span> /, 'dedented, linked, highlighted');
+  assert.match(code[1], /<div data-line="3" data-mark><i>3<\/i><span style="--i:2ch">  <span class="hljs-keyword">return<\/span> <span class="hljs-number">1<\/span> &lt; /, 'marked, escaped, indent kept for wrapping');
   assert.doesNotMatch(code[1], /data-line="(1|5)"/);
   assert.doesNotMatch(code[1], /\r/);
+});
+
+test('highlights a comment that starts above the excerpt, and leaves unknown languages plain', async () => {
+  writeFileSync(path.join(dir, 'src', 'b.ts'), '/**\n * first\n * second\n */\nconst x = 1;\n');
+  writeFileSync(path.join(dir, 'src', 'notes.zzz'), 'if <a>\n');
+  const { html } = await bakePage(page('<c-code file="src/b.ts" lines="3-5"></c-code><c-code file="src/notes.zzz"></c-code>'), { root: dir });
+  assert.match(html, /<i>3<\/i><span style="--i:1ch"><span class="hljs-comment"> \* second<\/span><\/span>/, 'the comment opened on line 1 colours line 3');
+  assert.match(html, /<i>4<\/i><span style="--i:1ch"><span class="hljs-comment"> \*\/<\/span><\/span>/);
+  assert.match(html, /<i>5<\/i><span><span class="hljs-keyword">const<\/span> x = <span class="hljs-number">1<\/span>;<\/span>/);
+  assert.match(html, /<i>1<\/i><span>if &lt;a&gt;<\/span>/);
+});
+
+test('highlights pasted code with a language, once, and drops a linked highlighter', async () => {
+  const body = '<pre><code class="language-ts">const a = &quot;x&quot;;</code></pre><pre><code>plain &lt;b&gt;</code></pre>' +
+    '<pre><span data-link="x">const b = 2;</span></pre>';
+  const { html } = await bakePage(page(body, '<script src="../../kit/highlight.js"></script>'), { root: dir });
+  assert.match(html, /<pre><code class="language-ts"><span class="hljs-keyword">const<\/span> a = <span class="hljs-string">&quot;x&quot;<\/span>;<\/code><\/pre>/);
+  assert.match(html, /<pre><code>plain &lt;b&gt;<\/code><\/pre>/, 'no language, left alone');
+  assert.match(html, /<pre><span data-link="x">const b = 2;<\/span><\/pre>/, 'own markup, left alone');
+  assert.doesNotMatch(html, /src="[^"]*kit\/highlight\.js"/);
+  assert.doesNotMatch(html, /highlight\.js for the page kit|registerLanguage/, 'the highlighter is not in a standalone copy');
+  assert.equal((await bakePage(html, { root: dir })).html, html, 'baking again changes nothing');
 });
 
 test('clips ranges past the end, reads whole files, and keeps baked excerpts', async () => {
@@ -94,5 +116,7 @@ test('the demo page bakes without warnings', async () => {
   const { html, warnings } = await bakePage(demo, { root: repo });
   assert.deepEqual(warnings, []);
   assert.equal([...bodyOf(html).matchAll(/<c-code [^>]*data-baked>/g)].length, 3);
+  assert.match(bodyOf(html), /<pre><code class="language-ts"><span class="hljs-comment">/, 'pasted code baked with colours');
+  assert.ok(bodyOf(html).split('class="hljs-keyword"').length > 10, 'excerpts baked with colours');
   assert.ok(html.length < 400_000, `${html.length} bytes`);
 });

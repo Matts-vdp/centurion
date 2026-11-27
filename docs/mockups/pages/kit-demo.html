@@ -7,6 +7,7 @@
 <!-- c-code paths are relative to the repo root. In Centurion the server injects the kit; here the page loads it. -->
 <meta name="c-root" content="../../..">
 <link rel="stylesheet" href="../../../kit/page.css">
+<script src="../../../kit/highlight.js"></script>
 <script src="../../../kit/kit.js"></script>
 <script src="../../../kit/bridge.js"></script>
 <style>
@@ -166,6 +167,9 @@
       <p class="why-line">After a resume the restored counters are in the total, so the turn gets its weighted share instead.</p>
     </header>
     <c-code file="src/agent.ts" lines="40-50" mark="46-47"></c-code>
+    <p class="why-line">Before the fix, line 383 charged a resumed turn with everything restored from the earlier process:</p>
+    <pre><code class="language-ts">// The old line: no base check, so the restored total counted again.
+const turnCost = total - this.lastTotalCost;</code></pre>
   </section>
 
   <section id="repos">

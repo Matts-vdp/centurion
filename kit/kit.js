@@ -20,6 +20,9 @@
  *                   data-link for a surrounding <c-linked>. Files load through CenturionKit.loadFile (relative to
  *                   <meta name="c-root">, else to the page). A baked copy carries the lines (data-baked).
  *
+ *   With kit/highlight.js loaded first (the server adds it), <c-code> lines and pasted
+ *   <pre><code class="language-ts"> are syntax highlighted; a baked copy carries the highlighted markup.
+ *
  *   data-repo="name" and data-option="key" on any element set its data-hue: the repo's hue as the app shows it,
  *   or that option's hue. data-hue="n" means --id-n, as in the app; inside, var(--hue-bg) and var(--hue-fg).
  *
@@ -64,6 +67,90 @@
     try { localStorage.setItem(STORE, JSON.stringify(value)); } catch { /* sandboxed or private: the host keeps it */ }
   }
 
+  /* ---------- Syntax highlighting (highlight.js from kit/highlight.js, when it is loaded) ---------- */
+  // The same aliases as ui/src/highlight.ts, so a file looks the same in the Files panel and on a page.
+  const LANG_ALIASES = {
+    tsx: 'typescript', mts: 'typescript', cts: 'typescript', ts: 'typescript',
+    jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', js: 'javascript',
+    htm: 'xml', html: 'xml', svg: 'xml', vue: 'xml', svelte: 'xml',
+    ps1: 'powershell', psm1: 'powershell', yml: 'yaml', toml: 'ini', md: 'markdown', mdx: 'markdown',
+    py: 'python', rb: 'ruby', rs: 'rust', sh: 'bash', cs: 'csharp',
+  };
+  const hljs = () => globalThis.hljs;
+
+  /** A highlight.js language for a name or extension ("ts", "typescript"), or null. */
+  function language(name) {
+    if (!name || !hljs()) return null;
+    const n = String(name).toLowerCase();
+    const lang = LANG_ALIASES[n] ?? n;
+    return hljs().getLanguage(lang) ? lang : null;
+  }
+
+  /** The language of a file, from its name. */
+  function languageOf(file) {
+    const name = String(file ?? '').replace(/\\/g, '/').split('/').at(-1).toLowerCase();
+    if (name === 'dockerfile' || name.endsWith('.dockerfile')) return language('dockerfile');
+    if (name === 'makefile') return language('makefile');
+    return language(name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '');
+  }
+
+  /** Highlighted HTML for `text` (escaped by highlight.js), or null without a highlighter or a known language. */
+  function highlight(text, lang) {
+    lang = language(lang);
+    if (!lang || text.length > 300_000) return null;
+    try {
+      return hljs().highlight(text, { language: lang, ignoreIllegals: true }).value;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Splits highlighted HTML into lines, closing the spans open at each line end and reopening them on the next. */
+  function splitLines(html) {
+    const lines = [];
+    const open = [];
+    let line = '';
+    for (const part of html.split(/(<[^>]+>)/)) {
+      if (part.startsWith('</')) { open.pop(); line += part; }
+      else if (part.startsWith('<')) { open.push(part); line += part; }
+      else {
+        const pieces = part.split('\n');
+        line += pieces[0];
+        for (const piece of pieces.slice(1)) {
+          lines.push(line + '</span>'.repeat(open.length));
+          line = open.join('') + piece;
+        }
+      }
+    }
+    lines.push(line);
+    return lines;
+  }
+
+  /** Removes the first `count` whitespace characters of a highlighted line's text, keeping its tags. */
+  function dedentHtml(html, count) {
+    let out = '';
+    let i = 0;
+    while (i < html.length && count > 0) {
+      if (html[i] === '<') {
+        const end = html.indexOf('>', i);
+        out += html.slice(i, end + 1);
+        i = end + 1;
+      } else if (html[i] === ' ' || html[i] === '\t') { i++; count--; }
+      else break;
+    }
+    return out + html.slice(i);
+  }
+
+  /** Highlights pasted code: <pre><code class="language-ts"> with plain text only (not already highlighted). */
+  function highlightPasted(scope) {
+    for (const code of scope.querySelectorAll('pre > code[class*="language-"]')) {
+      if (code.children.length) continue;
+      const lang = /(?:^|\s)language-(\S+)/.exec(code.className)?.[1];
+      const html = highlight(code.textContent, lang);
+      if (html != null) code.innerHTML = html;
+    }
+  }
+
   /* ---------- Line specs: "10-24", "12,14-15" ---------- */
   function parseRange(spec) {
     const m = /^\s*(\d+)\s*(?:[-–]\s*(\d+))?\s*$/.exec(spec ?? '');
@@ -105,6 +192,10 @@
     const marks = parseSet(spec.mark);
     const links = parseLinks(spec.links);
     const digits = String(to).length;
+    // Highlight the whole file, so a comment or string that starts above the excerpt still colours its lines.
+    const lit = highlight(all.join('\n'), languageOf(file));
+    const litLines = lit == null ? null : splitLines(lit);
+    const coloured = litLines?.length === all.length ? litLines.slice(from - 1, to) : null;
     const rows = lines.map((line, i) => {
       const n = from + i;
       const link = links.get(n);
@@ -112,7 +203,8 @@
       // The line's indent in columns (tabs are 2), so a wrapped line continues under its own code, a bit further in.
       const indent = [.../^[ \t]*/.exec(text)[0]].reduce((w, c) => w + (c === '\t' ? 2 : 1), 0);
       const attrs = `data-line="${n}"${marks.has(n) ? ' data-mark' : ''}${link ? ` data-link="${escapeHtml(link)}" tabindex="0"` : ''}`;
-      return `<div ${attrs}><i>${n}</i><span${indent ? ` style="--i:${indent}ch"` : ''}>${escapeHtml(text)}</span></div>`;
+      const body = coloured ? dedentHtml(coloured[i], pad) : escapeHtml(text);
+      return `<div ${attrs}><i>${n}</i><span${indent ? ` style="--i:${indent}ch"` : ''}>${body}</span></div>`;
     });
     return (
       `<div class="c-code-head" data-kit><code>${escapeHtml(file)}</code><span>${from}–${to}</span></div>` +
@@ -549,6 +641,7 @@
     for (const n of fresh('c-steps')) { n.setAttribute('data-kit-ready', ''); upgradeSteps(n); }
     for (const n of fresh('c-linked')) { n.setAttribute('data-kit-ready', ''); upgradeLinked(n); }
     applyHues(scope);
+    highlightPasted(scope);
     if (decisions.length) bar.wanted = true;
     bar.refresh();
   }
@@ -562,6 +655,7 @@
       return res.text();
     },
     codeMarkup,
+    highlight,
     repoHue,
     parseRange,
     parseSet,
