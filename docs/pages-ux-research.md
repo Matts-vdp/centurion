@@ -110,6 +110,8 @@ For the next step, each sample page (`decision.html`, `plan.html`, `investigatio
 
 `guide/pages/` and `kit/` read against this note, and `docs/mockups/pages/kit-demo.html` checked at 560 px and 1100 px wide, in light and dark.
 
+**Status:** all fourteen points are done, except the two optional modes in point 5 (`ask-first` and predict-first), which are left out for now, and syntax highlighting in point 11. Assumptions became a numbered list under the conclusion in every pattern (in the plan's header, before the steps).
+
 **What already matches the research.** `design.md` gets the big things right: answer first, headings as statements, proximity before hairlines before surfaces, three colour meanings, diagrams to scale with labels on them, "everything that matters must be readable without hovering", and the Don't/Do table. The patterns open with the answer, decisions end each option with `Then`, nothing is preselected, Other and the remark are built in, review findings have stable IDs, and `<c-code>` keeps evidence next to the claim. The kit renders cleanly at panel width in both themes; three-column decisions fall back to rows, as intended.
 
 ### Bugs and contradictions

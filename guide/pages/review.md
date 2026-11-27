@@ -4,13 +4,14 @@ For a review of a change, a pull request, a design or a document.
 
 ## Opens with
 
-The verdict in one line (ready, ready after fixes, not ready) and the one to three findings that decide it, each as a single line that links to its place on the page.
+The verdict in one line (ready, ready after fixes, not ready) and the one to three findings that decide it, each as a single line that links to its place on the page. Then what the verdict assumes and you couldn't check (how it's deployed, who calls it, what the change is for), numbered, one line each.
 
 ## Body
 
 Findings by severity, the ones that block first. Each finding:
 - has a short ID (`R1`, `R2`) the user and you can refer to; keep IDs stable across versions;
 - starts with what is wrong, in a few words, then why it matters (what breaks, for whom, when);
+- says how sure you are: seen in a test or a run, or read from the code only;
 - sits next to the code it is about, with `<c-code>` and the line marked;
 - ends with the fix, or the options for it when there is a real choice (a `<c-decision>`).
 
@@ -27,6 +28,7 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
 - Findings without the code, or with a whole file pasted.
 - Severity shown only by colour: write the word (`Blocks`, `Should fix`, `Minor`).
 - Praise and nits padding out the page.
+- A finding that reads as certain when you only read the code.
 
 ## Visuals that fit
 
@@ -77,6 +79,8 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
   section, .finding { display: grid; gap: 12px; }
   .verdict { font-size: 18px; margin-top: 12px; max-width: 58ch; }
   .top { margin: 12px 0 0; padding-left: 20px; }
+  .assume { margin: 12px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--text-2); max-width: 68ch; }
+  .sure { font-size: 13.5px; color: var(--text-3); }
   .sev { font-size: 13.5px; font-weight: 500; color: var(--failed); }
   .sev.minor { color: var(--text-2); }
 </style>
@@ -85,10 +89,12 @@ What to check by hand (what you couldn't run or see), and what was not reviewed.
 <main>
   <header><h1>Review: token refresh</h1>
     <p class="verdict">Ready after one fix: the retry skips the refresh.</p>
-    <ol class="top"><li><a href="#r1">R1 Retry skips the refresh</a></li></ol></header>
+    <ol class="top"><li><a href="#r1">R1 Retry skips the refresh</a></li></ol>
+    <ol class="assume"><li>Assumes retries only run on the checkout path.</li></ol></header>
   <section><h2>Blocks</h2>
     <article class="finding" id="r1"><h3>R1 · The retry skips the token refresh</h3>
       <p>Why it matters, in one or two sentences. <span class="sev">Blocks</span></p>
+      <p class="sure">Seen in a failing run of the retry test.</p>
       <c-code file="src/api/retry.ts" lines="40-46" mark="43"></c-code>
       <p>The fix, or a decision below.</p></article></section>
   <section><h2>Check by hand</h2><ul><li>…</li></ul></section>

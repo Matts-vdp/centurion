@@ -8,10 +8,11 @@ Three lines, each starting with its state: what is **done**, what is **not done*
 
 ## Body
 
-- **One row per track or item:** its name, its repo in the repo's identity hue, its state as a dot with a word, the result in one line, and a link to its findings or branch. Numbers that matter (duration, cost, tests passed) in a mono column on the right.
+- **One row per track or item:** a short ID (`T1`, `T2`, stable across versions) the user can refer to, its name, its repo with `data-repo` (so it has the hue the app shows), its state as a dot with a word, the result in one line, and a link to its findings or branch. Numbers that matter (duration, cost, tests passed) in a mono column on the right.
 - Rows in the order the reader acts on them: needs you, failed, running, done.
 - Detail per track only where it changes what the user does next; the rest is behind the link or in a closed `<details>`.
 - When timing matters (what ran in parallel, what waited for what), draw it.
+- Where a result rests on something an expert assumed and didn't check, say so in its row ("assumes the old token format is gone"), so the user can catch it before acting on it.
 
 ## Ends with
 
@@ -27,23 +28,21 @@ The next steps, each one line saying who does it. A choice among next steps is a
 
 ## Visuals that fit
 
-**Tracks on a time axis, to scale**, when the round's story is its timing. Each bar runs from the track's start to its end, in the repo's hue; the state is a dot with a word on the right, so hue and state never compete. A gap before a bar shows what it waited for.
+**Tracks on a time axis, to scale**, when the round's story is its timing. Each bar runs from the track's start to its end, in the repo's hue (`data-repo` on the lane); the state is a dot with a word on the right, so hue and state never compete. A gap before a bar shows what it waited for.
 
 ```html
 <figure class="lanes">
-  <div class="lane h3"><span class="who">auth</span><div class="track"><i style="left:0; width:30%"></i></div><span class="st done">Done</span></div>
-  <div class="lane h2"><span class="who">web</span><div class="track"><i style="left:0; width:55%"></i></div><span class="st done">Done</span></div>
-  <div class="lane h5"><span class="who">api</span><div class="track"><i style="left:30%; width:45%"></i></div><span class="st run">Running</span></div>
+  <div class="lane" data-repo="auth"><span class="who">auth</span><div class="track"><i style="left:0; width:30%"></i></div><span class="st done">Done</span></div>
+  <div class="lane" data-repo="web"><span class="who">web</span><div class="track"><i style="left:0; width:55%"></i></div><span class="st done">Done</span></div>
+  <div class="lane" data-repo="api"><span class="who">api</span><div class="track"><i style="left:30%; width:45%"></i></div><span class="st run">Running</span></div>
   <div class="ticks"><span style="left:0">0</span><span style="left:50%">20</span><span style="left:100%">40 min</span></div>
   <figcaption>api waited for auth's new token format, then started at 12 min.</figcaption>
 </figure>
 <style>
   .lane { display: grid; grid-template-columns: 56px minmax(0, 1fr) 88px; gap: 12px; align-items: center; padding: 4px 0; }
-  .h2 { --bg: var(--id-2-bg); --fg: var(--id-2-fg); } .h3 { --bg: var(--id-3-bg); --fg: var(--id-3-fg); }
-  .h5 { --bg: var(--id-5-bg); --fg: var(--id-5-fg); }
-  .who { color: var(--fg); font-weight: 500; font-size: 13.5px; }
+  .who { color: var(--hue-fg); font-weight: 500; font-size: 13.5px; }
   .track { position: relative; height: 14px; }
-  .track i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--fg); }
+  .track i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--hue-bg); box-shadow: inset 0 0 0 1px var(--hue-fg); }
   .st { font-size: 13px; } .st::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; }
   .st.done { color: var(--done); } .st.run { color: var(--running); }
   .ticks { position: relative; height: 18px; margin: 4px 100px 0 68px; font: 12px var(--mono); color: var(--text-3); }
@@ -65,7 +64,9 @@ The next steps, each one line saying who does it. A choice among next steps is a
   section { display: grid; gap: 12px; }
   .status { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
   .status b { font-weight: 500; margin-right: 8px; }
-  .rows { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content; gap: 0 16px; }
+  .rows { display: grid; grid-template-columns: max-content max-content max-content minmax(0, 1fr) max-content; gap: 0 16px; }
+  .id { font: 13px var(--mono); color: var(--text-3); }
+  .repo { color: var(--hue-fg); font-weight: 500; }
   .rows > div { display: contents; } .rows > div > * { padding: 10px 0; border-top: 1px solid var(--line); }
   .num { font: 13px var(--mono); color: var(--text-2); text-align: right; }
 </style>
@@ -74,8 +75,9 @@ The next steps, each one line saying who does it. A choice among next steps is a
 <main>
   <header><h1>Round 2: token refresh</h1>
     <ul class="status"><li><b>Done</b>…</li><li><b>Not done</b>…</li><li><b>Needs you</b>…</li></ul></header>
-  <section><h2>Tracks</h2><div class="rows">
-    <div><span>Name</span><span>repo</span><span>State, and the result in one line · <a href="…">findings</a></span><span class="num">12 min</span></div>
+  <!-- Headings are claims: what the section shows. Next is a fixed list and keeps its label. -->
+  <section><h2>Two tracks done; api waits on the new token format</h2><div class="rows">
+    <div><span class="id">T1</span><span>Name</span><span class="repo" data-repo="auth">auth</span><span>State, and the result in one line · <a href="…">findings</a></span><span class="num">12 min</span></div>
   </div></section>
   <section><h2>Next</h2><ol><li>Who does what</li></ol></section>
 </main>

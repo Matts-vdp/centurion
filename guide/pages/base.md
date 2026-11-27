@@ -6,8 +6,10 @@ Opens an HTML page you wrote in a panel beside the chat. The user reads it, pick
 
 **Explain each topic the way that suits it.** Where a picture explains better than words (a flow, a sequence, numbers to scale, before and after), draw one for this topic. Never for decoration.
 
-**Budget.** The first screen says what the page is about and what you ask. Paragraphs up to 3 sentences, about 60 words of prose before something else, about 500 per page (extras in a closed `<details>`). Lists up to 7 items, tables about 12 rows, diagrams about 10 nodes.
+**Headings are claims,** not topics: read alone, they tell the page's story. **Make disagreeing easy:** a recommendation names what speaks against it, and the assumptions you didn't check are listed where the reader sees them.
+
+**Budget.** The first screen says what the page is about and what you ask. Paragraphs up to 3 sentences, about 60 words of prose before something else, about 500 per page. Cut before you fold: a closed `<details>` only for what is optional (sources, raw output, edge cases). Lists up to 7 items, options up to about 4, tables about 12 rows, diagrams about 10 nodes.
 
 **Never:** coloured left borders or rails, a box around every block, grids of cards or short paragraphs, stat tiles as an opener, uppercase labels, emoji, gradients or glows, heavy accent fills, colour without meaning, a recap of the body, preselected options.
 
-**Then** fix what the tool's warnings name, and don't repeat the page in your reply.
+**Then** fix what the tool's warnings name. In your reply, say in one line what the page holds and what you need from the user; don't repeat the page.

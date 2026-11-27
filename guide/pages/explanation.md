@@ -4,14 +4,14 @@ For how something works, why something happened, or what an investigation found.
 
 ## Opens with
 
-The answer in one sentence: the cause, the mechanism, the finding. Then the one fact or number that proves it. A reader who stops here should already know the answer.
+The answer in one sentence: the cause, the mechanism, the finding. Then the one fact or number that proves it, and the assumptions the answer rests on that you didn't check, numbered. A reader who stops here should already know the answer and what it hangs on. On a page longer than two screens, a short list of the sections follows.
 
 ## Body
 
 - **Only the slice that matters.** The path through the system that explains this answer, not the whole system.
 - **The mechanism drawn** where it has a shape: a flow, a sequence, numbers over time. A sequence is often best stepped through.
 - **The code that proves it,** a few lines with `<c-code>`, each with one sentence on what it shows.
-- **What was checked apart from what is guessed.** Verified facts say how they were checked (a test, a log, a run). Guesses are marked as guesses, in one place.
+- **How sure each finding is,** where it stands: checked (by a test, a log, a run, the code at a line) or marked as a guess. Numbered findings (`F1`, `F2`) when there are several, so the user can answer one.
 - Findings that compare go in aligned rows; findings that connect go in a diagram.
 
 ## Ends with
@@ -23,7 +23,8 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 - Telling the investigation as a story ("first I looked at…"). Give the result, then the evidence.
 - A grid of short paragraphs for findings. It is still a wall of text.
 - Whole functions pasted where three lines prove the point.
-- Facts and guesses mixed in one list.
+- Facts and guesses mixed in one list, or a guess that reads like a fact.
+- Topic headings ("How it happens", "Analysis"): each heading says what its section shows.
 - A diagram of the whole architecture when one path matters.
 
 ## Visuals that fit
@@ -83,6 +84,7 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
   main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
   section { display: grid; gap: 16px; }
   .answer { font-size: 18px; max-width: 58ch; margin-top: 12px; }
+  .assume { margin: 12px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--text-2); max-width: 68ch; }
   .checked { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 24px; margin: 0; }
   .checked dt { color: var(--text-2); }
   .later { font-size: 13.5px; color: var(--text-3); }
@@ -90,14 +92,16 @@ What was left out and where to look next, in a few lines. Sources in one quiet l
 </head>
 <body>
 <main>
+  <!-- Headings are claims: what the section shows, not its topic. Read alone, they tell the story. -->
   <header><h1>Why resumed chats counted their cost twice</h1>
-    <p class="answer">The answer in one sentence, then the fact that proves it.</p></header>
-  <section><h2>How it happens</h2><!-- the mechanism, drawn or stepped through --></section>
-  <section><h2>Where in the code</h2>
+    <p class="answer">The answer in one sentence, then the fact that proves it.</p>
+    <ol class="assume"><li>Assumes …, which I didn't check.</li></ol></header>
+  <section><h2>A resumed process starts from the restored total</h2><!-- the mechanism, drawn or stepped through --></section>
+  <section><h2>Line 383 subtracts a base of zero</h2>
     <c-code file="src/agent.ts" lines="382-386" mark="383"></c-code>
     <p>One sentence on what these lines show.</p></section>
-  <section><h2>What was checked</h2><dl class="checked"><dt>The fact</dt><dd>How it was checked</dd></dl>
-    <p>Guesses, marked as guesses.</p></section>
+  <section><h2>Two runs confirm it; one cause is still a guess</h2>
+    <dl class="checked"><dt>F1 The fact</dt><dd>How it was checked</dd><dt>F2 The guess</dt><dd>A guess: why you think so</dd></dl></section>
   <p class="later">Left out: … · Next to look at: … · Sources: …</p>
 </main>
 </body>

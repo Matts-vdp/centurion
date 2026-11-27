@@ -6,13 +6,22 @@ A good page explains its topic in the way that suits that topic, and looks calm 
 
 Readers scan before they read. They take in the first lines of the page, then the first words of each block, down the left edge.
 - **Answer first.** The first screen says what the page is about and what you need from the reader. Background comes after, if at all.
-- **The first words carry the point.** Headings are statements or questions ("Resumed chats count their cost twice"), not topics ("Analysis"). Each paragraph, row and list item starts with its point.
+- **The first words carry the point.** Headings are claims or questions ("Resumed chats count their cost twice"), not topics ("Analysis", "How it works"). Read on their own, top to bottom, the headings tell the page's story; most readers read little else. Labels of fixed lists (Risks, Settled, Check by hand) are the exception. Each paragraph, row and list item starts with its point.
+- **Show the shape of a long page.** When a page runs past about two screens, the first screen lists what follows: the sections, or the questions with their state (`Open`, `Answered`), linked to where they are. Readers stop when they can't see what's further down.
 - **One idea per section,** in the order the reader needs them: what is true, why, what to do.
 - **Make the important thing the most visible,** by size, weight and position, not colour or boxes. The rest steps back in `--text-2` and `--text-3`.
 
 ## Writing
 
-Plain words, short sentences, active voice, sentence case everywhere. Numbers instead of adjectives ("3 of 12 calls", not "several"). Name each thing one way throughout the page. Cut filler ("it's worth noting", "in order to") and stacked hedges; put what you don't know in one place and mark guesses as guesses. Link files and code instead of describing where they are.
+Plain words, short sentences, active voice, sentence case everywhere. Numbers instead of adjectives ("3 of 12 calls", not "several"). Name each thing one way throughout the page. Cut filler ("it's worth noting", "in order to") and stacked hedges; mark each guess as a guess where it stands. Link files and code instead of describing where they are.
+
+## Making disagreement easy
+
+A page is for working something out with the user, not for convincing them. A well-made page is persuasive whether it is right or not, so make the weak points easy to find and to answer.
+- **Assumptions in plain sight.** What your conclusion rests on that you didn't check (how something is deployed, who calls it, what the user wants) goes in a short numbered list where the reader meets the conclusion: right under it, not at the end. One line each, so the user can answer "2 is wrong: …".
+- **A recommendation names its cost.** Next to why you recommend it: the strongest case against it, and what would make you choose differently, one line each.
+- **Say how sure each claim is.** A finding either says how it was checked (a test, a log, a run, the code at a line) or is marked as a guess.
+- **Stable names.** Everything the user may refer to has a short name that stays the same across versions: option letters (add new options at the end, never reorder), numbered assumptions and steps, IDs on findings and rows (`R1`, `T2`). In the chat, use the same names with a word of title ("B, in Redis"), so the user can answer in the same terms.
 
 ## Typography
 
@@ -37,7 +46,11 @@ Plain words, short sentences, active voice, sentence case everywhere. Numbers in
 Colour always means something, and there are three meanings:
 - **State:** `--running` (in progress), `--done`, `--waiting` (needs the user), `--failed`, each with a `-soft` background. State always comes with a word or a shape too, so it never rests on colour alone. A state is a dot with a word, not a coloured box.
 - **Action:** `--accent` is for what the reader acts on: links (`--accent-text`), the one primary button (`--on-accent` on it), a chosen option (`--accent-line` outline). `--accent-soft` is the softest wash for something chosen or hovered. Never use the accent for headings, decoration or large fills.
-- **Identity:** `--id-0-bg` / `--id-0-fg` through `--id-5` tell apart the things a page names: repos, options, lanes, actors. Give each thing one hue and keep it everywhere on the page: in the text, the diagram and the chart. `-bg` fills shapes, `-fg` colours their text and lines. Identity hues never mean good or bad.
+- **Identity:** six hues tell apart the things a page names: repos, options, lanes, actors. Give each thing one hue and keep it everywhere on the page: in the text, the diagram and the chart. Set the hue with an attribute and colour with `var(--hue-bg)` (fills) and `var(--hue-fg)` (text and lines) inside it:
+  - `data-repo="auth"` (the folder name) gives a repo the hue the app shows for it in the sidebar. Never pick a repo's hue yourself.
+  - `data-option="redis"` gives an element the hue of that `<c-decision>` option (`data-option="cache:redis"` when two questions share an option key).
+  - `data-hue="0"` to `"5"` for anything else (lanes, actors).
+  Identity hues never mean good or bad.
 
 Everything else is neutral: `--canvas` for the page, `--sunken` and `--raised` for objects, `--fill` and `--fill-2` for neutral shapes and tracks, `--line` for hairlines. Use only tokens, never hex values, so light and dark both work; `color-mix()` with tokens is fine.
 
@@ -45,7 +58,7 @@ Everything else is neutral: `--canvas` for the page, `--sunken` and `--raised` f
 
 - **One column of 760 px:** `main { max-width: 760px; margin: 0 auto; }`. The panel beside the chat is about 500 to 600 px wide, so everything must also read well at 480 px. Pages are desktop only: no phone layouts.
 - **Side by side only when the reader compares the two directly:** before and after, two options' sketches, a picture next to the three lines it explains. Use `repeat(auto-fit, minmax(240px, 1fr))` so pairs stack when the panel is narrow. Three columns only for very short items.
-- **Wide things take the full column:** code, tables, diagrams. Only code may scroll sideways.
+- **Wide things take the full column:** code, tables, diagrams. Nothing scrolls sideways except code you paste in a `<pre>`; `<c-code>` wraps long lines.
 - Use `minmax(0, 1fr)` in grids, so long words and code can't push the layout wider.
 
 ## Diagrams
@@ -73,7 +86,7 @@ Draw them as inline SVG, made for this topic.
 
 Interaction helps when time or correspondence is the content: step through a sequence with `<c-steps>` (how a request flows, how a bug happens), tie a picture to its code with `<c-linked>`, toggle two states of one picture (before and after a fix), or offer a live input for a number the reader wants to try.
 
-It hurts when it hides what the reader needs to compare (tabs between options), puts main content in accordions (`<details>` is for extras), or adds motion for its own sake (fade-ins on scroll). Everything that matters must be readable without hovering.
+It hurts when it hides what the reader needs to compare (tabs between options), puts main content in accordions (`<details>` is for extras), or adds motion for its own sake (fade-ins on scroll). Many readers never click, so every interactive part needs a useful resting state: a toggle starts on the state that makes the point, a step-through's picture reads as a whole before the first Next (later steps show faintly, and Show all lists every caption). Everything that matters must be readable without hovering.
 
 ## Accessibility
 
@@ -101,12 +114,13 @@ It hurts when it hides what the reader needs to compare (tabs between options), 
 
 ## Before calling `show_page`
 
-1. The first screen says what the page is about and what you ask.
-2. Every heading and block starts with its point; no paragraph over 3 sentences.
-3. Each idea has the form that fits it, with a visual made for the topic where it explains better.
-4. Diagrams and charts are to scale (or equal sizes), on tokens, with short labels.
-5. Every colour is state, action or identity; each named thing keeps its hue.
-6. Groups come from space; boxes only around objects.
-7. It reads at 480 and at 760 px.
-8. Each choice says what happens next; none is preselected.
-9. Nothing is said twice.
+1. The first screen says what the page is about and what you ask, and on a long page lists what follows.
+2. Read only the headings: they tell the story. Every block starts with its point; no paragraph over 3 sentences.
+3. Assumptions sit under the conclusion they support; a recommendation names what speaks against it; guesses are marked.
+4. Each idea has the form that fits it, with a visual made for the topic where it explains better.
+5. Diagrams and charts are to scale (or equal sizes), on tokens, with short labels.
+6. Every colour is state, action or identity; each named thing keeps its hue (`data-repo`, `data-option`).
+7. Groups come from space; boxes only around objects.
+8. It reads at 480 and at 760 px, and without clicking anything.
+9. Each choice says what happens next; none is preselected.
+10. Nothing is said twice.
