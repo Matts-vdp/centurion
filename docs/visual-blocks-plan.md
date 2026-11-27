@@ -169,7 +169,7 @@ Today `ui/src/Mermaid.tsx` renders with `theme: 'base'` and fills `themeVariable
 
 - **In the Page panel:** a **Save as HTML** button next to *Open in a browser tab*. It downloads the version shown (current or an earlier one from the version menu) through `GET /api/agents/:id/page/export?path=…&version=…` (`Content-Disposition: attachment`, the page's file name). The route goes in the route table with its docs.
 - **For agents:** `export_page({ path, to, overwrite? })` in the `display` server writes the standalone copy to `to`, which must be an `.html` path inside one of the agent's roots (`resolveInside`) and outside `.centurion/pages/`. It refuses an existing file unless `overwrite`, and returns the size and the bake's warnings (excerpts it could not read). This is how an agent commits a plan page for others, for example to `docs/`.
-- **Answers:** the copy carries the answers given so far, so a kept decision page shows what was chosen; the kit's *Copy answers* bar stays for readers who answer in the copy. Notes, chips and versions are Centurion-only and are left out.
+- **Answers:** the page is exported as it is. The copy carries the answers given so far as current choices, still changeable (not turned into settled lines), and the kit's *Copy answers* bar stays for readers who answer in the copy. Notes, chips and versions are Centurion-only and are left out.
 - **Independent of steps 0–8:** it works on today's pages; step 8 extends the bake to `<c-visual>` (3.8).
 
 ## 4. Steps
@@ -187,7 +187,7 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 | 6 | **`Steps` and `Linked`** as shared components | todo |
 | 7 | **HTML blocks** (3.6) | todo |
 | 8 | **Pages on the shared components** (3.8), the bake included | todo |
-| 9 | **Mermaid in the app's style** (3.9): mockup, `themeCSS`, tone classes, ELK tried. Independent; can go any time | todo |
+| 9 | **Mermaid in the app's style** (3.9): mockup, `themeCSS`, tone classes, ELK tried. Independent; can go any time | todo (the user takes this one) |
 | 10 | **Export a page** (3.10): the route, Save as HTML in the panel, `export_page`. Independent; can go any time | todo |
 
 ## 5. Risks
@@ -204,7 +204,8 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 
 1. Stray text in a correction message is dropped (3.2).
 2. Inline `Ask` is for chats; experts use `ask_user` (3.5).
+3. An exported page keeps its answers changeable (3.10).
 
 ## 7. Open questions
 
-1. Should an exported decision page show the chosen answers as settled (no inputs), or keep them as answers a reader can change?
+None at the moment.
