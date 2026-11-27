@@ -36,6 +36,7 @@ Status: steps 1 (the Stop hook works) and 10 (exporting a page) done; the other 
 | Free-form drawing | **HTML blocks** (` ```html id=… `) in a sandboxed frame, as an escape hatch. SVG drawing goes through them; there is no separate `Sketch` element. | Pages already have the sandbox, the kit, the theme tokens and the layout report, so this is a small step. The risk is the agent reaching for HTML first; guard rails in 3.6. |
 | Guidance | **A guide tool, `visual_guide`,** with about 200 tokens always in context. `page_guide` becomes part of it. | An agent that only writes text doesn't carry 1,900 tokens of markup rules, and the guide can be richer than a tool description (patterns for replies too). `page_guide` already proves the approach. |
 | Mermaid's look | **Styled to match the app:** our own CSS on top of the theme variables, plus tone classes agents can use. | The default Mermaid look doesn't fit `ui-design.md`; theme variables alone only change colours. |
+| Mermaid on pages | **Yes, drawn by the app:** the page holds the source, the bridge asks the app to draw it, and the SVG goes back into the page; exports carry the drawn SVG. | Hand-drawn SVG for sequences, states and data models is a lot of output and agents place boxes badly. Drawing in the app keeps Mermaid (about 2 MB) out of pages and their copies, and gives pages the same look as replies. |
 | Keeping a page | **Export as a standalone HTML file**, from the Page panel and with an agent tool, built on `bakePage`. | `bakePage` exists but nothing offers it: a page worked out with the user can't be committed or shared without Centurion. |
 | Visual blocks in `.md` files (findings, the Files panel) | **Out of scope for now.** | Files are read by other programs; the current rule keeps markup out of them. |
 
@@ -161,7 +162,7 @@ Today `ui/src/Mermaid.tsx` renders with `theme: 'base'` and fills `themeVariable
 - **Mockup first:** `docs/mockups/mermaid-styles.html` with the same diagrams before and after, in light and dark, to pick the look before building it. `ui-design.md` gets a Mermaid section.
 - **Guide:** the components reference (3.7) names the tone classes and says which diagram kinds draw well.
 - The CSS keys on Mermaid's internal class names, which can change between versions; the mockup doubles as a check after a Mermaid upgrade.
-- Mermaid on pages and in HTML blocks is not part of this: it would mean inlining Mermaid (about 2 MB) into standalone copies. Revisit if agents ask for it.
+- Mermaid on pages is step 11 (3.11), drawn by the app rather than inlined into the page. Mermaid inside HTML blocks is not planned.
 
 ### 3.10 Exporting a page
 
@@ -173,6 +174,17 @@ Today `ui/src/Mermaid.tsx` renders with `theme: 'base'` and fills `themeVariable
 - **Where the answers come from:** the panel's frame is sandboxed without storage, so only the browser holds a page's answers. The panel reports them to the manager (`POST .../page/answers`: after each change, when it opens a page that has some, and just before **Save as HTML**), which keeps them in memory per file. Both exports read them there, so `export_page` knows none after a restart until a panel has shown the page again, and its result says so. They are not stored in the state file and never reach the agent as a message.
 - **How the copy carries them:** the bake writes them as data (`<script type="application/json" data-c-answers>`, before `kit.js`), and the kit starts from it. What a reader's browser kept wins on reload only if it was kept from the same answers, so a newer export saved over an old one shows its own. An earlier version is exported without answers.
 - **Independent of steps 0–8:** it works on today's pages; step 8 extends the bake to `<c-visual>` (3.8).
+
+### 3.11 Mermaid on pages
+
+Pages have no Mermaid today, so agents draw sequences, state machines and larger flows by hand in SVG. Inlining Mermaid into every page (and every standalone copy) costs about 2 MB, and the panel can't load it as a linked file (the frame is sandboxed with an opaque origin, `docs/pages-research.md` 5.4). So the app draws, and the page only holds the source.
+
+- **In the page:** `<pre class="mermaid">` with the diagram's source (the same syntax as a ` ```mermaid ` block in a reply). `kit.js` finds them, shows a quiet placeholder of the right width, and asks the host through the bridge to draw each one.
+- **In the panel:** `PagePanel` hands the source to the app's Mermaid module (`ui/src/Mermaid.tsx`, lazy loaded, `securityLevel: 'strict'`, with the theme and the styling of step 9) and posts the SVG back; the kit puts it in place and redraws when the theme changes. A diagram that fails to parse shows its source as a code block with the error, as in replies. `show_page`'s layout check waits until the page's diagrams are drawn, so it measures the real page.
+- **Opened in a browser tab** (the pages origin, no app to draw): the page shows the SVG the panel drew last for that source, kept by the manager in memory like the answers in 3.10, else the source as a code block.
+- **Export:** the copy carries the drawn SVGs as static markup, in a light and a dark version that switch with the reader's colour scheme, so it needs no Mermaid either. The panel reports the SVGs with the answers before **Save as HTML**. `export_page` uses the SVGs the manager knows; diagrams it doesn't know stay as source, and its result says so (open the page once to draw them).
+- **The guide** (`visual_guide` with `target: "page"`): Mermaid where layout is the hard part (sequences, states, data models, flows with more than about 8 nodes or loops). Hand-drawn SVG or components stay for small comparison sketches, such as the decision pattern's same nodes in the same place for each option. `pagecheck` reports a `<pre class="mermaid">` it can't parse the first line of (an unknown diagram type).
+- **Depends on step 9**, so it reuses the styled Mermaid; independent of the other steps. It touches `kit.js`, `bridge.js`, `PagePanel.tsx`, `pageStore.ts`, the bake and the page guide.
 
 ## 4. Steps
 
@@ -191,6 +203,7 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 | 8 | **Pages on the shared components** (3.8), the bake included | todo |
 | 9 | **Mermaid in the app's style** (3.9): mockup, `themeCSS`, tone classes, ELK tried. Independent; can go any time | todo (the user takes this one) |
 | 10 | **Export a page** (3.10): the route, Save as HTML in the panel, `export_page`. Independent; can go any time | done: `GET .../page/export`, the panel's button (below 480 px its title bar takes two rows to fit it) and `export_page`; answers reported to the manager and written into the copy, still changeable |
+| 11 | **Mermaid on pages** (3.11): drawn by the app through the bridge, kept for tabs and exports, the guide. After step 9 | todo |
 
 ## 5. Risks
 
