@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { AgentRecord, Plan, QuestionSet, ScheduledTask, StateFile } from './types.js';
+import type { Answer } from './answers.js';
+import type { AgentRecord, Plan, QuestionSet, ScheduledTask, StateFile, UserQuestion } from './types.js';
 
 /** The state file format this version writes. Bump it with a migration in `MIGRATIONS` when the format changes. */
 export const STATE_VERSION = 2;
@@ -11,8 +12,23 @@ const MIGRATIONS: Record<number, (data: any) => any> = { 1: (data) => ({ ...data
 /** A state file this version can't use (written by a newer Centurion, or unreadable). */
 export class StateError extends Error {}
 
+type LegacyAnswer = Pick<Answer, 'choices'> & Partial<Pick<Answer, 'remarks'>> & { text: string; at: string };
+type DiskQuestion = Omit<UserQuestion, 'answer'> & { answer?: UserQuestion['answer'] | LegacyAnswer };
+type DiskState = Omit<StateFile, 'questionSets'> & {
+  questionSets?: (Omit<QuestionSet, 'questions'> & { questions: DiskQuestion[] })[];
+};
+
+function readQuestion({ answer, ...question }: DiskQuestion): UserQuestion {
+  if (!answer) return question;
+  if ('text' in answer) {
+    const { choices, remarks = {}, text, at } = answer;
+    return { ...question, answer: { choices, other: text.trim() || null, remarks, at } };
+  }
+  return { ...question, answer };
+}
+
 /** Brings an older state file up to `STATE_VERSION`; refuses a newer one rather than overwriting it later. */
-function migrate(file: string, data: any): StateFile {
+function migrate(file: string, data: any): DiskState {
   let version = typeof data?.version === 'number' ? data.version : 1;
   if (version > STATE_VERSION) {
     throw new StateError(
@@ -26,7 +42,7 @@ function migrate(file: string, data: any): StateFile {
     data = step(data);
     version += 1;
   }
-  return { ...data, version } as StateFile;
+  return { ...data, version } as DiskState;
 }
 
 export type State = { agents: AgentRecord[]; plans: Plan[]; questionSets: QuestionSet[]; schedules: ScheduledTask[]; schedulesPaused: boolean };
@@ -56,7 +72,8 @@ export class StateStore {
       activeModel: rec.activeModel ?? null,
       activeEffort: rec.activeEffort ?? null,
     }));
-    return { agents, plans: data.plans ?? [], questionSets: data.questionSets ?? [], schedules: data.schedules ?? [], schedulesPaused: data.schedulesPaused ?? false };
+    const questionSets = (data.questionSets ?? []).map((set) => ({ ...set, questions: set.questions.map(readQuestion) }));
+    return { agents, plans: data.plans ?? [], questionSets, schedules: data.schedules ?? [], schedulesPaused: data.schedulesPaused ?? false };
   }
 
   /** Schedule a save; `getState` is read when the write actually happens. */

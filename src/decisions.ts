@@ -1,6 +1,7 @@
 // Pure helpers for track plans and question sets: validation and the messages the user's decisions
 // turn into. The Manager owns the state and calls these.
-import type { Answer, EffortLevel, LaterRound, Plan, QuestionOption, QuestionSet, Track, TrackTarget, UserQuestion } from './types.js';
+import { answerRemarks, formatAnswer, type Answer } from './answers.js';
+import type { EffortLevel, LaterRound, Plan, QuestionOption, QuestionSet, Track, TrackTarget, UserQuestion } from './types.js';
 import type { VisualAsk } from './visual.js';
 
 export type ProposeInput = {
@@ -101,17 +102,9 @@ export function inlineQuestions(asks: VisualAsk[]): AskInput {
   };
 }
 
-export type AnswerInput = { questionId: string; choices?: string[]; text?: string; remarks?: Record<string, string> };
+export type AnswerInput = Partial<Answer> & { questionId: string; text?: string };
 export type CorrectionInput = { questionId: string; text: string };
 export type QuestionSetAnswers = { setId: string; answers: AnswerInput[]; corrections?: CorrectionInput[] };
-
-/** Only selected choices contribute remarks, in choice order. */
-export function answerRemarks(choices: string[], input: Record<string, string> = {}): Record<string, string> {
-  return Object.fromEntries(choices.flatMap((key) => {
-    const remark = Object.hasOwn(input, key) ? input[key].trim() : '';
-    return remark ? [[key, remark]] : [];
-  }));
-}
 
 /** Store the answers and corrections; returns the message for the orchestrator. */
 export function applyAnswers(set: QuestionSet, answers: AnswerInput[], corrections: CorrectionInput[]): string {
@@ -122,11 +115,13 @@ export function applyAnswers(set: QuestionSet, answers: AnswerInput[], correctio
     if (!q) throw new Error(`Unknown question "${a.questionId}"`);
     const options = [...new Set(a.choices ?? [])].flatMap((c) => q.options.find((o) => (o.key ?? o.label) === c) ?? []);
     const choices = options.map((o) => o.key ?? o.label);
-    const text = (a.text ?? '').trim();
-    if (choices.length === 0 && !text) throw new Error(`The answer to "${a.questionId}" is empty`);
-    if (q.kind === 'single' && choices.length > 1) throw new Error(`"${a.questionId}" takes one choice`);
-    const remarks = answerRemarks(choices, a.remarks);
-    return { q, options, choices, text, remarks };
+    const other = (a.other === undefined ? a.text : a.other)?.trim() || null;
+    if (choices.length === 0 && !other) throw new Error(`The answer to "${a.questionId}" is empty`);
+    if (q.kind === 'single' && choices.length + Number(a.other !== undefined && !!other) > 1) {
+      throw new Error(`"${a.questionId}" takes one choice`);
+    }
+    const answer: Answer = { choices, other, remarks: answerRemarks(choices, a.remarks) };
+    return { q, options, answer };
   });
   const corrected = corrections.map((c) => {
     const r = set.resolved.find((x) => x.id === c.questionId);
@@ -134,15 +129,12 @@ export function applyAnswers(set: QuestionSet, answers: AnswerInput[], correctio
     if (!c.text.trim()) throw new Error(`The correction to "${c.questionId}" is empty`);
     return { r, text: c.text.trim() };
   });
-  for (const { q, options, choices, text, remarks } of prepared) {
+  for (const { q, options, answer } of prepared) {
     const changed = q.answer !== undefined;
-    q.answer = { choices, text, ...(Object.keys(remarks).length ? { remarks } : {}), at } satisfies Answer;
-    const labels = options.map((o) => o.key ? `${o.label} (choice key "${o.key}")` : o.label);
-    lines.push(`- ${q.id}${changed ? ' (changed)' : ''}: ${q.question}`, `  Answer: ${[...labels, text].filter(Boolean).join('; ')}`);
-    for (const option of options) {
-      const key = option.key ?? option.label;
-      if (Object.hasOwn(remarks, key)) lines.push(`  Remark on ${option.label}: “${remarks[key].replace(/\s+/g, ' ')}”`);
-    }
+    q.answer = { ...answer, at };
+    lines.push(formatAnswer(q.id, q.question, {
+      ...answer, choices: options.map((option) => ({ key: option.key, title: option.label })),
+    }, changed));
   }
   if (corrected.length) {
     lines.push('', 'Corrections to your answers:');

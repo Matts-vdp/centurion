@@ -3,7 +3,8 @@ import { EventEmitter } from 'node:events';
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { bakePage, wrapVisuals, type BakeResult, type PageAnswer } from './bake.js';
+import type { PageAnswer } from './answers.js';
+import { bakePage, wrapVisuals, type BakeResult } from './bake.js';
 import { FileError, isInside, resolveInside, toPosix } from './confine.js';
 import { mapPageDiagrams, type PageDiagram } from './pagemermaid.js';
 
@@ -19,7 +20,6 @@ import { mapPageDiagrams, type PageDiagram } from './pagemermaid.js';
  *   the answers the panel last reported for it.
  */
 
-export type { PageAnswer } from './bake.js';
 
 /** The largest page `show_page` accepts and the server serves. */
 export const MAX_PAGE_BYTES = 600 * 1024;

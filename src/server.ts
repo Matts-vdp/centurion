@@ -14,7 +14,8 @@ import { commitFileDiff, DIFF_SIDES, diffSideText, fileDiff, gitBranches, gitCom
 import { conflictFile } from './gitconflict.js';
 import { APPLY_ACTIONS, applyPartial, cancelNetwork, commit, createBranch, deleteBranch, discardPaths, finishOperation, gitEvents, GitError, mergeBranch, preparedMergeMessage, rebaseBranch, rebaseSafety, remoteAction, resolveConflict, resolveSimpleConflicts, stagePaths, switchBranch, undoCommit, unstagePaths, updateFromDefault, type ApplyAction } from './gitwrite.js';
 import { isInside } from './confine.js';
-import { currentVersion, exportPage, listVersions, servePage, versionFile, type LayoutIssue, type LayoutMeasure, type PageAnswer } from './pages.js';
+import { currentVersion, exportPage, listVersions, servePage, versionFile, type LayoutIssue, type LayoutMeasure } from './pages.js';
+import type { PageAnswer } from './answers.js';
 import { isPageDiagramKey } from './pagemermaid.js';
 import { EFFORT_LEVELS, IMAGE_TYPES, type EffortLevel, type ImageData, type PermissionDecision } from './types.js';
 import { preview } from './cron.js';
@@ -287,8 +288,8 @@ export const routes: Route[] = [
     method: 'POST',
     path: '/api/questions/:id/answer',
     summary: 'Answers a question set',
-    body: '`{ answers: [{ questionId, choices?, text? }], corrections?: [{ questionId, text }] }`',
-    result: 'The question set',
+    body: '`{ answers: [{ questionId, choices?, other?: string | null, remarks?, text? }], corrections?: [{ questionId, text }] }`. `remarks` maps selected choice keys to text. Legacy `text` is accepted as `other`.',
+    result: 'The question set, with answers shaped as `{ choices, other, remarks, at }`',
     handler: ({ manager, params, body }) => manager.answerQuestions(params.id, answersOf(body.answers), correctionsOf(body.corrections)),
   },
   {
@@ -378,7 +379,7 @@ export const routes: Route[] = [
     path: '/api/agents/:id/page/answers',
     summary: 'The answers a page panel shows on a page, replacing the ones reported before. They go into standalone copies (`GET .../page/export`, the `export_page` tool), not to the agent as a message. Kept in memory until the manager stops',
     query: '`path` (as `GET .../page`)',
-    body: '`{ answers: [{ key, question, choices?: [{ key, title }], other?: string | null, remarks?: { [optionKey]: string }, text? }] }` (`text`: a page widget’s answer); `[]` forgets them',
+    body: '`{ answers: [{ key, question, choices?: [{ key, title }], other?: string | null, remarks?: { [optionKey]: string } }] }` for choices and Other, or `{ key, question, text }` for each page widget answer. `[]` forgets them',
     result: '`{ kept }`: how many answers are kept for the page',
     handler: async (ctx) => {
       const { file } = await pageFile(ctx);
@@ -770,8 +771,8 @@ export const routes: Route[] = [
     path: '/api/agents/:id/messages',
     summary: "Queues one user message with any submitted question-set answers. Open sets without submitted answers are set aside (status `chat`)",
     body:
-      "`{ text, images?, notify?, answers?: [{ setId, answers: [{ questionId, choices?, text? }], corrections?: [{ questionId, text }] }] }`. " +
-      "`images`: up to 10 of `{ mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp', data }` (base64, at most 5 MB each). `text` may be empty when there are images or submitted answers.",
+      "`{ text, images?, notify?, answers?: [{ setId, answers: [{ questionId, choices?, other?: string | null, remarks?, text? }], corrections?: [{ questionId, text }] }] }`. " +
+      "`remarks` maps selected choice keys to text. Legacy answer `text` is accepted as `other`. `images`: up to 10 of `{ mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp', data }` (base64, at most 5 MB each). `text` may be empty when there are images or submitted answers.",
     result: 'The queued message',
     maxBody: MAX_MESSAGE_BODY,
     handler: ({ manager, params, body }) => {
@@ -909,7 +910,7 @@ export const SSE_EVENTS: { name: string; data: string }[] = [
     data: '`{ agentId, message }`: an SDK message (assistant, user, result, and system init, permission_denied, compact_boundary, api_retry, task_started, task_progress, task_notification)',
   },
   { name: 'plan', data: 'A track plan that was created or changed (all plans follow each snapshot)' },
-  { name: 'questions', data: 'A question set that was created or changed (all sets follow each snapshot)' },
+  { name: 'questions', data: 'A question set that was created or changed (all sets follow each snapshot). Each user answer is `{ choices, other: string | null, remarks, at }`' },
   { name: 'permission', data: 'A permission request that was opened or answered (all requests follow each snapshot)' },
   {
     name: 'btw',
@@ -1144,12 +1145,19 @@ function list(value: unknown, field: string): Record<string, any>[] {
 }
 
 function answersOf(value: unknown): AnswerInput[] {
-  return list(value, 'answers').map((answer) => ({
-    questionId: str(answer.questionId, 'questionId'),
-    choices: answer.choices === undefined ? [] : strings(answer.choices, 'choices'),
-    text: typeof answer.text === 'string' ? cutAnswer(answer.text) : '',
-    remarks: checkedRemarks(answer.remarks),
-  }));
+  return list(value, 'answers').map((answer) => {
+    const { other } = answer;
+    if (other !== undefined && other !== null && typeof other !== 'string') {
+      throw new HttpError(400, '"other" must be text or null');
+    }
+    return {
+      questionId: str(answer.questionId, 'questionId'),
+      choices: answer.choices === undefined ? [] : strings(answer.choices, 'choices'),
+      other: typeof other === 'string' ? cutAnswer(other) : other,
+      text: typeof answer.text === 'string' ? cutAnswer(answer.text) : undefined,
+      remarks: checkedRemarks(answer.remarks),
+    };
+  });
 }
 
 function correctionsOf(value: unknown): CorrectionInput[] {

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { answerRemarks, type AnswerInput, type CorrectionInput, type QuestionSetAnswers } from '../../src/decisions';
+import { answerRemarks, type Answer } from '../../src/answers';
+import type { AnswerInput, CorrectionInput, QuestionSetAnswers } from '../../src/decisions';
 import type { VisualEvent, VisualQuestionState } from '../../src/visualrender';
 import type { QuestionSet } from './api';
 import { store, useManager } from './store';
@@ -100,8 +101,8 @@ export function inlineQuestionState(set: QuestionSet | undefined, state: Drafts,
   const draft = getDraft(state, key);
   if (draft && isEditing(set, draft)) return { ...draft, other: draft.other ?? !!draft.text, mode: 'open' };
   const sent = state.submitted?.before === set ? state.submitted.answers.find((answer) => answer.questionId === key) : undefined;
-  if (sent) return { choices: sent.choices ?? [], text: sent.text ?? '', other: !!sent.text, remarks: sent.remarks, mode: 'answered' };
-  if (question.answer) return { ...question.answer, other: !!question.answer.text, mode: 'answered' };
+  const answer = sent ?? question.answer;
+  if (answer) return { choices: answer.choices ?? [], text: answer.other ?? '', other: answer.other != null, remarks: answer.remarks, mode: 'answered' };
   if (set.status === 'chat') return { ...emptyDraft, mode: 'chat' };
   return { ...(draft ?? emptyDraft), other: draft?.other ?? !!draft?.text, mode: 'open' };
 }
@@ -125,19 +126,19 @@ export function answerChip(set: QuestionSet, source: Drafts): AnswerChip | undef
   for (const q of set.questions) {
     const draft = getDraft(source, q.id);
     if (!draft) continue;
-    const text = draft.other === false ? '' : draft.text.trim();
+    const other = draft.other === false ? null : draft.text.trim() || null;
     const remarks = answerRemarks(draft.choices, draft.remarks);
-    if (!draft.choices.length && !text) continue;
+    if (!draft.choices.length && !other) continue;
     if (q.answer) {
       if (!isEditing(set, draft)) continue;
       const sameChoices = draft.choices.length === q.answer.choices.length && q.answer.choices.every((choice, i) => choice === draft.choices[i]);
       const oldRemarks = answerRemarks(q.answer.choices, q.answer.remarks);
       const sameRemarks = Object.keys(remarks).length === Object.keys(oldRemarks).length
         && Object.keys(remarks).every((key) => Object.hasOwn(oldRemarks, key) && oldRemarks[key] === remarks[key]);
-      if (sameChoices && text === q.answer.text && sameRemarks) continue;
+      if (sameChoices && other === q.answer.other && sameRemarks) continue;
       changed += 1;
     }
-    answers.push({ questionId: q.id, choices: draft.choices, text, remarks });
+    answers.push({ questionId: q.id, choices: draft.choices, other, remarks } satisfies Answer & { questionId: string });
   }
   const corrections = set.resolved.flatMap((q) => {
     const text = Object.hasOwn(source.corrections, q.id) ? source.corrections[q.id].trim() : '';

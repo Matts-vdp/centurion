@@ -11,6 +11,9 @@ const { MAX_HTML_BLOCK_BYTES } = await import('../src/pagecheck-text.ts');
 const { Manager } = await import('../src/manager.ts');
 const { managerTools } = await import('../src/tools.ts');
 const { routes } = await import('../src/server.ts');
+const { formatAnswer } = await import('../src/answers.ts');
+const { applyAnswers } = await import('../src/decisions.ts');
+const { StateStore } = await import('../src/state.ts');
 
 const strict = (m) => parseVisual(m).errors.map((e) => e.message);
 const lenient = (m) => parseVisual(m, { lenient: true });
@@ -322,6 +325,45 @@ test('a successful turn opens one persisted question set from its checked reply 
   assert.deepEqual(questionSets[0].questions[0].answer.choices, ['lint', 'types']);
 });
 
+test('question sets and page input format choices, Other and remarks the same way', async (t) => {
+  const previousLocation = globalThis.location;
+  globalThis.location = { search: '' };
+  t.after(() => { globalThis.location = previousLocation; });
+  const { formatPageInput } = await import('../ui/src/pageStore.ts');
+
+  const q = { id: 'where', question: 'Where?', kind: 'multi', options: [{ key: 'local', label: 'Local' }] };
+  const set = { id: 'set', title: 'Decision', questions: [q], resolved: [], status: 'open' };
+  const answer = { choices: ['local'], other: ' Also\n staging ', remarks: { local: ' Use dev  first ', unselected: 'Ignored' } };
+  const message = applyAnswers(set, [{ questionId: q.id, ...answer }], []);
+  assert.deepEqual({ ...q.answer, at: undefined }, {
+    choices: ['local'], other: 'Also\n staging', remarks: { local: 'Use dev  first' }, at: undefined,
+  });
+  const pageAnswer = { key: q.id, question: q.question, ...answer, choices: [{ key: 'local', title: 'Local' }] };
+  const formatted = formatAnswer(q.id, q.question, pageAnswer);
+  assert.equal(formatted, '- where: Where?\n  Answer: Local (choice key "local"); Other: “Also staging”\n  Remark on Local: “Use dev first”');
+  assert.equal(message.split('\n').slice(1).join('\n'), formatted);
+  assert.equal(formatPageInput({ path: 'test.html', notes: [], answers: [pageAnswer], sent: {} }, dir).split('\n').slice(2).join('\n'), formatted);
+  assert.match(applyAnswers(set, [{ questionId: q.id, choices: [], other: 'Staging' }], []), /^- where \(changed\): Where\?/m);
+});
+
+test('existing question-set text answers load as Other with their original choices and time', () => {
+  const file = path.join(dir, 'legacy-answers.json');
+  const at = '2026-01-01T00:00:00.000Z';
+  const questions = [
+    { id: 'a', answer: { choices: [], text: 'Staging', at } },
+    { id: 'b', answer: { choices: ['local'], text: '', remarks: { local: 'Use dev' }, at } },
+    { id: 'c', answer: { choices: [], other: 'Hosted', remarks: {}, at } },
+    { id: 'd' },
+  ];
+  writeFileSync(file, JSON.stringify({ version: 2, questionSets: [{ questions }] }));
+  assert.deepEqual(new StateStore(file).load().questionSets[0].questions.map((q) => q.answer), [
+    { choices: [], other: 'Staging', remarks: {}, at },
+    { choices: ['local'], other: null, remarks: { local: 'Use dev' }, at },
+    questions[2].answer,
+    undefined,
+  ]);
+});
+
 test('the messages route validates all sets before queuing one message and keeps partial sets open', () => {
   const stateFile = path.join(dir, 'composer-question-state.json');
   const manager = new Manager({ stateFile, orchestratorFolder: dir, schedules: false, idleMinutes: 0 });
@@ -345,6 +387,8 @@ test('the messages route validates all sets before queuing one message and keeps
       [second([{ questionId: 'missing', text: 'Yes' }]), /Unknown question/],
       [second([{ questionId: 'pick', text: ' ' }]), /is empty/],
       [second([{ questionId: 'pick', choices: ['A', 'B'] }]), /takes one choice/],
+      [second([{ questionId: 'pick', choices: ['A'], other: 'C' }]), /takes one choice/],
+      [second([{ questionId: 'pick', other: true }]), /must be text or null/],
       [{ ...first, setId: foreign.id }, /belongs to another agent/],
       [first, /Duplicate question set/],
     ]) {
@@ -356,13 +400,14 @@ test('the messages route validates all sets before queuing one message and keeps
 
     const context = 'Hello\n\nabout: Option A\n\n[Page example.html]';
     const message = send({ text: context, answers: [first, {
-      ...second([{ questionId: 'pick', choices: ['B'] }]), corrections: [{ questionId: 'old', text: 'Today' }],
+      ...second([{ questionId: 'pick', choices: ['B'], remarks: { B: 'x'.repeat(4001), A: 'Unselected' } }]), corrections: [{ questionId: 'old', text: 'Today' }],
     }] });
     assert.deepEqual(chat.queue, [message]);
     assert.ok(message.text.startsWith(`${context}\n\nAnswers to "Partial"`));
     assert.match(message.text, /Answers to "Complete"[\s\S]*Correction: Today/);
     assert.deepEqual([partial.status, complete.status, aside.status, foreign.status], ['open', 'answered', 'chat', 'open']);
     assert.equal(complete.resolved[0].correction.text, 'Today');
+    assert.deepEqual(complete.questions[0].answer.remarks, { B: 'x'.repeat(4000) });
 
     const change = send({ text: '', answers: [{ setId: partial.id, answers: [{ questionId: 'pick', choices: ['B'] }] }] });
     assert.equal(chat.queue.length, 2);

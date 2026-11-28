@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { formatAnswer, type PageAnswer } from '../../src/answers';
 import { api, apiFile } from './api';
 import { renderMermaid, type DiagramTheme } from './Mermaid';
 
@@ -118,16 +119,6 @@ export function usePagePanel(pane: number): PagePanelState {
 
 /** A note from the bridge (kit/bridge.js). */
 export type PageNote = { n: number; kind: 'element' | 'text'; section: string; label?: string; quote?: string; selector: string; line?: number; text: string };
-/** A decision's answer, or a page widget's (`text`). */
-export type PageAnswer = {
-  key: string;
-  question: string;
-  choices?: { key: string; title: string }[];
-  other?: string | null;
-  remarks?: Record<string, string>;
-  text?: string;
-};
-
 /** A question on the page, as the bridge reports it when the page is ready. */
 export type PageQuestion = { key: string; question: string };
 
@@ -269,14 +260,7 @@ function quoteText(s: string): string {
 }
 
 function answerLine(a: PageAnswer): string {
-  if (a.text !== undefined) return `- ${a.question || a.key}: ${quoteText(a.text)}`;
-  const picks = (a.choices ?? []).map((c) => `${c.title} (${c.key})`);
-  if (a.other) picks.push(`Other: “${quoteText(a.other)}”`);
-  const lines = [`- ${a.question || a.key} [${a.key}]: ${picks.join(', ') || 'no choice'}`];
-  for (const [option, remark] of Object.entries(a.remarks ?? {})) {
-    if (remark.trim()) lines.push(`  Remark on ${option}: “${quoteText(remark)}”`);
-  }
-  return lines.join('\n');
+  return formatAnswer(a.key, a.question, a.text === undefined ? a : { choices: [], other: a.text, remarks: {} });
 }
 
 function noteLine(n: PageNote, i: number): string {

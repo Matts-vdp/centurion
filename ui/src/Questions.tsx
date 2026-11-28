@@ -106,7 +106,7 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
           const draft = getDraft(drafts, q.id);
           const answer = q.answer;
           return answer && !isEditing(set, draft) ? (
-            <AnsweredQuestion key={q.id} q={q} onChange={() => setQuestionDraft(setId, q.id, { choices: answer.choices, text: answer.text, editing: true })} />
+            <AnsweredQuestion key={q.id} q={q} onChange={() => setQuestionDraft(setId, q.id, { choices: answer.choices, text: answer.other ?? '', other: answer.other !== null, remarks: answer.remarks, editing: true })} />
           ) : (
             <OpenQuestion
               key={q.id}
@@ -300,7 +300,7 @@ function OpenQuestion({
 }
 
 function AnsweredQuestion({ q, onChange }: { q: UserQuestion; onChange: () => void }) {
-  const answer = [...(q.answer?.choices ?? []), q.answer?.text ?? ''].filter(Boolean).join('; ');
+  const answer = [...(q.answer?.choices ?? []), q.answer?.other ?? ''].filter(Boolean).join('; ');
   return (
     <div className="question answered">
       <span className="answered-check">
