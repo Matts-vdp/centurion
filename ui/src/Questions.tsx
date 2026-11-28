@@ -1,12 +1,12 @@
-import { useEffect, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import { commands, type AgentRecord, type AnswerPayload, type QuestionSet, type UserQuestion } from './api';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { commands, type AgentRecord, type UserQuestion } from './api';
 import { expertStatus } from './Delegation';
 import { ChatIcon, CheckIcon, Chevron, OpenIcon } from './icons';
 import { AgentMark } from './Mark';
 import { agentState, clock, folderName } from './status';
 import { lastSeen, store, useManager } from './store';
 import { continueList, indentList } from './listInput';
-import type { VisualEvent, VisualQuestionState } from '../../src/visualrender';
+import { answerChip, emptyDraft, getDraft, isEditing, sendAnswerChips, setCorrection, setQuestionDraft, useAnswerSends, useQuestionDrafts, type Draft } from './questionDrafts';
 
 type Props = {
   setId: string;
@@ -17,106 +17,14 @@ type Props = {
   run: (a: () => Promise<unknown>) => Promise<void>;
 };
 
-type Draft = { choices: string[]; text: string };
-
-const emptyDraft: Draft = { choices: [], text: '' };
-const isReady = (d: Draft | undefined): d is Draft => !!d && (d.choices.length > 0 || d.text.trim() !== '');
-
-type InlineDraft = Draft & { editing?: QuestionSet['status'] };
-const inlineDrafts = new Map<string, Record<string, InlineDraft>>();
-const inlineListeners = new Set<() => void>();
-const noDrafts: Record<string, InlineDraft> = {};
-
-function readInline(id?: string): Record<string, InlineDraft> {
-  if (!id) return noDrafts;
-  if (!inlineDrafts.has(id)) inlineDrafts.set(id, readDrafts(id).drafts);
-  return inlineDrafts.get(id)!;
-}
-
-function saveInline(id: string, drafts: Record<string, InlineDraft>): void {
-  inlineDrafts.set(id, drafts);
-  writeDrafts(id, drafts, {});
-  for (const listener of inlineListeners) listener();
-}
-
-function subscribeInline(fn: () => void) {
-  inlineListeners.add(fn);
-  return () => inlineListeners.delete(fn);
-}
-
-export function useInlineDrafts(id?: string) {
-  return useSyncExternalStore(subscribeInline, () => readInline(id));
-}
-
-export function inlineQuestionState(set: QuestionSet | undefined, drafts: Record<string, InlineDraft>, key: string): VisualQuestionState | undefined {
-  const q = set?.questions.find((q) => q.id === key);
-  if (!set || !q || set.status === 'dropped') return;
-  const draft = Object.hasOwn(drafts, key) ? drafts[key] : undefined;
-  if (draft?.editing === set.status) return { ...draft, mode: 'open' };
-  if (q.answer) return { ...q.answer, mode: 'answered' };
-  if (set.status === 'chat') return { ...emptyDraft, mode: 'chat' };
-  return { ...(draft ?? emptyDraft), mode: 'open' };
-}
-
-export function editInlineQuestion(set: QuestionSet, event: Extract<VisualEvent, { type: 'answer' | 'edit-answer' }>): void {
-  const drafts = readInline(set.id);
-  const current = inlineQuestionState(set, drafts, event.key);
-  if (!current) return;
-  if (event.type === 'edit-answer') {
-    const saved = Object.hasOwn(drafts, event.key) ? drafts[event.key] : current;
-    saveInline(set.id, { ...drafts, [event.key]: { choices: saved.choices, text: saved.text, editing: set.status } });
-  } else if (current.mode === 'open') {
-    saveInline(set.id, { ...drafts, [event.key]: { choices: event.choices, text: event.text, editing: drafts[event.key]?.editing } });
-  }
-}
-
-/** One Send action for all the questions placed through a reply. */
-export function InlineQuestionSend({ set, run }: { set: QuestionSet; run: Props['run'] }) {
-  const drafts = useInlineDrafts(set.id);
-  const [busy, setBusy] = useState(false);
-  const questions = set.questions.filter((q) => inlineQuestionState(set, drafts, q.id)?.mode === 'open');
-  const answers = questions.flatMap((q): AnswerPayload[] => {
-    const d = Object.hasOwn(drafts, q.id) ? drafts[q.id] : undefined;
-    return isReady(d) ? [{ questionId: q.id, choices: d.choices, text: d.text.trim() }] : [];
-  });
-  if (!questions.length) return null;
-
-  const send = async () => {
-    setBusy(true);
-    await run(async () => {
-      const updated = await commands.answerQuestions(set.id, answers, []);
-      const next = { ...readInline(set.id) };
-      for (const a of answers) if (next[a.questionId] === drafts[a.questionId]) delete next[a.questionId];
-      saveInline(set.id, next);
-      store.upsertQuestions(updated);
-    });
-    setBusy(false);
-  };
-
-  return (
-    <div className="plan-foot inline-question-send">
-      <span className="plan-foot-text">{answers.length} of {questions.length} ready</span>
-      <button type="button" className="button primary" disabled={!answers.length || busy} onClick={() => void send()}>
-        {answers.length ? `Send ${answers.length} answer${answers.length === 1 ? '' : 's'}` : 'Send answers'}
-      </button>
-    </div>
-  );
-}
-
-/**
- * A question set (docs/ui-design.md, section 9): every question visible in one object, answered with
- * clicks. Send delivers only the answers; the composer never carries them.
- */
+/** The ask_user block can send its own set. The composer uses the same drafts. */
 export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, run }: Props) {
   const { questionSets } = useManager();
   const set = questionSets.get(setId);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => readDrafts(setId).drafts);
-  const [corrections, setCorrections] = useState<Record<string, string>>(() => readDrafts(setId).corrections);
-  const [editing, setEditing] = useState<Set<string>>(new Set());
-  const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => writeDrafts(setId, drafts, corrections), [setId, drafts, corrections]);
+  const drafts = useQuestionDrafts(setId);
+  const { corrections } = drafts;
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const busy = useAnswerSends().has(setId);
 
   if (!set) return null;
   // In a fork, the questions stay with the chat that asked them.
@@ -130,12 +38,14 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
   }
   const answeredCount = set.questions.filter((q) => q.answer).length;
   const total = set.questions.length;
+  const chip = answerChip(set, drafts);
+  const show = expanded ?? (!!chip || Object.keys(corrections).length > 0 || set.questions.some((q) => isEditing(set, getDraft(drafts, q.id))));
 
   // The user replied in the chat instead: one line, still answerable once opened.
   const setAside = set.status === 'chat';
-  if (setAside && !expanded && Object.keys(corrections).length === 0) {
+  if (setAside && !show) {
     return (
-      <button className="questions-folded set-aside" onClick={() => setExpanded(true)} title="You replied in the chat. Open to answer here anyway.">
+      <button className="questions-folded set-aside" data-question-set={setId} onClick={() => setExpanded(true)} title="You replied in the chat. Open to answer here anyway.">
         <ChatIcon size={14} />
         <span className="questions-folded-title">{set.title}</span>
         <span className="questions-folded-meta">· answered in the chat</span>
@@ -145,13 +55,13 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
   }
 
   // Everything answered: one line that opens on click.
-  if (set.status === 'answered' && !expanded && Object.keys(corrections).length === 0) {
+  if (set.status === 'answered' && !show) {
     const routedDone = set.routed.filter((q) => q.answer).length;
     const parts = [`${total} by you`];
     if (set.resolved.length) parts.push(`${set.resolved.length} by ${orchestrator.name}`);
     if (set.routed.length) parts.push(`${routedDone} of ${set.routed.length} by other repos`);
     return (
-      <button className="questions-folded" onClick={() => setExpanded(true)}>
+      <button className="questions-folded" data-question-set={setId} onClick={() => setExpanded(true)}>
         <CheckIcon size={14} />
         <span className="questions-folded-title">{set.title}</span>
         <span className="questions-folded-meta">· {parts.join(', ')}</span>
@@ -160,35 +70,21 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
     );
   }
 
-  const setDraft = (id: string, d: Draft) => setDrafts((prev) => ({ ...prev, [id]: d }));
-  const open = set.questions.filter((q) => !q.answer || editing.has(q.id));
-  const ready = open.filter((q) => isReady(drafts[q.id]));
-  const correctionList = Object.entries(corrections).filter(([, text]) => text.trim());
-  const sendCount = ready.length + correctionList.length;
+  const open = set.questions.filter((q) => !q.answer || isEditing(set, getDraft(drafts, q.id)));
+  const ready = chip?.payload.answers.length ?? 0;
+  const correctionCount = chip?.payload.corrections.length ?? 0;
+  const sendCount = ready + correctionCount;
 
-  const send = async () => {
-    setBusy(true);
-    const answers: AnswerPayload[] = ready.map((q) => ({ questionId: q.id, choices: drafts[q.id].choices, text: drafts[q.id].text.trim() }));
-    await run(async () => {
-      const updated = await commands.answerQuestions(
-        set.id,
-        answers,
-        correctionList.map(([questionId, text]) => ({ questionId, text: text.trim() })),
-      );
-      store.upsertQuestions(updated);
-      setDrafts((prev) => {
-        const next = { ...prev };
-        for (const a of answers) delete next[a.questionId];
-        return next;
-      });
-      setCorrections({});
-      setEditing(new Set());
-    });
-    setBusy(false);
+  const send = () => {
+    if (!chip) return;
+    const { answers, corrections } = chip.payload;
+    return run(() => sendAnswerChips([chip], async () => {
+      store.upsertQuestions(await commands.answerQuestions(setId, answers, corrections));
+    }));
   };
 
   return (
-    <section className="questions" aria-label={set.title}>
+    <section className="questions" data-question-set={setId} aria-label={set.title}>
       <div className="plan-head">
         <h3 className="plan-title">{set.title}</h3>
         <span className={`plan-state${answeredCount < total && !setAside ? ' waiting' : ''}`}>
@@ -202,32 +98,32 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
         )}
       </div>
       <div className="plan-progress" aria-hidden="true">
-        {set.questions.map((q) => (
-          <span key={q.id} className={`segment ${q.answer ? 'done' : isReady(drafts[q.id]) ? 'ready' : 'pending'}`} />
-        ))}
+        {set.questions.map((q) => <span key={q.id} className={`segment ${q.answer ? 'done' : chip?.payload.answers.some((a) => a.questionId === q.id) ? 'ready' : 'pending'}`} />)}
       </div>
 
       <div className="question-list">
-        {set.questions.map((q, i) =>
-          q.answer && !editing.has(q.id) ? (
-            <AnsweredQuestion key={q.id} q={q} onChange={() => setEditing((prev) => new Set(prev).add(q.id))} />
+        {set.questions.map((q, i) => {
+          const draft = getDraft(drafts, q.id);
+          const answer = q.answer;
+          return answer && !isEditing(set, draft) ? (
+            <AnsweredQuestion key={q.id} q={q} onChange={() => setQuestionDraft(setId, q.id, { choices: answer.choices, text: answer.text, editing: true })} />
           ) : (
             <OpenQuestion
               key={q.id}
               q={q}
               index={i}
-              draft={drafts[q.id] ?? (q.answer ? { choices: q.answer.choices, text: q.answer.text } : emptyDraft)}
-              onDraft={(d) => setDraft(q.id, d)}
+              draft={draft ?? emptyDraft}
+              onDraft={(d) => setQuestionDraft(setId, q.id, d)}
               asker={q.from ? agents.get(q.from) : undefined}
             />
-          ),
-        )}
+          );
+        })}
       </div>
 
       {set.resolved.length > 0 && (
-        <Group label={`Answered by ${orchestrator.name}`} count={set.resolved.length}>
+        <Group label={`Answered by ${orchestrator.name}`} count={set.resolved.length} initiallyOpen={set.resolved.some((r) => Object.hasOwn(corrections, r.id))}>
           {set.resolved.map((r) => {
-            const correcting = r.id in corrections;
+            const correcting = Object.hasOwn(corrections, r.id);
             return (
               <div key={r.id} className="side-question">
                 <div className="side-q">{r.question}</div>
@@ -236,7 +132,7 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
                   {r.source && <span>from {r.source}</span>}
                   {r.correction && <span>you corrected it at {clock(r.correction.at)}: {r.correction.text}</span>}
                   {!correcting && (
-                    <button className="link-button" onClick={() => setCorrections((prev) => ({ ...prev, [r.id]: '' }))}>
+                    <button className="link-button" onClick={() => setCorrection(setId, r.id, '')}>
                       Correct
                     </button>
                   )}
@@ -249,17 +145,11 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
                       placeholder="What is the right answer?"
                       value={corrections[r.id]}
                       onKeyDown={(e) => continueList(e) || indentList(e)}
-                      onChange={(e) => setCorrections((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                      onChange={(e) => setCorrection(setId, r.id, e.target.value)}
                     />
                     <button
                       className="link-button"
-                      onClick={() =>
-                        setCorrections((prev) => {
-                          const next = { ...prev };
-                          delete next[r.id];
-                          return next;
-                        })
-                      }
+                      onClick={() => setCorrection(setId, r.id)}
                     >
                       Cancel
                     </button>
@@ -285,10 +175,10 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
         </Group>
       )}
 
-      {(open.length > 0 || correctionList.length > 0) && (
+      {(open.length > 0 || correctionCount > 0) && (
         <div className="plan-foot">
           <span className="plan-foot-text">
-            {ready.length} of {open.length} ready.{ready.length < open.length ? ' Unanswered questions stay open here.' : ''}
+            {ready} of {open.length} ready.{ready < open.length ? ' Unanswered questions stay open here.' : ''}
             <span className="questions-keys">
               <kbd className="key">1</kbd>–<kbd className="key">4</kbd> picks · <kbd className="key">Tab</kbd> next question
             </span>
@@ -315,6 +205,7 @@ function OpenQuestion({
   onDraft: (d: Draft) => void;
   asker: AgentRecord | undefined;
 }) {
+  const questionId = useId();
   const pick = (label: string) => {
     if (q.kind === 'multi') {
       const has = draft.choices.includes(label);
@@ -345,18 +236,18 @@ function OpenQuestion({
           <span>{asker.name} asks</span>
         </div>
       )}
-      <div className="question-text" id={`q-${q.id}`}>
+      <div className="question-text" id={questionId}>
         <span className="plan-num mono">{index + 1}</span>
         {q.question}
       </div>
       {q.context && <div className="question-context">{q.context}</div>}
       {q.kind === 'single' && q.options.length > 0 && (
-        <div className="options" role="radiogroup" aria-labelledby={`q-${q.id}`}>
+        <div className="options" role="radiogroup" aria-labelledby={questionId}>
           {q.options.map((o, i) => {
             const on = draft.choices.includes(o.label);
             return (
               <label key={o.label} className={`option${on ? ' on' : ''}`}>
-                <input type="radio" name={`q-${q.id}`} checked={on} onChange={() => pick(o.label)} onClick={() => on && pick(o.label)} />
+                <input type="radio" name={questionId} checked={on} onChange={() => pick(o.label)} onClick={() => on && pick(o.label)} />
                 <span className="option-text">
                   <span className="option-label">
                     {o.label}
@@ -371,7 +262,7 @@ function OpenQuestion({
         </div>
       )}
       {q.kind === 'multi' && q.options.length > 0 && (
-        <div className="chips" aria-labelledby={`q-${q.id}`}>
+        <div className="chips" aria-labelledby={questionId}>
           {q.options.map((o) => {
             const on = draft.choices.includes(o.label);
             return (
@@ -390,7 +281,7 @@ function OpenQuestion({
           rows={2}
           placeholder="Your answer"
           value={draft.text}
-          aria-labelledby={`q-${q.id}`}
+          aria-labelledby={questionId}
           onKeyDown={(e) => continueList(e) || indentList(e)}
           onChange={(e) => onDraft({ ...draft, text: e.target.value })}
         />
@@ -426,8 +317,8 @@ function AnsweredQuestion({ q, onChange }: { q: UserQuestion; onChange: () => vo
   );
 }
 
-function Group({ label, count, children }: { label: string; count: number; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+function Group({ label, count, children, initiallyOpen = false }: { label: string; count: number; children: ReactNode; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
   return (
     <div className={`side-group${open ? ' open' : ''}`}>
       <button className="side-group-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -473,25 +364,4 @@ function RoutedStatus({
       {answer && <div className="side-a">{answer.text}</div>}
     </>
   );
-}
-
-// Drafts survive switching agents and reloads within the tab.
-function readDrafts(setId: string): { drafts: Record<string, Draft>; corrections: Record<string, string> } {
-  try {
-    const raw = sessionStorage.getItem(`centurion-answers:${setId}`);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // ignore
-  }
-  return { drafts: {}, corrections: {} };
-}
-
-function writeDrafts(setId: string, drafts: Record<string, Draft>, corrections: Record<string, string>): void {
-  try {
-    if (Object.keys(drafts).length || Object.keys(corrections).length) {
-      sessionStorage.setItem(`centurion-answers:${setId}`, JSON.stringify({ drafts, corrections }));
-    } else sessionStorage.removeItem(`centurion-answers:${setId}`);
-  } catch {
-    // drafts are a convenience only
-  }
 }

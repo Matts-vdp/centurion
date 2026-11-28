@@ -18,7 +18,6 @@ export type RenderBlock =
   | Delegation
   | { kind: 'plan'; key: string; planId: string; version: number }
   | { kind: 'questions'; key: string; setId: string }
-  | { kind: 'inline-questions'; key: string; setId: string }
   | { kind: 'schedule'; key: string; taskId: string }
   /** A show_visual call the tool accepted (old transcripts; visuals are now blocks in the reply): drawn in place of its step. */
   | { kind: 'visual'; key: string; title?: string; markup: string }
@@ -61,7 +60,7 @@ export type Delegation = {
   startsTrack: boolean;
 };
 
-export function toBlocks(items: Item[], replies: Reply[], running: boolean, inlineSets: ReadonlyMap<string, string> = new Map()): RenderBlock[] {
+export function toBlocks(items: Item[], replies: Reply[], running: boolean): RenderBlock[] {
   const turns = splitTurns(items);
   assignReplies(turns, replies, running);
   const blocks: RenderBlock[] = [];
@@ -155,8 +154,6 @@ export function toBlocks(items: Item[], replies: Reply[], running: boolean, inli
       else if (item.kind === 'note') blocks.push({ kind: 'event', key: item.key, text: item.text, level: item.level, at: item.at });
     }
     flush(running && last);
-    const setId = turn.prompt?.uuid ? inlineSets.get(turn.prompt.uuid) : undefined;
-    if (setId) blocks.push({ kind: 'inline-questions', key: `questions-${setId}`, setId });
     // A turn Claude Code started itself for a background task that showed nothing: no footer either.
     const silent = (turn.prompt?.source.kind === 'task' || turn.prompt?.source.kind === 'handback') && turn.items.length === 0;
     if (turn.reply && !silent) {

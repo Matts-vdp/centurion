@@ -36,7 +36,7 @@ import { DelegationView } from './Delegation';
 import { AgentMark } from './Mark';
 import { MermaidBlock } from './Mermaid';
 import { PlanView } from './Plan';
-import { InlineQuestionSend, QuestionSetView } from './Questions';
+import { QuestionSetView } from './Questions';
 import { VisualView, type VisualCtx } from './Visual';
 import { HtmlBlock } from './HtmlBlock';
 import { findVisualBlocks } from '../../src/visualblocks';
@@ -72,7 +72,7 @@ export function Transcript({ transcript, loading, loadError, agent, agents, focu
     }
     return sets;
   }, [agent.id, questionSets]);
-  const blocks = useMemo(() => toBlocks(transcript.items, agent.replies, running, inlineSets), [transcript, agent.replies, running, inlineSets]);
+  const blocks = useMemo(() => toBlocks(transcript.items, agent.replies, running), [transcript, agent.replies, running]);
 
   // Ctrl+O toggles verbose mode: every work log open, with inputs and outputs.
   useEffect(() => {
@@ -157,7 +157,7 @@ export function Transcript({ transcript, loading, loadError, agent, agents, focu
 
   // Stable, so replies' Markdown (memoized) doesn't redraw on every clock tick.
   const visual = useMemo<VisualCtx>(() => ({ agent, agents, onSelect }), [agent, agents, onSelect]);
-  const ctx: Ctx = { agent, agents, onSelect, now, verbose, latest, run, subs: transcript.subs, asks: asks.length, visual, inlineSets, questionSets };
+  const ctx: Ctx = { agent, agents, onSelect, now, verbose, latest, run, subs: transcript.subs, asks: asks.length, visual, inlineSets };
   // message key → how many messages come after it (the turns a rewind there drops besides its own).
   const messagesAfter = useMemo(() => {
     const keys = blocks.filter((b) => b.kind === 'message').map((b) => b.key);
@@ -223,7 +223,6 @@ type Ctx = {
   /** For ```visual blocks in replies. */
   visual: VisualCtx;
   inlineSets: ReadonlyMap<string, string>;
-  questionSets: ReturnType<typeof useManager>['questionSets'];
 };
 
 function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?: number }) {
@@ -256,10 +255,6 @@ function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?
       );
     case 'questions':
       return <QuestionSetView setId={block.setId} orchestrator={ctx.agent} agents={ctx.agents} now={ctx.now} onSelect={ctx.onSelect} run={ctx.run} />;
-    case 'inline-questions': {
-      const set = ctx.questionSets.get(block.setId);
-      return set ? <InlineQuestionSend set={set} run={ctx.run} /> : null;
-    }
     case 'schedule':
       return <ScheduleProposal id={block.taskId} ctx={ctx} />;
     case 'subagent':

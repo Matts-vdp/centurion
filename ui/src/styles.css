@@ -5831,7 +5831,7 @@ button.diff-nums:hover .diff-num {
 
 .page-note.error { color: var(--failed); }
 
-/* The composer's page chips: what each page collected for the next message. */
+/* The composer chips collect context for the next message. */
 .page-chips {
   display: flex;
   flex-wrap: wrap;
@@ -5867,6 +5867,18 @@ button.diff-nums:hover .diff-num {
 }
 
 .page-chip-open:hover { color: var(--accent-text); }
+
+.answer-chip-open {
+  display: flex;
+  gap: 4px;
+}
+
+.answer-chip-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.answer-chip-open > :last-child { flex: none; }
 
 .page-chip .icon-button { width: 22px; height: 22px; }
 

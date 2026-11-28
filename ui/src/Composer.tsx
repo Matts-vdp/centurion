@@ -11,6 +11,7 @@ import { btwQuestion, sideChats } from './sideChatStore';
 import { baseName, dirName, filterPaths, filesApi, type Root } from './fileStore';
 import { promptHistory, type Recalled } from './promptHistory';
 import { chipLabel, formatPageInput, pageInputs, pageLinks, pageName, usePageChips, useVisualChips, type PageInput } from './pageStore';
+import { clearQuestionDrafts, sendAnswerChips, useAnswerChips, useAnswerSends, type AnswerChip } from './questionDrafts';
 
 type Props = {
   agent: AgentRecord;
@@ -28,8 +29,10 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
   const box = useRef<HTMLTextAreaElement>(null);
   const images = useAttachments(agent.id);
   const running = agent.status === 'running';
-  // Notes and answers from pages, sent with the next message (Enter) or alone (Send answers).
-  const chips = usePageChips(agent.id);
+  const pages = usePageChips(agent.id);
+  const answers = useAnswerChips(agent.id);
+  const answerSends = useAnswerSends();
+  const answersBusy = answers.some((chip) => answerSends.has(chip.payload.setId));
   const topics = useVisualChips(agent.id);
 
   // Speech to text (browser speech recognition, English): each final phrase goes in at the caret.
@@ -61,12 +64,11 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     return () => d?.abort();
   }, [agent.id]);
   const { plans, questionSets } = useManager();
-  // A plan or a question set waits for the user: the composer says it never carries their state.
   const pending = pendingFor(agent.id, { plans, questionSets });
   const decision = pending.plan
-    ? { placeholder: 'Answer, add context, or ask for a different plan', hint: 'Enter sends just your message, never the checkboxes' }
+    ? { placeholder: 'Answer, add context, or ask for a different plan', hint: 'Use Start to send the track choices' }
     : pending.questions
-      ? { placeholder: `Message ${agent.name}`, hint: 'Enter sends just your message; the open questions fold away' }
+      ? { placeholder: `Message ${agent.name}`, hint: 'Enter sets unanswered question sets aside' }
       : null;
 
   // Skill autocomplete: `/` as the first character, before the first space.
@@ -176,12 +178,11 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [running, focused, onInterrupt]);
 
+  const canSend = !!text.trim() || images.list.length > 0 || pages.length > 0 || answers.length > 0 || topics.length > 0;
   const send = async () => {
-    const typed = text.trim();
+    const value = text.trim();
     const attached = images.list;
-    const pages = chips;
-    if ((!typed && attached.length === 0 && pages.length === 0 && topics.length === 0) || sending || images.busy) return;
-    const value = typed;
+    if (!canSend || sending || answersBusy || images.busy) return;
     // `/btw <question>` asks on the side: the agent never sees it.
     const side = attached.length === 0 && value ? btwQuestion(value) : null;
     if (side !== null) {
@@ -193,9 +194,9 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     setSending(true);
     // Your own message should be in view when it lands, even if you had scrolled up.
     transcriptPin.set({ agentId: agent.id, at: Date.now() });
-    await run(async () => {
+    await run(() => sendAnswerChips(answers, async () => {
       const message = [value, topics.map((title) => `about: ${title}`).join('\n'), ...pages.map((p) => formatPageInput(p, agent.cwd))].filter(Boolean).join('\n\n');
-      await commands.send(agent.id, message, attached.map(({ mediaType, data }) => ({ mediaType, data })));
+      await commands.send(agent.id, message, attached.map(({ mediaType, data }) => ({ mediaType, data })), answers.map((chip) => chip.payload));
       for (const p of pages) pageInputs.clear(agent.id, p.path);
       if (topics.length) pageInputs.removeTopics(agent.id, topics);
       if (value) promptHistory.add(agent.id, value);
@@ -203,21 +204,20 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
       // Keep anything typed or attached while the request was in flight.
       setText((current) => (current.trim() === value ? '' : current));
       images.remove(attached.map((a) => a.id));
-    });
+    }));
     setSending(false);
     box.current?.focus();
   };
 
-  // Send answers: the pages' notes and answers alone; what is typed stays in the box.
+  // Send answers leaves the typed draft in the box.
   const sendAnswers = async () => {
-    const pages = chips;
-    if (!pages.length || sending) return;
+    if ((!pages.length && !answers.length) || sending || answersBusy) return;
     setSending(true);
     transcriptPin.set({ agentId: agent.id, at: Date.now() });
-    await run(async () => {
-      await commands.send(agent.id, pages.map((p) => formatPageInput(p, agent.cwd)).join('\n\n'));
+    await run(() => sendAnswerChips(answers, async () => {
+      await commands.send(agent.id, pages.map((p) => formatPageInput(p, agent.cwd)).join('\n\n'), [], answers.map((chip) => chip.payload));
       for (const p of pages) pageInputs.clear(agent.id, p.path);
-    });
+    }));
     setSending(false);
   };
 
@@ -249,7 +249,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
           {agent.notificationsPaused && <Paused agent={agent} run={run} />}
           {deliverable(agent).length > 0 && <Queue agent={agent} run={run} />}
           <div className="composer-body">
-            {(chips.length > 0 || topics.length > 0) && <ComposerChips chips={chips} topics={topics} agentId={agent.id} sending={sending} onSend={() => void sendAnswers()} />}
+            {(pages.length > 0 || answers.length > 0 || topics.length > 0) && <ComposerChips pages={pages} answers={answers} topics={topics} agentId={agent.id} sending={sending || answersBusy} onSend={() => void sendAnswers()} />}
             {images.list.length > 0 && (
               <div className="attachments" aria-label="Images to send">
                 {images.list.map((a) => (
@@ -376,7 +376,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
                     ? `Earlier prompt${recalledFrom ? ` to ${recalledFrom}` : ''} · ${history.index + 1} of ${history.list.length} · ↑ older, ↓ newer`
                     : running
                       ? 'Enter queues it for after this turn'
-                      : decision?.hint)}
+                      : answers.length ? 'Enter sends your message and the selected answers' : decision?.hint)}
               </span>
               {running && (
                 <button className="round-button stop" aria-label="Interrupt the turn (Esc). The queue stays." title="Interrupt the turn (Esc). The queue stays." onClick={onInterrupt}>
@@ -387,7 +387,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
               )}
               <button
                 className="round-button send"
-                disabled={(!text.trim() && images.list.length === 0 && chips.length === 0 && topics.length === 0) || sending || images.busy}
+                disabled={!canSend || sending || answersBusy || images.busy}
                 aria-label={running ? 'Queue' : 'Send'}
                 title={running ? 'Queue (Enter)' : 'Send (Enter)'}
                 onClick={() => void send()}
@@ -402,10 +402,25 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
   );
 }
 
-// ---------- page chips ----------
+// ---------- composer chips ----------
 
-/** What pages collected for the next message: one chip per page, removable, and Send answers for them alone. */
-function ComposerChips({ chips, topics, agentId, sending, onSend }: { chips: PageInput[]; topics: string[]; agentId: string; sending: boolean; onSend: () => void }) {
+function answerChipCounts({ changed, payload }: AnswerChip): string {
+  const count = payload.answers.length - changed;
+  const corrections = payload.corrections.length;
+  return [count > 0 && `${count} answer${count === 1 ? '' : 's'}`, changed > 0 && `${changed} changed`,
+    corrections > 0 && `${corrections} correction${corrections === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+}
+
+function scrollToQuestionSet(button: HTMLButtonElement, { setId, answers }: AnswerChip['payload']): void {
+  const scroll = button.closest('.agent-body')?.querySelector('.transcript');
+  const set = `[data-question-set="${CSS.escape(setId)}"]`;
+  const key = answers[0]?.questionId;
+  const question = key ? scroll?.querySelector(`${set} [data-question-key="${CSS.escape(key)}"]`) : null;
+  const target = question?.getClientRects().length ? question : scroll?.querySelector(set);
+  target?.scrollIntoView({ block: 'nearest' });
+}
+
+function ComposerChips({ pages, answers, topics, agentId, sending, onSend }: { pages: PageInput[]; answers: AnswerChip[]; topics: string[]; agentId: string; sending: boolean; onSend: () => void }) {
   return (
     <div className="page-chips" aria-label="Composer context">
       {topics.map((title) => (
@@ -416,8 +431,8 @@ function ComposerChips({ chips, topics, agentId, sending, onSend }: { chips: Pag
           </button>
         </span>
       ))}
-      {chips.map((c) => (
-        <span key={c.path} className="page-chip">
+      {pages.map((c) => (
+        <span key={`page:${c.path}`} className="page-chip">
           <button className="page-chip-open" title={`Open ${c.path}\nEnter sends these with your message`} onClick={() => pageLinks.open({ agentId, path: c.path, title: c.title })}>
             {chipLabel(c)}
           </button>
@@ -426,7 +441,18 @@ function ComposerChips({ chips, topics, agentId, sending, onSend }: { chips: Pag
           </button>
         </span>
       ))}
-      {chips.length > 0 && <button className="button send-answers" disabled={sending} title="Send the notes and answers on their own" onClick={onSend}>
+      {answers.map((chip) => (
+        <span key={`answers:${chip.payload.setId}`} className="page-chip">
+          <button type="button" className="page-chip-open answer-chip-open" title={`Find ${chip.title} in the transcript`} onClick={(e) => scrollToQuestionSet(e.currentTarget, chip.payload)}>
+            <span className="answer-chip-title">{chip.title}</span>
+            <span>· {answerChipCounts(chip)}</span>
+          </button>
+          <button type="button" className="icon-button" aria-label={`Remove answers to ${chip.title}`} title="Clear these drafts" onClick={() => clearQuestionDrafts(chip.payload.setId)}>
+            <CloseIcon size={12} />
+          </button>
+        </span>
+      ))}
+      {(pages.length > 0 || answers.length > 0) && <button className="button send-answers" disabled={sending} title="Send the notes and answers on their own" onClick={onSend}>
         Send answers
       </button>}
     </div>

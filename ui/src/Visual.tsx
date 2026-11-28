@@ -3,7 +3,7 @@ import type { AgentRecord } from './api';
 import { baseName, fileLinks, filesApi, joinPath, locate, type Root } from './fileStore';
 import { highlight, language, languageOf } from './highlight';
 import { pageInputs } from './pageStore';
-import { editInlineQuestion, inlineQuestionState, useInlineDrafts } from './Questions';
+import { editInlineQuestion, inlineQuestionState, useQuestionDrafts } from './questionDrafts';
 import { useManager } from './store';
 import { splitFileLink } from '../../src/visual';
 import { defaultLinkInfo, renderVisual, syncVisualQuestions, type VisualHost, type VisualLinkInfo } from '../../src/visualrender';
@@ -29,7 +29,7 @@ export function VisualView({ title, markup, block = false, live = false, questio
   const ref = useRef<HTMLDivElement>(null);
   const { questionSets } = useManager();
   const set = questionSetId ? questionSets.get(questionSetId) : undefined;
-  const drafts = useInlineDrafts(questionSetId);
+  const drafts = useQuestionDrafts(questionSetId);
   const questionHost = useRef<Pick<VisualHost, 'question' | 'onEvent'>>({});
   questionHost.current = {
     question: (key) => inlineQuestionState(set, drafts, key),
@@ -59,7 +59,7 @@ export function VisualView({ title, markup, block = false, live = false, questio
     const figure = ref.current?.firstElementChild;
     if (figure instanceof HTMLElement) syncVisualQuestions(figure);
   }, [set, drafts]);
-  return <div className="visual-mount" ref={ref} />;
+  return <div className="visual-mount" ref={ref} data-question-set={questionSetId} />;
 }
 
 /** The renderer's host in the transcript. */

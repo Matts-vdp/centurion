@@ -16,12 +16,11 @@ import type {
   Track,
   UserQuestion,
 } from '../../src/types';
+import type { AnswerInput, CorrectionInput, QuestionSetAnswers } from '../../src/decisions';
 
 export type { AgentRecord, CommandOption, EffortLevel, ImageData, ModelOption, PermissionDecision, PermissionRequest, Plan, QuestionSet, ScheduledTask, ScheduledRun, ScheduleSpec, ScheduleTarget, QueuedMessage, Track, UserQuestion };
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-
-export type AnswerPayload = { questionId: string; choices: string[]; text: string };
 
 /** The token arrives once as ?token= and is kept for the browser tab. */
 function loadToken(): string {
@@ -126,8 +125,10 @@ export const commands = {
     api<AgentRecord>(`/api/agents/${chatId}/experts`, { method: 'POST', body: input }),
   fork: (id: string, promptUuid: string) => api<AgentRecord>(`/api/agents/${id}/fork`, { method: 'POST', body: { promptUuid } }),
   rewind: (id: string, promptUuid: string) => api<AgentRecord>(`/api/agents/${id}/rewind`, { method: 'POST', body: { promptUuid } }),
-  send: (id: string, text: string, images: ImageData[] = []) =>
-    api<QueuedMessage>(`/api/agents/${id}/messages`, { method: 'POST', body: images.length ? { text, images } : { text } }),
+  send: (id: string, text: string, images: ImageData[] = [], answers: QuestionSetAnswers[] = []) =>
+    api<QueuedMessage>(`/api/agents/${id}/messages`, {
+      method: 'POST', body: { text, ...(images.length ? { images } : {}), ...(answers.length ? { answers } : {}) },
+    }),
   interrupt: (id: string) => api<AgentRecord>(`/api/agents/${id}/interrupt`, { method: 'POST' }),
   stop: (id: string) => api<AgentRecord>(`/api/agents/${id}/stop`, { method: 'POST' }),
   removeQueued: (id: string, messageId: string) =>
@@ -153,7 +154,7 @@ export const commands = {
   subagent: (id: string, toolUseId: string) => api<HistoryMessage[]>(`/api/agents/${id}/subagents/${toolUseId}`),
   startPlan: (id: string, start: string[], skip: string[]) => api<Plan>(`/api/plans/${id}/start`, { method: 'POST', body: { start, skip } }),
   setPlanNotify: (id: string, mode: 'round' | 'each') => api<Plan>(`/api/plans/${id}/notify`, { method: 'POST', body: { mode } }),
-  answerQuestions: (id: string, answers: AnswerPayload[], corrections: { questionId: string; text: string }[]) =>
+  answerQuestions: (id: string, answers: AnswerInput[], corrections: CorrectionInput[]) =>
     api<QuestionSet>(`/api/questions/${id}/answer`, { method: 'POST', body: { answers, corrections } }),
   answerPermission: (agentId: string, requestId: string, decision: PermissionDecision, message?: string) =>
     api<PermissionRequest>(`/api/agents/${agentId}/permission`, { method: 'POST', body: { requestId, decision, message } }),

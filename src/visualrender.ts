@@ -372,7 +372,7 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
   const summary = ctx.h('span', { class: 'v-answer-summary' });
   const edit = ctx.h('button', { type: 'button', class: 'v-answer-edit' });
   const result = ctx.h('div', { class: 'v-answer-result', hidden: true }, summary, edit);
-  const el = ctx.h('section', { class: 'v-ask', 'aria-labelledby': id }, title, choices, page ? null : other, result);
+  const el = ctx.h('section', { class: 'v-ask', 'aria-labelledby': id, ...(!page && { 'data-question-key': ask.key }) }, title, choices, page ? null : other, result);
   const options = ask.children.map((choice, i) => {
     const input = ctx.h('input', { type: ask.multiple ? 'checkbox' : 'radio', name: id, value: choice.key });
     const head = ctx.h('label', { class: 'v-choice-head' }, input,
