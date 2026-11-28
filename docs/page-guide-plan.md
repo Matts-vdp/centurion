@@ -163,7 +163,7 @@ Guide changes are prompt engineering, so they are measured, not guessed.
 1. **Eval set and baseline** (done). Write the tasks and the rubric, run them on the current guide, and score them.
 2. **Kit and components** (done). Add `State` and `Assumes` to `src/visual.ts` (parser, renderer, `visual.css`, the generated reference). Lede and plain-HTML defaults go in `page.css`. Remove the legacy components from `kit.js` and `bridge.js` and the dropped classes from `page.css`. Update `pagecheck-text.ts` (4.8) and the tests (`test:visual`, `test:pages`, `test:bake`).
 3. **Principles and choosing a form** (done; the ladder and the shapes table went into `writing.md` instead of a new part, to keep the size down). Rework `writing.md` (4.3), add the ladder and the shapes table (4.1, 4.4), and reword `html.md`'s opening and `prompts/visuals.md` to match.
-4. **Recipes.** Write the first set (4.6) and wire them into `visual_guide`.
+4. **Recipes** (done). Write the first set (4.6) and wire them into `visual_guide`. Five recipes in `guide/recipes/` (option-switch, state-walkthrough, before-after-to-scale, lanes, annotated-mockup), each with **Fits:**, **Cheaper:**, the HTML and **Adapt:**. The HTML part lists them by name; `visual_guide({ recipe })` returns them in full. The option switch only shows: its answer is an `Ask` right after it, in the same order so the letters match.
 5. **Patterns** (done, with step 3; `scripts/guide-size.mjs` measures the result). Rewrite the page sections (4.7) and move the page frame to `page.md`.
 6. **Second eval round.** Run and score again. Adjust, and repeat on the weakest pattern if needed.
 7. **Docs.** `docs/ui-design.md` gets the label/value and claim-first rules. CLAUDE.md's pages and visual sections lose the removed classes and gain recipes.
@@ -180,5 +180,5 @@ Steps 2 and 3 can run in parallel; 4 and 5 depend on 3.
 ## 8. Open questions
 
 1. Should `Assumes` be a component or a principle with a plain `ol`? A component makes the "Assumes 1." form and stable numbering reliable, but it is one more element.
-2. Are recipes sent with every page guide, or listed by name and fetched with `visual_guide({ recipe })`? That depends on their total size.
+2. ~~Are recipes sent with every page guide, or listed by name and fetched with `visual_guide({ recipe })`?~~ Listed by name with the HTML part (about 100 words); the five together are about 1,600 words, too many to send every time.
 3. Does the lede stay page-only typography, or does a reply get the same first-paragraph style?
