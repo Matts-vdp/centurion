@@ -1,0 +1,3 @@
+I've made the round 2 report page in `.centurion/pages/report.html`. It covers the three tracks and asks you three things: whether the banner also shows on the login page, how to handle Redis 6 (my pick is falling back to EVAL), and what round 3 does (my pick is deploying auth and web together).
+
+Only the text checks ran, because no page panel was open. The layout at panel width hasn't been checked yet. The screenshot path is shown as plain text rather than a link, because that findings file doesn't exist.

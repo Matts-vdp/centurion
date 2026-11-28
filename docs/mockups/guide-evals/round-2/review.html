@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review: gitconflict.ts</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  article { display: grid; gap: 12px; }
+  article + article { padding-top: 24px; border-top: 1px solid var(--line); }
+  .minor { display: grid; gap: 0; padding: 0; list-style: none; }
+  .minor li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .minor li span { display: block; color: var(--text-2); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Not ready: conflict blocks can pair with the wrong index text</h1>
+    <p>With git's default conflict style, the viewer can show one hunk's text against another hunk's markers, so "Take yours" saves duplicated or missing lines. <a href="#r1">R1</a> decides it, <a href="#r2">R2</a> is the same cause for <code>zdiff3</code>, and <a href="#r3">R3</a> truncates a side. Tell me which fixes to make.</p>
+    <c-visual>
+      <Assumes>
+        <Assume>Most users keep `merge.conflictStyle` unset (this machine does too).</Assume>
+        <Assume>The working tree's markers come from git's own merge, not an editor plugin.</Assume>
+      </Assumes>
+    </c-visual>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Blocking: the index text is regenerated differently from the file</h2>
+
+    <article id="r1">
+      <h3>R1 · Blocks are paired by position, but the two outputs have different hunks</h3>
+      <p>The file's markers come from git's <em>zealous</em> merge, which splits conflicts around shared lines and joins close ones; the <code>--diff3</code> regeneration runs at the <em>eager</em> level and does neither. Only the counts are compared, then block <i>i</i> takes index hunk <i>i</i>. <b>Blocks</b> · reproduced in a scratch repo with git 2.43.</p>
+      <c-visual>
+        <Code file="src/gitconflict.ts" line="80" mark="83-85">
+      const generated = await git(repo.top, ['merge-file', '-p', '--diff3', '-L', 'yours', '-L', 'base', '-L', 'incoming', ...names]);
+      const fromIndex = markerSpans(generated.stdout.toString('utf8'));
+      const positions = markerSpans(merged);
+      if (fromIndex.length !== positions.length) throw new FileError(409, `Conflict markers changed (${positions.length} in file, ${fromIndex.length} in index). Refresh or resolve the file in an editor`);
+      blocks = positions.map((span, i) => ({ start: span.start, end: span.end,
+        base: fromIndex[i].base, yours: fromIndex[i].yours, incoming: fromIndex[i].incoming }));
+        </Code>
+      </c-visual>
+      <p>In the repro, the file had 4 blocks and the regeneration had 4 hunks, but every pair was off:</p>
+      <table>
+        <thead><tr><th>Block</th><th>Markers in the file hold</th><th>The viewer shows as yours</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td><code>X</code> / <code>P</code></td><td><code>X m1…m5 Y</code></td></tr>
+          <tr><td>2</td><td><code>Y c d O1 f O2</code> / <code>Q c d T1 f T2</code></td><td><code>O1</code></td></tr>
+          <tr><td>3</td><td><code>X2</code> / <code>P2</code></td><td><code>O2</code></td></tr>
+          <tr><td>4</td><td><code>Y2</code> / <code>Q2</code></td><td><code>X2 n1…n5 Y2</code></td></tr>
+        </tbody>
+      </table>
+      <p>Taking yours everywhere saves <code>m1…m5</code> and <code>n1…n5</code> twice and drops <code>c</code>, <code>d</code>, <code>f</code> and <code>Y</code>. <code>resolveSimpleConflicts</code> (<a href="file:src/gitwrite.ts:316">gitwrite.ts:316</a>) can do this without a click. When the counts differ (2 against 3 in a smaller repro), an ordinary merge gets the 409.</p>
+      <p>The fix:</p>
+      <ul>
+        <li>After pairing, compare each block's sides in the file with its index hunk (line endings normalized) and refuse on a mismatch.</li>
+        <li>Regenerate with git's own settings so they usually match: the style from <code>merge.conflictStyle</code> and <code>--diff-algorithm=histogram</code> like ort.</li>
+        <li>Take the base from a second <code>--diff3</code> run, only where its hunks line up.</li>
+      </ul>
+    </article>
+
+    <article id="r2">
+      <h3>R2 · With zdiff3, shared lines are taken twice</h3>
+      <p><code>zdiff3</code> moves lines both sides share out of the conflict, while the <code>--diff3</code> hunk keeps them, so the counts still match. In the repro the file held <code>X</code> / <code>P</code> under <code>shared</code>; the viewer showed <code>shared X</code> / <code>shared P</code>, and either choice writes <code>shared</code> twice. <b>Blocks</b> for zdiff3 users · reproduced; R1's fix covers it.</p>
+    </article>
+  </section>
+
+  <section>
+    <h2>Should fix: parsing and encoding lose text</h2>
+
+    <article id="r3">
+      <h3>R3 · A literal <code>=======</code> line in a side cuts that side short</h3>
+      <p>The divider is reset on each matching line, so a 7-character heading underline in the incoming side moves its first lines into the base. In the repro, incoming <code>Title 1 / ======= / body</code> showed only as <code>body</code>, and "Take incoming" dropped the heading. <b>Should fix</b> · reproduced.</p>
+      <c-visual>
+        <Code file="src/gitconflict.ts" line="25" mark="27">
+    for (let j = i + 1; j < lines.length; j++) {
+      if (middle < 0 && /^\|{7}(?: |\r?$)/.test(lines[j][0])) middle = j;
+      else if (/^={7}\r?\n?$/.test(lines[j][0])) divider = j;
+      else if (/^>{7}(?: |\r?$)/.test(lines[j][0])) { end = j; break; }
+        </Code>
+      </c-visual>
+      <p>The fix: pass <code>--marker-size=32</code> to <code>merge-file</code> and parse the regenerated output with that marker length, so content can't look like a marker. The file side only needs its start and end, which this change doesn't touch.</p>
+    </article>
+
+    <article id="r4">
+      <h3>R4 · Files that aren't UTF-8 are rewritten as UTF-8</h3>
+      <p><code>merged</code> is decoded as UTF-8 and only NUL bytes count as binary, so in a Windows-1252 file each <code>é</code> becomes U+FFFD. Any save then writes that into lines outside the conflicts too. <b>Should fix</b> · read from the code, not run.</p>
+      <c-visual>
+        <Code file="src/gitconflict.ts" line="71" mark="72">
+  const work = await readFile(full).catch(() => null);
+  const merged = work && !binary && work.length <= MAX_TEXT ? work.toString('utf8') : null;
+        </Code>
+      </c-visual>
+      <p>The fix: treat a file that doesn't round-trip (<code>Buffer.from(merged).equals(work)</code> is false) like a binary conflict, so the user picks a whole side.</p>
+    </article>
+  </section>
+
+  <section>
+    <h2>Minor: labels that name the wrong side</h2>
+    <ul class="minor">
+      <li>A stash other than <code>stash@{0}</code> is labelled "incoming commit"
+        <span><code>git stash apply stash@{1}</code> isn't detected, so the stash appears as incoming, while <code>stash@{0}</code> appears as yours. The stages and labels still agree, so nothing wrong is saved. Read from the code.</span></li>
+      <li><code>git checkout -m</code> labels your local edits as "incoming commit"
+        <span>That command puts no operation file on disk. Stage 3 holds your working-tree edits and stage 2 the new branch. Read from the code.</span></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Not checked</h2>
+    <p>I didn't open the viewer or the three-pane resolver in the UI. The repros ran the same <code>merge-file</code> call and a copy of <code>markerSpans</code> in a scratch repo, not <code>conflictFile</code> itself. I didn't cover rename conflicts, submodules or <code>--rebase-merges</code>.</p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,3 @@
+I've written `.centurion/pages/decision-ui.html`. It lays out three places to put the alert settings, with a mockup of each you can switch between. I recommend B: the four event defaults go in the bell, and each agent's ⋯ menu gets an Alerts popover with Default, On or Off per event. Please pick an option in the question at the end of the page.
+
+The page passed the text checks. No page panel was open, though, so its layout at panel width hasn't been checked yet.

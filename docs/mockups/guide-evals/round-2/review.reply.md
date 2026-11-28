@@ -1,0 +1,1 @@
+I put the review in `.centurion/pages/review.html`. The verdict is not ready: with git's default conflict style, `src/gitconflict.ts` can show the wrong text for a conflict and save duplicated or missing lines (R1). I reproduced R1, R2 and R3 in a scratch repo; R4 comes from reading the code. I didn't open the conflict viewer in the UI. Which fixes should I make?

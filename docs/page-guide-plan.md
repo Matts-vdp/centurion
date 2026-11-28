@@ -165,7 +165,7 @@ Guide changes are prompt engineering, so they are measured, not guessed.
 3. **Principles and choosing a form** (done; the ladder and the shapes table went into `writing.md` instead of a new part, to keep the size down). Rework `writing.md` (4.3), add the ladder and the shapes table (4.1, 4.4), and reword `html.md`'s opening and `prompts/visuals.md` to match.
 4. **Recipes** (done). Write the first set (4.6) and wire them into `visual_guide`. Five recipes in `guide/recipes/` (option-switch, state-walkthrough, before-after-to-scale, lanes, annotated-mockup), each with **Fits:**, **Cheaper:**, the HTML and **Adapt:**. The HTML part lists them by name; `visual_guide({ recipe })` returns them in full. The option switch only shows: its answer is an `Ask` right after it, in the same order so the letters match.
 5. **Patterns** (done, with step 3; `scripts/guide-size.mjs` measures the result). Rewrite the page sections (4.7) and move the page frame to `page.md`.
-6. **Second eval round.** Run and score again. Adjust, and repeat on the weakest pattern if needed.
+6. **Second eval round** (run and scored: `docs/mockups/guide-evals/round-2/scores.md`. Form went from 22 to 24 and Readable from 18 to 22, out of 24 each. No `dl` or removed classes, and questions sit next to their content. The decision page used the option-switch recipe. Pages cost about 13 % more. Four follow-ups are listed there; not yet adjusted). Run and score again. Adjust, and repeat on the weakest pattern if needed.
 7. **Docs.** `docs/ui-design.md` gets the label/value and claim-first rules. CLAUDE.md's pages and visual sections lose the removed classes and gain recipes.
 
 Steps 2 and 3 can run in parallel; 4 and 5 depend on 3.

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Repo names instead of absolute paths</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  p { max-width: 62ch; }
+  .ba { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 24px; margin: 0; }
+  .ba figcaption { grid-column: 1 / -1; font-size: 13.5px; color: var(--text-3); }
+  .mock { padding: 16px; border-radius: 12px; background: var(--fill); display: grid; gap: 12px; font-size: 13.5px; }
+  .mock .cap { font-size: 12.5px; color: var(--text-3); }
+  .mock .line { display: grid; gap: 4px; }
+  .mock .name { font-weight: 500; color: var(--text); }
+  .mock .quiet { color: var(--text-2); font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+  .mock .repo { color: var(--hue-fg); font-family: var(--mono); font-size: 12.5px; }
+  .new { outline: 1.5px solid var(--accent-line); outline-offset: 2px; border-radius: 4px; }
+  .gone { text-decoration: line-through; color: var(--text-3); }
+  ol > li { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Show repo names wherever an agent's folder appears</h1>
+    <p>Goal: the user and the agents see <code>backend</code> or <code>backend/packages/api</code> instead of <code>C:\Users\…\backend</code>. The change: one resolver on the server gives every folder a repo label, the snapshot carries it, and the UI, tool lines and agent tools use it. The absolute path stays one hover or one menu item away.</p>
+    <c-visual>
+      <Assumes>
+        <Assume>A repo is a git work tree; its name is the top-level folder's name unless config says otherwise.</Assume>
+        <Assume>Most places already show `folderName(cwd)`; the absolute path leaks in tooltips, menus, tool lines, schedules and the agent tools.</Assume>
+        <Assume>Agents keep absolute paths in their own prompt (`{{cwd}}`), since Bash and file tools need them.</Assume>
+        <Assume>Identity hues follow the repo label, so two folders of one repo share a hue.</Assume>
+      </Assumes>
+    </c-visual>
+    <p>Before I start, I need the answers to the 5 questions below the sections they change.</p>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Eight places still show a full path</h2>
+    <p>The UI mostly shows the last folder segment already (<a href="file:ui/src/status.ts:152">folderName</a>). These places still show or send an absolute path, or a cut one:</p>
+    <table>
+      <thead><tr><th>Where</th><th>Today</th><th>After</th></tr></thead>
+      <tbody>
+        <tr><td>Sidebar row tooltip</td><td><del>name, full cwd</del></td><td><ins>name, repo label, full path last</ins></td></tr>
+        <tr><td>Header folder chip and menu</td><td><del>full cwd as hint</del></td><td><ins>repo label; Copy path keeps the full one</ins></td></tr>
+        <tr><td>Files panel roots</td><td><del>basename, full path tooltip</del></td><td><ins>repo label; "shared folder" becomes the chat's repo label</ins></td></tr>
+        <tr><td>Tool lines (Read, Edit, Grep)</td><td><del><code>…/src/ui/x.ts</code></del></td><td><ins><code>backend/src/ui/x.ts</code></ins></td></tr>
+        <tr><td>Schedule view and proposal</td><td><del>New chat in C:\…</del></td><td><ins>New chat in backend</ins></td></tr>
+        <tr><td>Delegations, plans, questions, switcher</td><td>basename</td><td><ins>repo label</ins></td></tr>
+        <tr><td><code>list_experts</code>, <code>create_expert</code> result</td><td><del><code>folder</code>: absolute</del></td><td><ins><code>repo</code> label plus <code>folder</code></ins></td></tr>
+        <tr><td><code>create_expert</code>, tracks, <code>schedule_task</code> input</td><td>absolute path only</td><td><ins>a repo name or an absolute path</ins></td></tr>
+      </tbody>
+    </table>
+    <p>The same expert row, before and after:</p>
+    <figure class="ba">
+      <div class="mock">
+        <span class="cap">Before</span>
+        <div class="line"><span class="name">api-fix</span><span class="quiet">api · Working 32s</span></div>
+        <div class="line"><span class="quiet">Read …/packages/api/src/server.ts</span></div>
+        <div class="line"><span class="quiet">hover: C:\Users\Matts\Projects\backend\packages\api</span></div>
+      </div>
+      <div class="mock">
+        <span class="cap">After</span>
+        <div class="line"><span class="name">api-fix</span><span><span class="repo new" data-repo="backend">backend/packages/api</span> <span class="quiet">· Working 32s</span></span></div>
+        <div class="line"><span class="quiet new">Read backend/packages/api/src/server.ts</span></div>
+        <div class="line"><span class="quiet">hover: backend/packages/api, then the full path</span></div>
+      </div>
+      <figcaption>The label names the repo, then the subfolder when the agent works below the repo's root.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>One resolver decides every label</h2>
+    <p>The server works the label out once per folder and caches it; the UI never guesses from a path.</p>
+    <c-visual>
+      <Column arrows>
+        <Card icon="folder" title="An agent's folder" meta="absolute" />
+        <Card icon="settings" title="Config repos map" arrow="first">A name set for this path or a parent wins.</Card>
+        <Card icon="git-branch" title="git rev-parse --show-toplevel" arrow="else">The work tree's folder name, plus the subpath.</Card>
+        <Card icon="folder-open" title="The folder's own name" arrow="else">Not a repo and not in config.</Card>
+      </Column>
+    </c-visual>
+    <c-visual>
+      <Ask key="source" title="Where should repo names come from?" recommend="both">
+        <Choice key="both" title="Git first, config map overrides">Works with no setup; a `repos` map in config renames or adds folders. Fits the dev container plan.</Choice>
+        <Choice key="git" title="Git only">No new config field; names can't be changed.</Choice>
+        <Choice key="config" title="Config map only">Explicit, but every repo needs an entry; others fall back to the folder name.</Choice>
+      </Ask>
+      <Ask key="sub" title="How should a folder below a repo's root show?" recommend="path">
+        <Choice key="path" title="Repo and subpath">`backend/packages/api`. Clear, longer in narrow rows.</Choice>
+        <Choice key="leaf" title="The folder name only, repo on hover">`api`, as today.</Choice>
+        <Choice key="repo" title="The repo name only">`backend`; two experts in different packages look the same.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Seven steps, the UI ones after the server ones</h2>
+    <c-visual>
+      <Tree>
+        <Item title="src" icon="folder">
+          <Item title="repos.ts" meta="Add">The resolver, its cache and duplicate handling.</Item>
+          <Item title="config.ts" meta="Edit" link="file:src/config.ts:37">The `repos` field.</Item>
+          <Item title="manager.ts" meta="Edit">`repo` on records and in the snapshot; `{{repo}}` placeholder.</Item>
+          <Item title="tools.ts" meta="Edit" link="file:src/tools.ts:21">`repo` in summaries; names accepted as `folder`.</Item>
+          <Item title="server.ts" meta="Edit" link="file:src/server.ts:968">Root names from the label.</Item>
+        </Item>
+        <Item title="ui/src" icon="folder">
+          <Item title="status.ts" meta="Edit" link="file:ui/src/status.ts:152">`repoLabel(agent)`, hue from the label.</Item>
+          <Item title="tools.ts" meta="Edit" link="file:ui/src/tools.ts:21">Paths inside a known folder as `label/rel`.</Item>
+          <Item title="Sidebar, Header, Files, Switcher, Delegation, Plan, Questions, Schedule*" meta="Edit" />
+        </Item>
+        <Item title="prompts, skill, docs" icon="file-text" meta="Edit">Repo names in examples; ui-design.md, cli-plan.md, CLAUDE.md.</Item>
+      </Tree>
+    </c-visual>
+    <ol>
+      <li><strong>Add the resolver</strong> in <code>src/repos.ts</code>: config map, then git top level, then folder name, cached per folder. Done when <code>scripts/test-repos.mjs</code> covers a repo root, a subfolder, a non-repo, a config override and two repos with one name.
+        <details><summary>Notes</summary><p>Reuse the <code>rev-parse</code> call in <code>src/git.ts</code>. Resolve once on create, on startup and when a folder is first seen; no watcher.</p></details></li>
+      <li><strong>Add <code>repos</code> to the config schema</strong> (name to path, relative to the config file). Done when <code>npm run check:docs</code> passes and <code>centurion config</code> lists it. Runs alongside step 1.</li>
+      <li><strong>Put <code>repo</code> on the snapshot</strong> (<code>{ label, root, sub }</code> per agent, plus the labels of known folders for tool lines). Done when <code>/api/agents</code> shows it for chats and experts. Waits for step 1.</li>
+      <li><strong>Accept repo names in the agent tools</strong>: <code>create_expert</code>, <code>propose_tracks</code> and <code>schedule_task</code> take <code>folder: "backend"</code> or an absolute path; summaries add <code>repo</code>. Done when a tiny test chat starts an expert by name. Waits for step 3.</li>
+      <li><strong>Switch the UI to the label</strong>: rows, header, switcher, delegations, plans, questions, schedules and Files roots; tooltips put the full path last. Done when light, dark and narrow widths show no absolute path outside tooltips and Copy path. Waits for step 3; runs alongside step 4.</li>
+      <li><strong>Shorten tool lines</strong> to <code>label/rel</code> for paths inside a known folder, <code>shortPath</code> otherwise. Done when Read, Edit, Write and Grep lines in a test transcript show labels. Runs alongside step 5.</li>
+      <li><strong>Update prompts and docs</strong>: the orchestrate skill's examples, <code>{{repo}}</code> in <code>PROMPT_PLACEHOLDERS</code>, ui-design.md, the cli-plan open question closed, CLAUDE.md status. Done with the last commit.</li>
+    </ol>
+    <c-visual>
+      <Ask key="tools" title="What should the agent tools accept and return?" recommend="both">
+        <Choice key="both" title="Names in, names and paths out">`folder` takes a repo name or a path; results carry `repo` and `folder`. Skills can drop absolute paths.</Choice>
+        <Choice key="out" title="Names out only">Results show `repo`; inputs stay absolute paths.</Choice>
+        <Choice key="none" title="UI only">The agent tools don't change.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Two risks need an answer, two have a fix</h2>
+    <c-visual>
+      <Card title="Risks">
+        <Card icon="triangle-alert" tone="warn" title="Two repos with one name">Two clones of `api` would look identical.</Card>
+        <Card icon="triangle-alert" tone="warn" title="Hues move for experts in subfolders">An expert in `backend/web` gets backend's hue instead of web's. Only for folders below a repo root.</Card>
+        <Card icon="info" title="Git calls at startup">One `rev-parse` per distinct folder, cached; a folder without git costs one failed call.</Card>
+        <Card icon="info" title="A name that is also a relative path">Tools resolve a bare name only against known repos and refuse an unknown one with the list of names.</Card>
+      </Card>
+      <Ask key="same-name" title="How should two repos with one name show?" recommend="parent">
+        <Choice key="parent" title="With their parent folder">`work/api` and `oss/api`, only when both are known.</Choice>
+        <Choice key="number" title="Numbered">`api` and `api 2`, in the order they were first seen.</Choice>
+        <Choice key="config" title="Ask for a config entry">Both show `api` with a warning until the `repos` map names them.</Choice>
+      </Ask>
+      <Ask key="hue" title="Which name should set an expert's hue?" recommend="repo">
+        <Choice key="repo" title="The repo name">Experts across one repo share a colour; some current hues change once.</Choice>
+        <Choice key="leaf" title="The folder name, as today">No hue changes; a monorepo's packages get different colours.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+
+  <p>Left out: paths inside messages, findings and replies the agents write, the chat's default folder, and the dev container mounts themselves.</p>
+</main>
+</body>
+</html>

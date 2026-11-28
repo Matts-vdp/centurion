@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Where to configure desktop alerts</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+
+  .sw { display: grid; gap: 12px; margin: 0; }
+  .sw-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 8px; background: var(--fill); justify-self: start; }
+  .sw-tabs button { padding: 4px 12px; background: none; color: var(--text-2); font-size: 13.5px; }
+  .sw-tabs button:hover { background: var(--fill-2); }
+  .sw-tabs [aria-pressed='true'] { background: var(--raised); color: var(--text); }
+  .sw-tabs small { margin-left: 6px; color: var(--accent-text); }
+  .sw-frame { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; padding: 20px; border-radius: 12px; background: var(--fill); align-items: start; }
+  .sw-frame[hidden] { display: none; }
+  .sw-place { display: grid; gap: 8px; min-width: 0; }
+  .sw-where { font-size: 12.5px; color: var(--text-3); }
+  .sw-win { display: grid; gap: 2px; padding: 12px 14px; border-radius: 8px; background: var(--raised); font-size: 13.5px; min-width: 0; }
+  .sw-win b { font-weight: 500; margin-bottom: 4px; }
+  .sw-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 6px; color: var(--text-2); }
+  .sw-row > :last-child { color: var(--text-3); font-size: 12.5px; white-space: nowrap; }
+  .sw-note { padding: 4px 6px; font-size: 12.5px; color: var(--text-3); }
+  .sw-link { color: var(--accent-text); }
+  .sw-diff { outline: 1.5px solid var(--accent-line); outline-offset: 1px; border-radius: 4px; color: var(--text); }
+  .sw-grid { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 28px); gap: 2px 4px; align-items: center; padding: 4px 6px; font-size: 12.5px; color: var(--text-2); }
+  .sw-grid .h { color: var(--text-3); text-align: center; }
+  .sw-grid .c { text-align: center; color: var(--text); }
+  .sw-grid .o { text-align: center; color: var(--text-3); }
+  .sw-grid .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sw-seg { display: inline-flex; gap: 1px; padding: 1px; border-radius: 6px; background: var(--fill); }
+  .sw-seg span { padding: 1px 6px; border-radius: 5px; }
+  .sw-seg .on { background: var(--raised); color: var(--text); }
+  .sw figcaption { font-size: 12.5px; color: var(--text-3); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pick where per-event alert settings live</h1>
+    <p>Desktop alerts get four events (turn ended, needs you, expert finished, turn failed), each switchable as a default and per agent. I recommend B: event defaults in the bell, per-event overrides in a small Alerts popover per agent. Choose one of three placements below.</p>
+    <c-visual>
+      <Assumes>
+        <Assume>"Needs you" covers what alerts today: permission requests, waiting track plans and open question sets.</Assume>
+        <Assume>"Turn ended" is a chat's own turn; an expert's turn ending is "Expert finished", which replaces today's Experts default.</Assume>
+        <Assume>"Turn failed" alerts on its own switch, even when "Turn ended" is off.</Assume>
+        <Assume>Settings stay per browser in `localStorage`, as in `desktopNotify.ts` now.</Assume>
+      </Assumes>
+    </c-visual>
+  </header>
+
+  <section>
+    <h2>Defaults in the bell, overrides beside each agent</h2>
+    <p>The options differ in where the per-agent settings sit and how fine they are. Each frame shows the same two places: the sidebar's bell and the agent's header. What changes against today is outlined.</p>
+
+    <figure class="sw">
+      <div class="sw-tabs" role="group" aria-label="Option shown">
+        <button type="button" aria-pressed="false" data-show="a">A, the bell only</button>
+        <button type="button" aria-pressed="true" data-show="b">B, bell and agent popover <small>Recommended</small></button>
+        <button type="button" aria-pressed="false" data-show="c">C, a settings dialog</button>
+      </div>
+
+      <div class="sw-frame" data-for="a" hidden>
+        <div class="sw-place">
+          <span class="sw-where">Sidebar bell</span>
+          <div class="sw-win"><b>Desktop alerts</b>
+            <div class="sw-grid sw-diff">
+              <span></span><span class="h">End</span><span class="h">You</span><span class="h">Exp</span><span class="h">Fail</span>
+              <span>Default</span><span class="c">✓</span><span class="c">✓</span><span class="o">–</span><span class="c">✓</span>
+              <span class="name">auth-fix</span><span class="o">–</span><span class="c">✓</span><span class="c">✓</span><span class="c">✓</span>
+              <span class="name">ui-redesign</span><span class="c">✓</span><span class="c">✓</span><span class="o">–</span><span class="c">✓</span>
+              <span class="name">docs-sweep</span><span class="c">✓</span><span class="c">✓</span><span class="o">–</span><span class="c">✓</span>
+            </div>
+            <div class="sw-note">One row per open agent. Saved in this browser only.</div>
+          </div>
+        </div>
+        <div class="sw-place">
+          <span class="sw-where">Agent header ⋯ menu</span>
+          <div class="sw-win"><b>⋯</b>
+            <div class="sw-row"><span>Fork</span><span></span></div>
+            <div class="sw-row sw-diff"><span>Alert settings…</span><span>opens the bell</span></div>
+            <div class="sw-row"><span>Archive</span><span></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sw-frame" data-for="b">
+        <div class="sw-place">
+          <span class="sw-where">Sidebar bell</span>
+          <div class="sw-win"><b>Desktop alerts</b>
+            <div class="sw-row sw-diff"><span>Turn ended</span><span>On</span></div>
+            <div class="sw-row sw-diff"><span>Needs you</span><span>On</span></div>
+            <div class="sw-row sw-diff"><span>Expert finished</span><span>Off</span></div>
+            <div class="sw-row sw-diff"><span>Turn failed</span><span>On</span></div>
+            <div class="sw-note sw-diff">2 agents differ: <span class="sw-link">auth-fix</span>, <span class="sw-link">docs-sweep</span></div>
+          </div>
+        </div>
+        <div class="sw-place">
+          <span class="sw-where">Agent header ⋯ → Alerts</span>
+          <div class="sw-win"><b>Alerts for auth-fix</b>
+            <div class="sw-row sw-diff"><span>Turn ended</span><span class="sw-seg"><span>Default</span><span>On</span><span class="on">Off</span></span></div>
+            <div class="sw-row sw-diff"><span>Needs you</span><span class="sw-seg"><span class="on">Default</span><span>On</span><span>Off</span></span></div>
+            <div class="sw-row sw-diff"><span>Expert finished</span><span class="sw-seg"><span>Default</span><span class="on">On</span><span>Off</span></span></div>
+            <div class="sw-row sw-diff"><span>Turn failed</span><span class="sw-seg"><span class="on">Default</span><span>On</span><span>Off</span></span></div>
+            <div class="sw-note">Default follows the bell.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sw-frame" data-for="c" hidden>
+        <div class="sw-place">
+          <span class="sw-where">Sidebar bell (or a new gear)</span>
+          <div class="sw-win"><b>Desktop alerts</b>
+            <div class="sw-row"><span>Alerts on</span><span>✓</span></div>
+            <div class="sw-row sw-diff"><span class="sw-link">Open settings…</span><span></span></div>
+          </div>
+        </div>
+        <div class="sw-place">
+          <span class="sw-where">Settings dialog, Alerts section</span>
+          <div class="sw-win sw-diff"><b>Settings · Alerts</b>
+            <div class="sw-grid">
+              <span></span><span class="h">End</span><span class="h">You</span><span class="h">Exp</span><span class="h">Fail</span>
+              <span>Default</span><span class="c">✓</span><span class="c">✓</span><span class="o">–</span><span class="c">✓</span>
+              <span class="name">auth-fix</span><span class="o">–</span><span class="c">✓</span><span class="c">✓</span><span class="c">✓</span>
+              <span class="name">ui-redesign</span><span class="c">✓</span><span class="c">✓</span><span class="o">–</span><span class="c">✓</span>
+            </div>
+            <div class="sw-note">Room for later settings (keep-warm, paused notifications).</div>
+          </div>
+        </div>
+      </div>
+      <figcaption>End = turn ended, You = needs you, Exp = expert finished, Fail = turn failed. Agent names are examples.</figcaption>
+    </figure>
+
+    <p>Lined up, the options trade one place for everything against settings next to the agent they change:</p>
+
+    <c-visual>
+      <Card title="A: a full grid in the bell">
+        Every agent gets a row of four checkboxes inside the existing popover.
+        <Card icon="check" tone="ok" title="All settings in one place, no new surface" />
+        <Card icon="x" tone="bad" title="The popover grows with every open agent">With 15 agents it scrolls in a 264 px-wide sidebar's popover.</Card>
+        <Card icon="x" tone="bad" title="Two states per cell: a default change doesn't reach set agents" />
+      </Card>
+      <Card title="B: event defaults in the bell, an Alerts popover per agent" badge="Recommended" tone="accent">
+        The bell holds four default switches; the ⋯ menu's alerts item opens a small popover with Default, On or Off per event.
+        <Card icon="check" tone="ok" title="Each setting sits where you already look for it" />
+        <Card icon="check" tone="ok" title="Default stays a real third state, so changing the bell still moves most agents" />
+        <Card icon="x" tone="bad" title="Overrides are spread across agents">The bell's "2 agents differ" line names them, with a link to each.</Card>
+      </Card>
+      <Card title="C: a settings dialog with an alerts matrix">
+        A new dialog, opened from the bell or a gear, with the same grid as A at full width.
+        <Card icon="check" tone="ok" title="Room for the table and for later settings" />
+        <Card icon="x" tone="bad" title="A new surface that only alerts use today" />
+        <Card icon="x" tone="bad" title="Two clicks and a context switch to mute one agent" />
+      </Card>
+    </c-visual>
+
+    <p>I recommend B: it keeps today's split (bell for defaults, ⋯ for the agent) and makes both finer: <code>AlertSettings</code> becomes four defaults plus per-agent, per-event overrides. The case against: you can't see every override at once, though the "agents differ" line names them. If a settings dialog is coming anyway for other things, such as keep-warm defaults, C wins.</p>
+
+    <c-visual>
+      <Ask key="alerts-place" title="Where should per-event alert settings live?" recommend="b">
+        <Choice key="a" title="A, a full grid in the bell">One popover, a row of four checkboxes per agent.</Choice>
+        <Choice key="b" title="B, event defaults in the bell, an Alerts popover per agent">Default, On or Off per event, from the agent's ⋯ menu.</Choice>
+        <Choice key="c" title="C, a settings dialog with an alerts matrix">A new dialog that later settings can share.</Choice>
+      </Ask>
+    </c-visual>
+    <p>Once you choose, I'll update <code>docs/ui-design.md</code> and build it in <code>desktopNotify.ts</code>, with the old Chats and Experts defaults migrated into the new switches.</p>
+  </section>
+</main>
+<script>
+  for (const fig of document.querySelectorAll('.sw')) for (const b of fig.querySelectorAll('.sw-tabs button')) b.onclick = () => {
+    for (const x of fig.querySelectorAll('.sw-tabs button')) x.setAttribute('aria-pressed', String(x === b));
+    for (const f of fig.querySelectorAll('.sw-frame')) f.hidden = f.dataset.for !== b.dataset.show;
+  };
+</script>
+</body>
+</html>

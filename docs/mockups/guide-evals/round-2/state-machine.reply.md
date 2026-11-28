@@ -1,0 +1,3 @@
+The page is at `.centurion/pages/state-machine.html`. It has a state diagram of all nine run states, a table of how a run is created, and the code lines behind each transition. Its text checks pass, but no Page panel was open, so the layout and the Mermaid diagram haven't been checked yet.
+
+Two points under "Assumes" are unchecked. One is that a queued run survives a restart. The other is that deleting or pausing a task leaves its existing runs alone. Tell me if either is wrong.

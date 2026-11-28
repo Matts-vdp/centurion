@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How keep-warm decides to ping</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  p { max-width: 62ch; }
+  .tl text { fill: var(--text-2); font: 500 12px var(--font); }
+  .tl .meta { fill: var(--text-3); }
+  .tl .window { fill: var(--fill); }
+  .tl .life { fill: var(--fill-2); }
+  .tl .last { fill: var(--done-soft); stroke: var(--done); stroke-width: 1.5; }
+  .tl .axis, .tl .tick { stroke: var(--text-3); stroke-width: 1.5; }
+  .tl .until { stroke: var(--text-2); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .tl .ping { stroke: var(--accent); stroke-width: 1.5; }
+  .tl .dot { fill: var(--accent); }
+  .tl .turn { fill: var(--text-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>A ping goes out just before the cache would expire, and only inside the episode's window</h1>
+    <p>After every record change, <code>plan()</code> computes a window end (<code>until</code>) from the last turn, then schedules one ping at the estimated cache expiry minus a margin (1 min for the 5 min TTL, 5 min for the 1 h TTL). Each successful ping moves the cache estimate forward, so the next ping is planned from it. Pinging stops when the cache would outlast the window by itself, when a ping misses or fails, or when the cache was already cold.</p>
+    <c-visual>
+      <Assumes>
+        <Assume>The cache estimate (`rec.cache`: request start plus TTL) is close to the real expiry.</Assume>
+        <Assume>A ping that reads at least half of the last context from the cache hit the same entry the next turn reads.</Assume>
+      </Assumes>
+    </c-visual>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>The window runs from the last turn, capped at 45 min or 8 h</h2>
+    <p>The window end is the larger of two parts: the user's chosen minutes, and for chats with the experts option, the full cap while any expert is running or has a queue. Both start at <code>lastActivityAt</code> and never pass the cap.</p>
+    <c-visual>
+      <Linked>
+        <Row>
+          <Card link="cap" icon="timer" title="Cap from the TTL">45 min for 5 min TTL, 480 min for 1 h TTL.</Card>
+          <Card link="window" icon="clock" title="User's minutes">Clamped to the cap; 0 means off.</Card>
+          <Card link="experts" icon="users" title="Experts working">Chats only: extends to the cap.</Card>
+        </Row>
+        <Code file="src/keepwarm.ts" line="77" links="79=cap, 80=window, 81=experts, 82=experts">
+    const ttl = cache.ttlSeconds;
+    const since = Date.parse(rec.lastActivityAt);
+    const cap = since + keepWarmCapMinutes(ttl) * 60_000;
+    const window = settings.minutes > 0 ? Math.min(cap, since + settings.minutes * 60_000) : 0;
+    const working = settings.experts && rec.kind === 'orchestrator' && this.expertsWorking(rec.id);
+    const until = Math.max(window, working ? cap : 0) || null;
+        </Code>
+      </Linked>
+    </c-visual>
+    <table>
+      <thead><tr><th>Cache TTL</th><th>Cap</th><th>Ping margin</th><th>Durations offered</th></tr></thead>
+      <tbody>
+        <tr><td>5 min</td><td>45 min</td><td>1 min before expiry</td><td>15, 30, 45 min</td></tr>
+        <tr><td>1 h (subscriptions)</td><td>8 h</td><td>5 min before expiry</td><td>2, 4, 8 h</td></tr>
+      </tbody>
+    </table>
+    <p>The caps are the break-even points from <a href="file:src/types.ts:121">keepWarmCapMinutes</a>; the margin covers the few seconds a ping process needs to start (<a href="file:src/keepwarm.ts:11">margin</a>).</p>
+  </section>
+
+  <section>
+    <h2>Six checks in order decide whether a ping is scheduled</h2>
+    <p><code>plan()</code> returns either a time for the next ping or none. Only one path ends in a ping; one other path records a stop reason.</p>
+    <pre class="mermaid">flowchart TD
+  A[Record changed] --&gt; B{On, with a session and a cache, not archived?}
+  B -- no --&gt; N[No ping]
+  B -- yes --&gt; C{Stop reason set?}
+  C -- yes --&gt; N
+  C -- no --&gt; D{Running, or a deliverable queue?}
+  D -- yes --&gt; N
+  D -- no --&gt; E{Past the window end?}
+  E -- yes --&gt; N
+  E -- no --&gt; F{Cache outlasts the window?}
+  F -- yes --&gt; N
+  F -- no --&gt; G{Cache already expired?}
+  G -- yes --&gt; S[Stop: gone cold]
+  G -- no --&gt; P[Ping at expiry minus margin]</pre>
+    <p>The last three lines carry the timing. A notification held by a paused chat doesn't count as a queue, so a paused chat still gets pings.</p>
+    <c-visual>
+      <Code file="src/keepwarm.ts" line="83" mark="89, 91">
+    if (rec.warm?.stopped) return { nextAt: null, until };
+    // Notifications held by a pause don't count: the chat is idle between the user's messages.
+    if (this.hooks.isBusy(rec.id) || deliverable(rec).length > 0) return { nextAt: null, until };
+    if (!until || now >= until) return { nextAt: null, until };
+    const expires = Date.parse(cache.at) + ttl * 1000;
+    // The cache lasts through the window by itself.
+    if (expires >= until) return { nextAt: null, until };
+    if (expires <= now) return { nextAt: null, until, stopped: 'The cache had already gone cold. Keep-warm starts again after the next turn.' };
+    return { nextAt: Math.max(now, expires - margin(ttl)), until };
+      </Code>
+    </c-visual>
+    <p>When the timer fires, <code>ping()</code> runs <code>plan()</code> again and only sends if the ping is still due within a second; otherwise it just reschedules. A turn that started in the meantime cancels it this way.</p>
+  </section>
+
+  <section>
+    <h2>A 15-minute window on a 5-minute cache takes 3 pings</h2>
+    <p>The turn ends at minute 0, so the cache would expire at 5. Each ping goes out 1 minute early and restarts the 5 minutes. After the third ping the cache lasts to minute 17, past the window end at 15, so no fourth ping is planned.</p>
+    <figure>
+      <svg class="tl" viewBox="0 0 680 210" style="width:100%; height:auto" role="img" aria-label="Timeline: window 0 to 15 minutes, pings at 4, 8 and 12 minutes, the last cache lifetime runs to 17 minutes">
+        <rect class="window" x="110" y="24" width="450" height="16" rx="4"/>
+        <text x="16" y="36">Window</text>
+        <text x="16" y="72">Cache</text>
+        <rect class="life" x="110" y="60" width="150" height="14" rx="4"/>
+        <rect class="life" x="230" y="82" width="150" height="14" rx="4"/>
+        <rect class="life" x="350" y="104" width="150" height="14" rx="4"/>
+        <rect class="last" x="470" y="126" width="150" height="14" rx="4"/>
+        <text class="meta" x="628" y="137">17</text>
+        <line class="ping" x1="230" y1="52" x2="230" y2="160"/>
+        <line class="ping" x1="350" y1="52" x2="350" y2="160"/>
+        <line class="ping" x1="470" y1="52" x2="470" y2="160"/>
+        <circle class="turn" cx="110" cy="160" r="5"/>
+        <circle class="dot" cx="230" cy="160" r="5"/>
+        <circle class="dot" cx="350" cy="160" r="5"/>
+        <circle class="dot" cx="470" cy="160" r="5"/>
+        <text x="16" y="164">Events</text>
+        <text x="96" y="150">turn</text>
+        <text x="208" y="150">ping 1</text>
+        <text x="328" y="150">ping 2</text>
+        <text x="448" y="150">ping 3</text>
+        <line class="until" x1="560" y1="16" x2="560" y2="176"/>
+        <text x="566" y="20">until</text>
+        <line class="axis" x1="110" y1="184" x2="650" y2="184"/>
+        <line class="tick" x1="110" y1="184" x2="110" y2="190"/>
+        <line class="tick" x1="260" y1="184" x2="260" y2="190"/>
+        <line class="tick" x1="410" y1="184" x2="410" y2="190"/>
+        <line class="tick" x1="560" y1="184" x2="560" y2="190"/>
+        <text class="meta" x="106" y="204">0</text>
+        <text class="meta" x="256" y="204">5</text>
+        <text class="meta" x="402" y="204">10</text>
+        <text class="meta" x="540" y="204">15 min</text>
+      </svg>
+      <figcaption>To scale: 30 px per minute. The outlined bar is the cache lifetime that reaches past the window end, which ends the episode without a stop reason.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>A ping that reads less than half the context stops the episode</h2>
+    <p>After each ping, its first main-loop usage is compared with the last turn's context size. The result decides whether the cache estimate moves or a stop reason is recorded.</p>
+    <c-visual>
+      <Card title="What a finished ping does">
+        <Card icon="circle-check" tone="ok" title="Hit: reads at least 50 % of the context" meta="keepwarm.ts:133">The cache estimate moves to the ping's start, with the TTL the ping wrote. The next ping is planned from it.</Card>
+        <Card icon="circle-x" tone="bad" title="Miss: reads less, or nothing" meta="keepwarm.ts:138">Stop reason: the cache had gone cold or changed.</Card>
+        <Card icon="circle-x" tone="bad" title="Failure: an error, or no answer in 2 min" meta="keepwarm.ts:137">Stop reason: the ping failed, with the error.</Card>
+        <Card icon="info" title="A turn ran meanwhile" meta="keepwarm.ts:130">Only the cost is added to the agent. The turn has a newer cache, so the ping neither counts nor stops anything.</Card>
+      </Card>
+    </c-visual>
+    <c-visual>
+      <Code file="src/keepwarm.ts" line="121" mark="123">
+    const read = usage?.cache_read_input_tokens ?? 0;
+    const total = usage ? usage.input_tokens + read + (usage.cache_creation_input_tokens ?? 0) : 0;
+    const ok = !error && read > 0 && read >= HIT_SHARE * (expected || total);
+      </Code>
+    </c-visual>
+    <p>Each stop reason holds until something clears it: <code>plan()</code> returns no ping while <code>rec.warm.stopped</code> is set.</p>
+  </section>
+
+  <section>
+    <h2>The next turn or a settings change starts a new episode</h2>
+    <p>Two places clear the stop reason, and one event re-plans everything.</p>
+    <c-visual>
+      <Card title="What restarts keep-warm">
+        <Card icon="refresh-cw" title="A turn ends" link="file:src/manager.ts:1376">The episode resets: no stop reason, ping count and cost back to 0, the last ping kept for display.</Card>
+        <Card icon="settings" title="The user changes the keep-warm settings" link="file:src/manager.ts:728">The stop reason is deleted, so a stopped episode gets another go.</Card>
+        <Card icon="repeat" title="Any record change re-plans" link="file:src/manager.ts:1516">`changed()` calls `check()` on the agent, and on its chat when that chat keeps warm for experts.</Card>
+      </Card>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Left out</h2>
+    <p>How the ping process keeps the exact prefix (forked session, tools defined but denied, numbered ping texts) is in <a href="file:src/keepwarm.ts:146">run()</a>. A record whose last reply came from a scheduled run gets no pings at all (<a href="file:src/keepwarm.ts:73">line 73</a>). Ping cost uses <code>ownCost</code> in <a href="file:src/agent.ts">agent.ts</a>.</p>
+  </section>
+</main>
+</body>
+</html>

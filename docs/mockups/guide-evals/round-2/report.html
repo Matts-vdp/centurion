@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Round 2 report</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  .lede { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .lede li { display: flex; gap: 8px; align-items: baseline; max-width: 62ch; }
+  .repo { color: var(--hue-fg); font-weight: 500; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .id { font-weight: 500; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Round 2: auth and web are done, api-limits failed on Redis 6</h1>
+    <ul class="lede">
+      <li><c-visual><State state="done">Done</State></c-visual> T1 auth-fix and T2 web-banner, with all tests passing.</li>
+      <li><c-visual><State state="failed">Not done</State></c-visual> T3 api-limits: its Redis script needs Redis 7, and production runs 6.2.</li>
+      <li><c-visual><State state="waiting">Needs you</State></c-visual> Three choices: the banner on the login page, the Redis fix, and what round 3 does.</li>
+    </ul>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Two of three tracks finished</h2>
+    <table>
+      <thead><tr><th>Track</th><th>State</th><th>Result</th><th class="num">Took</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="id">T2</span> <span class="repo" data-repo="web">web-banner</span></td>
+          <td><c-visual><State state="waiting">Question</State></c-visual></td>
+          <td>The expiry banner shows 5 minutes before the token expires. Screenshot in <code>handoffs/round-2/web-banner.findings.md</code>.</td>
+          <td class="num">22 min</td>
+        </tr>
+        <tr>
+          <td><span class="id">T3</span> <span class="repo" data-repo="api">api-limits</span></td>
+          <td><c-visual><State state="failed" /></c-visual></td>
+          <td>The rate limiter's Redis script uses <code>EVAL_RO</code>, which Redis 6 doesn't have.</td>
+          <td class="num">31 min</td>
+        </tr>
+        <tr>
+          <td><span class="id">T1</span> <span class="repo" data-repo="auth">auth-fix</span></td>
+          <td><c-visual><State state="done" /></c-visual></td>
+          <td>Token refresh retries once on a 401. 3 new tests; 212 of 212 pass.</td>
+          <td class="num">14 min</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>T2 asks whether the banner also shows on the login page</h2>
+    <p>The banner works on signed-in pages. On the login page there is usually no token yet, so it would only matter for a session that expires while the user is on that page.</p>
+    <c-visual>
+      <Ask key="banner-login" title="Should the expiry banner also show on the login page?">
+        <Choice key="no" title="No, signed-in pages only">The banner stays as T2 built it.</Choice>
+        <Choice key="yes" title="Yes, on the login page too">A small follow-up in web.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>T3 needs a choice between upgrading Redis and falling back to EVAL</h2>
+    <p>Falling back to <code>EVAL</code> is a change in api alone. Upgrading Redis changes production infrastructure for one script.</p>
+    <c-visual>
+      <Row>
+        <Card title="A. Fall back to EVAL" badge="Recommended" tone="accent">
+          <Card icon="check" tone="ok" title="Only the api repo changes" />
+          <Card icon="check" tone="ok" title="Works on Redis 6.2 and 7" />
+          <Card icon="x" tone="bad" title="Read-only scripts can't go to replicas" />
+        </Card>
+        <Card title="B. Upgrade production Redis to 7">
+          <Card icon="check" tone="ok" title="The script stays as written" />
+          <Card icon="x" tone="bad" title="An infrastructure change and its own rollout" />
+          <Card icon="triangle-alert" tone="warn" title="Other Redis users need checking first" />
+        </Card>
+      </Row>
+      <Assumes>
+        <Assume>The limiter doesn't depend on running read-only scripts on replicas.</Assume>
+        <Assume>No Redis 7 upgrade is already planned.</Assume>
+      </Assumes>
+    </c-visual>
+    <p>A would change if a Redis 7 upgrade is already on the way: then B costs nothing extra.</p>
+    <c-visual>
+      <Ask key="redis" title="How should api-limits handle Redis 6?" recommend="eval">
+        <Choice key="eval" title="A. Fall back to EVAL" />
+        <Choice key="upgrade" title="B. Upgrade production Redis to 7" />
+      </Ask>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Round 3 can ship what is done without waiting for Redis</h2>
+    <p>I recommend deploying auth and web together: both are finished and tested, and the banner and the retry cover the same token expiry. The case against it is the open login-page question; it adds to the banner later and doesn't block it. If web needs a review you haven't done, ship auth alone.</p>
+    <c-visual>
+      <Assumes>
+        <Assume>Neither auth nor web depends on the api rate limiter.</Assume>
+      </Assumes>
+      <Ask key="next" title="What should round 3 do?" recommend="auth-web">
+        <Choice key="auth-web" title="Deploy auth and web together">The Redis fix runs as its own track meanwhile.</Choice>
+        <Choice key="redis-first" title="Fix the Redis issue first">Nothing ships until api-limits passes.</Choice>
+        <Choice key="auth-only" title="Ship auth alone">web waits for the login-page answer.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+</main>
+</body>
+</html>

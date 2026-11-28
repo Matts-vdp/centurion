@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scheduled run states</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  p { max-width: 62ch; }
+  td code, li code { white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>A scheduled run goes waiting, queued, running, then ends</h1>
+    <p>The scheduler creates a run as <code>waiting</code>, <code>pending</code> or <code>skipped</code>, and its drain sends the prompt as a message, which makes the run <code>queued</code>. Delivery sets <code>running</code>, and the turn's end sets <code>done</code>, <code>failed</code> or <code>interrupted</code>. The scheduler owns timing and the concurrency limit; the manager owns the message's life in the agent's queue.</p>
+    <c-visual>
+      <Assumes>
+        <Assume>A `queued` run survives a restart, because the agent's queue is saved and only `running` runs are reset on startup.</Assume>
+        <Assume>Deleting or pausing a task doesn't change its existing runs. I didn't read `deleteSchedule` closely.</Assume>
+      </Assumes>
+    </c-visual>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Five states lead in, four states end a run</h2>
+    <p>The happy path goes down the middle. Every other edge is a check that fails, or something the user does.</p>
+<pre class="mermaid">stateDiagram-v2
+  direction TB
+  [*] --&gt; waiting: occurrence due, or Run now
+  [*] --&gt; pending: missed, missedRuns is ask
+  [*] --&gt; skipped: overlap or missed
+  pending --&gt; waiting: Run now
+  pending --&gt; skipped: Skip, or next occurrence
+  waiting --&gt; queued: drain sends the message
+  waiting --&gt; skipped: chat gone or previous run busy
+  waiting --&gt; failed: sending throws
+  queued --&gt; running: message delivered
+  queued --&gt; cancelled: removed from queue, or stop
+  running --&gt; done: turn ends
+  running --&gt; failed: turn ends with an error
+  running --&gt; interrupted: interrupt, or restart
+  running --&gt; cancelled: stop
+  done --&gt; [*]
+  failed --&gt; [*]
+  interrupted --&gt; [*]
+  cancelled --&gt; [*]
+  skipped --&gt; [*]</pre>
+    <p>The edge that matters most is <code>waiting → queued</code>. Up to there, a run is only a record in the task. After it, the run's fate follows its message in the agent's queue, and the manager finds the run again through the <code>schedule: { taskId, runId }</code> link on that message.</p>
+  </section>
+
+  <section>
+    <h2>The scheduler decides how a run is born</h2>
+    <p>Every 30 seconds, <code>tick</code> calls <code>dueRuns</code> for each active task whose <code>nextAt</code> has passed. A run is on time when its occurrence is the only one and is less than one tick old. Otherwise it was missed while Centurion was off.</p>
+    <table>
+      <thead><tr><th>Situation</th><th>New run</th></tr></thead>
+      <tbody>
+        <tr><td>On time, nothing busy</td><td><code>waiting</code>, trigger <code>schedule</code></td></tr>
+        <tr><td>On time, previous run still busy</td><td><code>skipped</code>: "previous run still running" or "still queued"</td></tr>
+        <tr><td>Missed, within <code>catchUpDays</code>, <code>missedRuns: run</code></td><td><code>waiting</code>, trigger <code>catchUp</code>, plus one <code>skipped</code> for the older misses</td></tr>
+        <tr><td>Missed, <code>missedRuns: ask</code></td><td><code>pending</code>, so the user chooses Run now or Skip</td></tr>
+        <tr><td>Missed, outside the window or <code>missedRuns: skip</code></td><td>one <code>skipped</code>: "missed while Centurion was off (n runs)"</td></tr>
+        <tr><td>Run now pressed</td><td>the <code>pending</code> run becomes <code>waiting</code>, else a new <code>manual</code> run; either way <code>requested</code></td></tr>
+      </tbody>
+    </table>
+    <p>The overlap rule depends on the target: a new-chat task skips while an earlier run is <code>waiting</code>, <code>queued</code> or <code>running</code>. A task that targets an existing chat only skips while one is still <code>waiting</code> or <code>queued</code>, so a new prompt can queue behind a running one. A <code>pending</code> run is skipped with "new occurrence arrived" when the next occurrence is due.</p>
+  </section>
+
+  <section>
+    <h2>The drain starts waiting runs up to the limit</h2>
+    <p><code>drain</code> counts runs that are <code>queued</code> or <code>running</code> across all tasks and starts <code>waiting</code> runs until it reaches <code>maxRunning</code>. While schedules or the task are paused, a run waits unless Run now requested it.</p>
+    <c-visual>
+      <Code file="src/schedule.ts" line="83" mark="85-87">
+    let occupied = tasks.flatMap((t) => t.runs).filter((r) => r.status === 'queued' || r.status === 'running').length;
+    for (const task of tasks) for (const run of task.runs) {
+      if (run.status !== 'waiting' || occupied >= this.options.maxRunning) continue;
+      if ((this.hooks.paused() || task.status === 'paused') && !run.requested) continue;
+      this.hooks.startRun(task, run);
+      </Code>
+    </c-visual>
+    <p><code>startScheduleRun</code> checks again before sending: a run is skipped when the target chat was deleted or archived, or the previous run is still busy. Otherwise the manager creates the chat (new-chat tasks), sets <code>queued</code> and sends the prompt. If that throws, the run is <code>failed</code> with the error as its reason.</p>
+    <c-visual>
+      <Code file="src/manager.ts" line="359">
+      run.status = 'queued'; run.agentId = agent.id;
+      </Code>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>The agent's turn sets the outcome</h2>
+    <p>When the runtime delivers the message, <code>onDeliver</code> marks the run <code>running</code> and records the prompt's uuid. When the turn ends, <code>onTurnEnd</code> maps the reply to the end state, unless a stop already cancelled the run. It then archives new-chat runs beyond <code>keepRuns</code> and drains again, so the next waiting run takes the free slot.</p>
+    <c-visual>
+      <Linked>
+        <Row>
+          <Card link="deliver" icon="play" title="Delivered" meta="onDeliver">The run becomes running.</Card>
+          <Card link="end" icon="flag" title="Turn ended" meta="onTurnEnd">Interrupted, failed or done.</Card>
+        </Row>
+        <Code file="src/manager.ts" line="634" links="634=deliver">
+      scheduled.run.status = 'running'; scheduled.run.startedAt = rec.turnStartedAt ?? new Date().toISOString();
+        </Code>
+        <Code file="src/manager.ts" line="1366" links="1366=end">
+      if (run.status !== 'cancelled') run.status = reply.interrupted ? 'interrupted' : reply.isError ? 'failed' : 'done';
+        </Code>
+      </Linked>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Cancelled and interrupted come from outside the turn</h2>
+    <c-visual>
+      <Card title="Four events end a run early">
+        <Card icon="trash-2" title="Removing the queued message cancels the run" meta="removeQueued">Then the drain runs, so another run can start.</Card>
+        <Card icon="ban" title="Stopping the agent cancels its queued and running runs" meta="stop">Each dropped message and the handled one cancel their runs.</Card>
+        <Card icon="pause" title="Interrupting the turn makes it interrupted" meta="onTurnEnd">The reply has interrupted set, so the run doesn't count as failed.</Card>
+        <Card icon="refresh-cw" title="A restart makes running runs interrupted" meta="Manager constructor">The reason is "manager restarted". Queued runs keep waiting in the saved queue.</Card>
+      </Card>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Not covered here</h2>
+    <p>What deleting or pausing a task does to its existing runs, the 50-run cap on <code>task.runs</code>, and the startup delay that holds back old overdue tasks for <code>startupDelaySeconds</code>. To check these, read <code>deleteSchedule</code> in <code>src/manager.ts</code> and <code>scripts/test-schedule.mjs</code>.</p>
+  </section>
+</main>
+</body>
+</html>
