@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review: conflict versions in gitconflict.ts</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section, .finding { display: grid; gap: 12px; }
+  section { gap: 32px; }
+  .top { margin: 0; padding-left: 20px; }
+  .sure { font-size: 13.5px; color: var(--text-3); }
+  .sev { font-size: 13.5px; font-weight: 500; color: var(--failed); }
+  .sev.should { color: var(--waiting); }
+  .sev.minor { color: var(--text-2); }
+  .run { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .run figure { margin: 0; display: grid; gap: 4px; }
+  .run figcaption { font-size: 12.5px; color: var(--text-3); }
+  .run pre { margin: 0; }
+  p { max-width: 62ch; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Review: conflict versions in gitconflict.ts</h1>
+    <p class="c-lede">Not ready: with git's default settings, resolving a block inline (or with Resolve simple) can save duplicated lines.</p>
+    <ol class="top">
+      <li><a href="#r1">R1 Block sides come from a different merge than the block positions</a></li>
+      <li><a href="#r2">R2 A line of seven <code>=</code> inside a side moves the divider</a></li>
+    </ol>
+    <ol class="c-assume">
+      <li>Users keep git's default <code>merge.conflictStyle</code> (merge), or use <code>zdiff3</code>; only <code>diff3</code> avoids R1.</li>
+      <li>The installed git uses merge-ort (git 2.34+), which refines conflicts and diffs with histogram.</li>
+    </ol>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Blocks</h2>
+
+    <article class="finding" id="r1">
+      <h3>R1 · Block sides come from a different merge than the block positions</h3>
+      <p>Each block's <code>start</code>/<code>end</code> comes from the working file, but its yours, base and incoming text comes from a fresh <code>git merge-file --diff3</code>. <span class="sev">Blocks</span></p>
+      <p>Git's default and <code>zdiff3</code> styles move lines both sides share out of the markers; <code>--diff3</code> keeps them inside. Replacing the trimmed span with the untrimmed side writes those shared lines twice. The only guard is the block count, which matches here.</p>
+      <p class="sure">Seen in a run: a scratch repo, then <code>conflictFile</code> and <code>resolveSimpleConflicts</code> called directly.</p>
+      <c-visual>
+        <Code file="src/gitconflict.ts" line="80" mark="80, 82, 84-85">
+      const generated = await git(repo.top, ['merge-file', '-p', '--diff3', '-L', 'yours', '-L', 'base', '-L', 'incoming', ...names]);
+      const fromIndex = markerSpans(generated.stdout.toString('utf8'));
+      const positions = markerSpans(merged);
+      if (fromIndex.length !== positions.length) throw new FileError(409, `Conflict markers changed (${positions.length} in file, ${fromIndex.length} in index). Refresh or resolve the file in an editor`);
+      blocks = positions.map((span, i) => ({ start: span.start, end: span.end,
+        base: fromIndex[i].base, yours: fromIndex[i].yours, incoming: fromIndex[i].incoming }));
+        </Code>
+      </c-visual>
+      <p>Base <code>a b c</code>, ours <code>a1 b1 c</code>, theirs <code>a1 b 1 c</code>. Resolve simple picks yours because the sides differ only in whitespace, saves the left result and stages it, with no review:</p>
+      <div class="run">
+        <figure><figcaption>Working file after the merge</figcaption><pre>a1
+&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD
+b1
+=======
+b 1
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; other
+c</pre></figure>
+        <figure><figcaption>Saved by Resolve simple; block yours was "a1\nb1\n"</figcaption><pre>a1
+a1
+b1
+c</pre></figure>
+      </div>
+      <ul>
+        <li>Taking yours on a block in the conflict viewer gives the same duplicate, and so does <code>zdiff3</code> (both seen in the run).</li>
+        <li>Histogram (merge-ort) and myers (merge-file) can split a file into equal block counts at different places, which puts one block's sides on another's span. Not reproduced.</li>
+      </ul>
+      <p>The fix: build positions and side texts from the same output. Either parse the sides from the working file's own markers (they are git's real conflict) and use the index stages only for base, or call merge-file with the repo's style (<code>--zdiff3</code>, or no style flag for merge) and <code>--diff-algorithm=histogram</code>, and refuse unless its text outside the markers equals the working file's.</p>
+      <c-visual>
+        <Ask key="r1-fix" title="Which source should the block sides come from?" recommend="worktree">
+          <Choice key="worktree" title="The working file's markers">What the user sees is what gets saved. Base still needs the index stages, or comes only from diff3 markers.</Choice>
+          <Choice key="regen" title="A regenerated merge, checked against the file">Keeps the index as the source of truth, but needs the conflict style and diff algorithm to match git's.</Choice>
+        </Ask>
+      </c-visual>
+    </article>
+  </section>
+
+  <section>
+    <h2>Should fix</h2>
+
+    <article class="finding" id="r2">
+      <h3>R2 · A line of seven <code>=</code> inside a side moves the divider</h3>
+      <p>The span parser keeps the last <code>=======</code> before <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>, so a side that holds such a line (a Markdown or RST underline under a 7-letter title) is split in the wrong place. <span class="sev should">Should fix</span></p>
+      <p class="sure">Seen in a run: theirs <code>Release / ======= / notes</code> gave incoming <code>"notes\n"</code>; the title and underline went into base. Taking incoming would save only <code>notes</code>.</p>
+      <c-visual>
+        <Code file="src/gitconflict.ts" line="25" mark="27">
+    for (let j = i + 1; j < lines.length; j++) {
+      if (middle < 0 && /^\|{7}(?: |\r?$)/.test(lines[j][0])) middle = j;
+      else if (/^={7}\r?\n?$/.test(lines[j][0])) divider = j;
+      else if (/^>{7}(?: |\r?$)/.test(lines[j][0])) { end = j; break; }
+    }
+        </Code>
+      </c-visual>
+      <p>The fix: for the regenerated merge, pass <code>--marker-size</code> longer than any run of <code>&lt;</code>, <code>|</code>, <code>=</code> or <code>&gt;</code> at a line start in the three inputs, so its markers can't collide with content. For the working file, take the first divider after the base marker, not the last.</p>
+    </article>
+  </section>
+
+  <section>
+    <h2>Minor</h2>
+    <ul>
+      <li><b>R3</b> Labels for stashes only check <code>stash@{0}</code> (<a href="file:src/gitconflict.ts:61">line 61</a>). After <code>git stash apply stash@{1}</code> or <code>git checkout -m</code>, the user's own local changes are labelled "incoming commit". Which version gets saved is still right. Read from the code only.</li>
+      <li><b>R4</b> Markers are fixed at 7 characters, and merge-file ignores attributes. A <code>conflict-marker-size</code> attribute, a <code>merge=union</code> or custom driver, or a rerere preimage gives a "Conflict markers changed" error instead of blocks. It refuses to resolve; it never saves wrong text. Read from the code only.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Check by hand</h2>
+    <ul>
+      <li>R1 in the conflict viewer with a real merge: take yours on one block and look at the saved file.</li>
+      <li>A rebase conflict and a <code>git stash pop</code> conflict, to confirm the swapped sides and labels. I checked those from the code, not in a run.</li>
+    </ul>
+    <p class="sure">Not reviewed: the callers in <a href="file:src/gitwrite.ts:277">gitwrite.ts</a> beyond how they use <code>blocks</code>, and the UI resolvers. The scratch scripts are in <code>scratchpad/cf-test/</code>, outside the repo.</p>
+  </section>
+</main>
+</body>
+</html>

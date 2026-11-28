@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Round 2: token expiry</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  section { display: grid; gap: 12px; }
+  p { max-width: 62ch; margin: 0; }
+  .status { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+  .status b { font-weight: 500; margin-right: 8px; }
+  .rows { display: grid; grid-template-columns: max-content max-content max-content minmax(0, 1fr) max-content; gap: 0 16px; }
+  .rows > div { display: contents; }
+  .rows > div > * { padding: 10px 0; border-top: 1px solid var(--line); line-height: 1.4; }
+  .id { font: 13px var(--mono); color: var(--text-3); }
+  .repo { color: var(--hue-fg); font-weight: 500; }
+  .result { display: grid; gap: 4px; }
+  .result small { font-size: 13.5px; color: var(--text-2); }
+  .num { font: 13px var(--mono); color: var(--text-2); text-align: right; }
+  @media (max-width: 600px) {
+    .rows { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+    .rows .name, .rows .repo { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Round 2: token expiry</h1>
+    <ul class="status">
+      <li><b>Done</b>T1 auth-fix retries the token refresh once on a 401, and T2 web-banner shows the expiry banner.</li>
+      <li><b>Not done</b>T3 api-limits failed: its Redis script needs Redis 7, production runs 6.2.</li>
+      <li><b>Needs you</b>three choices below: the banner on the login page, the Redis fix, and what round 3 ships.</li>
+    </ul>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Two of three tracks are done; api-limits failed on the Redis version</h2>
+    <div class="rows">
+      <div>
+        <span class="id">T2</span><span class="name">web-banner</span><span class="repo" data-repo="web">web</span>
+        <span class="result"><span><span class="c-state" data-state="waiting">Needs you</span> The banner shows 5 minutes before the token expires.</span>
+          <small>Open question: show it on the login page too? Screenshot in <code>handoffs/round-2/web-banner.findings.md</code>.</small></span>
+        <span class="num">22 min</span>
+      </div>
+      <div>
+        <span class="id">T3</span><span class="name">api-limits</span><span class="repo" data-repo="api">api</span>
+        <span class="result"><span><span class="c-state" data-state="failed">Failed</span> The rate limiter's script errors on Redis 6.</span>
+          <small><code>EVAL_RO</code> exists only in Redis 7; production runs 6.2.</small></span>
+        <span class="num">31 min</span>
+      </div>
+      <div>
+        <span class="id">T1</span><span class="name">auth-fix</span><span class="repo" data-repo="auth">auth</span>
+        <span class="result"><span><span class="c-state" data-state="done">Done</span> Token refresh retries once on a 401.</span>
+          <small>3 new tests; all 212 tests pass.</small></span>
+        <span class="num">14 min</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The banner most likely belongs only on signed-in pages</h2>
+    <p>On the login page the user has no token yet, so a banner about it expiring has nothing to count down. A case for it: a user sent back to login after expiry might want to know why. That case is a different message, not this banner.</p>
+    <c-visual>
+      <Ask key="login-banner" title="Should the expiry banner also show on the login page?" recommend="no">
+        <Choice key="no" title="No, signed-in pages only">T2 ships as it is.</Choice>
+        <Choice key="yes" title="Yes, on the login page too">A small follow-up in web.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Falling back to EVAL fixes T3 without touching production</h2>
+    <p>The fallback is a change in the api repo only; an upgrade touches production infrastructure and needs its own rollout. The cost of <code>EVAL</code>: the script can no longer run on read-only replicas. If a Redis 7 upgrade is already planned, the upgrade is the better choice.</p>
+    <ol class="c-assume">
+      <li>The rate limiter runs against the primary today, so losing replica reads costs nothing now.</li>
+      <li>No Redis upgrade is scheduled. Neither was checked.</li>
+    </ol>
+    <c-visual>
+      <Ask key="redis-fix" title="How should T3 handle Redis 6.2?" recommend="eval">
+        <Choice key="eval" title="Fall back to EVAL">Use EVAL_RO on Redis 7, EVAL on 6.</Choice>
+        <Choice key="upgrade" title="Upgrade production Redis to 7">The script stays as it is.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Round 3 can ship auth and web while api is fixed</h2>
+    <p>The refresh and the banner don't depend on the rate limiter, so holding them for the Redis fix delays finished work. The case against shipping them together: the banner's login-page question is still open. Answer it first, and the pair is ready.</p>
+    <ol>
+      <li>You: answer the three questions on this page.</li>
+      <li>Me: start round 3 with the deploy you pick and, in parallel, a T3 retry in api with the Redis fix you pick.</li>
+      <li>web-banner: a follow-up only if you want the banner on the login page.</li>
+    </ol>
+    <c-visual>
+      <Ask key="next-round" title="What should round 3 ship?" recommend="auth-web">
+        <Choice key="auth-web" title="Deploy auth and web together">The Redis fix runs in parallel.</Choice>
+        <Choice key="redis-first" title="Fix the Redis issue first">Deploy all three once T3 passes.</Choice>
+        <Choice key="auth-only" title="Ship auth alone">web waits for the banner question.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+</main>
+</body>
+</html>

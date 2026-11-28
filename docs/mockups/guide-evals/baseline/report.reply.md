@@ -1,0 +1,3 @@
+I've opened the round 2 report beside the chat. It needs three answers from you: whether the banner should show on the login page, how to fix Redis, and what round 3 ships. I marked a recommended option on each.
+
+Only the text checks ran on the page. No panel had it open within 8 seconds, so its layout hasn't been checked yet. The findings file path is shown as plain text, not a link, because the file doesn't exist.

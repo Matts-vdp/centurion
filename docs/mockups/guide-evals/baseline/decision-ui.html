@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Where desktop alerts are configured</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  p { max-width: 62ch; margin: 0; }
+  .mock { background: var(--sunken); border-radius: 10px; padding: 16px; display: grid; gap: 12px;
+          grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+  .pop { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 8px; font-size: 13.5px; }
+  .pop.wide { grid-column: 1 / -1; }
+  .pop-title { font-weight: 500; }
+  .where { font-size: 12.5px; color: var(--text-3); }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 8px; align-items: center; }
+  .row + .row { border-top: 1px solid var(--line); padding-top: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; overflow: hidden; }
+  .seg span { padding: 2px 8px; color: var(--text-2); }
+  .seg span.on { background: var(--accent-soft); color: var(--text); }
+  .note { font-size: 12.5px; color: var(--text-3); }
+  .link { font-size: 12.5px; color: var(--accent-text); }
+  .box { display: inline-block; width: 14px; height: 14px; border: 1.5px solid var(--text-3); border-radius: 4px; vertical-align: middle; }
+  .box.on { background: var(--accent); border-color: var(--accent); }
+  table.matrix { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.matrix th, table.matrix td { padding: 6px 4px; border-top: 1px solid var(--line); text-align: center; }
+  table.matrix th:first-child, table.matrix td:first-child { text-align: left; }
+  table.matrix thead th { color: var(--text-2); font-weight: 500; font-size: 12.5px; border-top: 0; }
+  .dim { color: var(--text-3); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pick where alerts are configured</h1>
+    <p class="c-lede">Each of the four events should switch on and off by itself, both globally and per agent. Pick where those switches live, and I'll change the settings model to match.</p>
+    <p>Today the sidebar bell holds two defaults (Chats on, Experts off). Each agent's <code>⋯</code> menu has one on/off override (<a href="file:ui/src/AlertsMenu.tsx">AlertsMenu.tsx</a>, <a href="file:ui/src/Header.tsx:160">Header.tsx</a>). The four events map onto what <a href="file:ui/src/desktopNotify.ts:153">AlertWatcher.update</a> already emits, so mostly the UI changes.</p>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>The four events come from what the watcher already sees</h2>
+    <dl class="c-facts">
+      <dt>Turn ended</dt><dd>A chat's turn ends with a reply. Today this is the <code>turn</code> event for a top-level agent.</dd>
+      <dt>Expert finished</dt><dd>The same <code>turn</code> event for an expert. It replaces today's Experts default.</dd>
+      <dt>Needs you</dt><dd>A permission request, a waiting track plan or an open question set: the <code>permission</code>, <code>plan</code> and <code>questions</code> events.</dd>
+      <dt>Turn failed</dt><dd>A turn that ends with status <code>error</code>. Today it is a <code>turn</code> event with a <code>Failed:</code> body, so it becomes its own event.</dd>
+    </dl>
+    <ol class="c-assume">
+      <li>Needs you stays one switch: permissions, plans and questions don't get separate switches.</li>
+      <li>Settings stay per browser in <code>localStorage</code>, as today.</li>
+      <li>The old flags migrate. Chats becomes Turn ended, Experts becomes Expert finished, and the other two start on. An agent's old override sets all four on or off.</li>
+      <li>Interrupts and stops still never alert.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>A keeps today's split and only adds rows</h2>
+    <p>The bell gets one switch per event. The <code>⋯</code> menu keeps one on/off switch per agent, which mutes or unmutes all four events for that agent.</p>
+    <div class="mock" aria-label="Sketch of option A">
+      <div class="pop">
+        <div class="where">Sidebar bell</div>
+        <div class="pop-title">Desktop alerts</div>
+        <div class="row"><span>Turn ended</span><span class="box on"></span></div>
+        <div class="row"><span>Expert finished</span><span class="box"></span></div>
+        <div class="row"><span>Needs you</span><span class="box on"></span></div>
+        <div class="row"><span>Turn failed</span><span class="box on"></span></div>
+      </div>
+      <div class="pop">
+        <div class="where">Header ⋯ menu</div>
+        <div class="row"><span>Turn off desktop alerts</span><span class="note">all events</span></div>
+      </div>
+    </div>
+    <dl class="c-facts">
+      <dt>For it</dt><dd>The smallest change, about a day, and no new UI surface.</dd>
+      <dt>Against it</dt><dd>It meets only half the request: you can't say "for this expert, only when it needs me".</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>B puts the same four switches in both places</h2>
+    <p>The bell holds the defaults. Each agent's <code>⋯</code> menu gets <strong>Alerts…</strong>: the same rows, each Default, On or Off.</p>
+    <div class="mock" aria-label="Sketch of option B">
+      <div class="pop">
+        <div class="where">Sidebar bell: defaults</div>
+        <div class="pop-title">Desktop alerts</div>
+        <div class="row"><span>Turn ended</span><span class="box on"></span></div>
+        <div class="row"><span>Expert finished</span><span class="box"></span></div>
+        <div class="row"><span>Needs you</span><span class="box on"></span></div>
+        <div class="row"><span>Turn failed</span><span class="box on"></span></div>
+        <div class="note">2 agents differ: auth-fix, docs-sweep <span class="link">Reset</span></div>
+      </div>
+      <div class="pop">
+        <div class="where">Header ⋯ › Alerts… for auth-fix</div>
+        <div class="row"><span>Expert finished</span><span class="seg"><span>Default</span><span class="on">On</span><span>Off</span></span></div>
+        <div class="row"><span>Needs you</span><span class="seg"><span class="on">Default</span><span>On</span><span>Off</span></span></div>
+        <div class="row"><span>Turn failed</span><span class="seg"><span class="on">Default</span><span>On</span><span>Off</span></span></div>
+        <div class="note">Default follows the bell: on, on, on.</div>
+      </div>
+    </div>
+    <p>An expert's popover skips Turn ended and a chat's skips Expert finished. The bell names the agents that differ, with Reset.</p>
+    <dl class="c-facts">
+      <dt>For it</dt><dd>Both levels work the same way. Each switch sits next to what it affects, and the bell still shows which agents differ.</dd>
+      <dt>Against it</dt><dd>A three-way control per row takes longer to read than a checkbox, and it adds a popover to build (about two days).</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>C moves everything to a settings dialog</h2>
+    <p>The bell opens a dialog with one table: the defaults on top, then a row for each agent with overrides, and an Add agent link. The <code>⋯</code> item opens the same dialog, scrolled to that agent.</p>
+    <div class="mock" aria-label="Sketch of option C">
+      <div class="pop wide">
+        <div class="where">Settings dialog › Desktop alerts</div>
+        <table class="matrix">
+          <thead><tr><th></th><th>Turn ended</th><th>Expert finished</th><th>Needs you</th><th>Turn failed</th></tr></thead>
+          <tbody>
+            <tr><td>Defaults</td><td><span class="box on"></span></td><td><span class="box"></span></td><td><span class="box on"></span></td><td><span class="box on"></span></td></tr>
+            <tr><td>auth-fix</td><td class="dim">–</td><td><span class="box on"></span></td><td class="dim">default</td><td class="dim">default</td></tr>
+            <tr><td>docs-sweep</td><td class="dim">–</td><td><span class="box"></span></td><td><span class="box"></span></td><td class="dim">default</td></tr>
+          </tbody>
+        </table>
+        <div class="link">+ Add agent</div>
+      </div>
+    </div>
+    <dl class="c-facts">
+      <dt>For it</dt><dd>Every switch on one screen. The dialog would also give later settings a home.</dd>
+      <dt>Against it</dt><dd>It's a new surface the app doesn't have yet (about three days). To change one agent, you leave that agent's view. A four-column table is tight at panel width.</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>I recommend B</h2>
+    <dl class="c-facts">
+      <dt>Why</dt><dd>It covers both halves of the request in the two places you already look, with the same rows for defaults and overrides.</dd>
+      <dt>Strongest case against</dt><dd>Overrides are spread across agents. The bell's "2 agents differ" line is the only overview.</dd>
+      <dt>Would change my mind</dt><dd>If you plan a settings dialog anyway (for other roadmap settings such as model defaults or keep-warm), C is the better home.</dd>
+    </dl>
+    <c-visual>
+      <Ask key="alerts-ui" title="Where should the per-event alert switches live?" recommend="b">
+        <Choice key="a" title="A, more rows in the bell">One on/off per agent, as today.</Choice>
+        <Choice key="b" title="B, the same switches in the bell and each agent's menu">Defaults in the bell; Default, On or Off per agent in a popover.</Choice>
+        <Choice key="c" title="C, one settings dialog with a table">The defaults and every agent's overrides in one place.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+</main>
+</body>
+</html>

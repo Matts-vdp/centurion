@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How a scheduled run moves through its states</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  p { max-width: 62ch; }
+  .later { font-size: 13.5px; color: var(--text-3); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>How a scheduled run moves through its states</h1>
+    <p class="c-lede">A run is created as <code>waiting</code> (or <code>pending</code> for a missed run under "ask"). It becomes <code>queued</code> when its message enters an agent's queue, <code>running</code> when that message is delivered, and it ends as <code>done</code>, <code>failed</code>, <code>interrupted</code>, <code>cancelled</code> or <code>skipped</code>.</p>
+    <p><code>dueRuns</code> and <code>Scheduler</code> in <a href="file:src/schedule.ts">src/schedule.ts</a> create runs and pick the waiting ones to start. The manager's hooks in <a href="file:src/manager.ts">src/manager.ts</a> move a run on as its message is queued, delivered and answered. Everything below comes from reading the code, not from a run.</p>
+    <ol class="c-assume">
+      <li>The state names are the ones in <code>ScheduledRun.status</code> (<a href="file:src/types.ts:35">src/types.ts:35</a>).</li>
+      <li>Runs created by Run now behave like scheduled ones once they are <code>waiting</code>, apart from the <code>requested</code> flag.</li>
+    </ol>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Four states are live and five are final</h2>
+    <p>The diagram shows every transition. Final states never change again, apart from restart recovery, which only touches <code>running</code>.</p>
+<pre class="mermaid">stateDiagram-v2
+  direction LR
+  [*] --&gt; waiting: due now, or Run now
+  [*] --&gt; pending: missed, missedRuns = ask
+  [*] --&gt; skipped: overlap or missed
+  pending --&gt; waiting: Run now
+  pending --&gt; skipped: Skip, or next occurrence
+  waiting --&gt; queued: drain starts it
+  waiting --&gt; skipped: target gone or busy
+  waiting --&gt; failed: sending threw
+  queued --&gt; running: message delivered
+  queued --&gt; cancelled: removed or stopped
+  running --&gt; done: turn ends
+  running --&gt; failed: turn errors
+  running --&gt; interrupted: interrupt or restart
+  running --&gt; cancelled: agent stopped
+  done --&gt; [*]
+  failed --&gt; [*]
+  interrupted --&gt; [*]
+  cancelled --&gt; [*]
+  skipped --&gt; [*]</pre>
+    <c-visual>
+      <Row>
+        <Card icon="hourglass" title="pending" tone="warn">A missed run that waits for the user to choose Run now or Skip.</Card>
+        <Card icon="clock" title="waiting">Ready to start; waits for a free slot, or for schedules to be resumed.</Card>
+        <Card icon="list" title="queued">Its message sits in an agent's queue.</Card>
+        <Card icon="loader" title="running" tone="running">The agent is working on the run's message.</Card>
+      </Row>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>A tick creates runs from the task's due occurrences</h2>
+    <p>Every 30 seconds, <code>Scheduler.tick</code> calls <code>dueRuns</code> for each active task whose <code>nextAt</code> has passed. The run it creates depends on whether the occurrence is on time, how many were missed, and whether a previous run still occupies the task.</p>
+    <dl class="c-facts">
+      <dt>On time</dt><dd><code>waiting</code>, with <code>trigger: schedule</code>. Older occurrences in the same window go into one <code>skipped</code> run ("missed while Centurion was off").</dd>
+      <dt>Missed, missedRuns = run</dt><dd>The latest occurrence within <code>catchUpDays</code> becomes a <code>waiting</code> catch-up run. The rest become one <code>skipped</code> run.</dd>
+      <dt>Missed, missedRuns = ask</dt><dd>The latest occurrence becomes <code>pending</code>, and the user decides.</dd>
+      <dt>Missed, missedRuns = skip</dt><dd>Everything becomes one <code>skipped</code> run. The same happens to occurrences older than the catch-up window.</dd>
+      <dt>Overlap</dt><dd>The new run is <code>skipped</code> right away, with the overlap as its reason (below).</dd>
+    </dl>
+    <p>The overlap rule differs by target. A new-chat task skips while any earlier run is still active. A task that targets an existing chat skips only while an earlier run hasn't started: one run may be working while the next one waits.</p>
+    <c-visual>
+      <Code file="src/schedule.ts" line="15" mark="16-17">
+  const overlap = task.target.kind === 'newChat'
+    ? task.runs.some((r) => r.status === 'waiting' || r.status === 'queued' || r.status === 'running') ? 'previous run still running' : null
+    : task.runs.some((r) => r.status === 'waiting' || r.status === 'queued') ? 'previous run still queued' : null;
+      </Code>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>A pending run waits for the user, or the next occurrence</h2>
+    <p>The user can move a <code>pending</code> run in two ways, and a third move comes from the schedule itself.</p>
+    <dl class="c-facts">
+      <dt>Run now</dt><dd><code>runScheduleNow</code> reuses the pending run: it becomes <code>waiting</code> with <code>requested</code> set (<a href="file:src/manager.ts:290">src/manager.ts:290</a>). With no pending run, Run now adds a new <code>waiting</code> run with <code>trigger: manual</code>.</dd>
+      <dt>Skip</dt><dd><code>skipScheduleMiss</code> sets <code>skipped</code>, reason "skipped by user" (<a href="file:src/manager.ts:302">src/manager.ts:302</a>).</dd>
+      <dt>Next occurrence</dt><dd>When the task comes due again, the tick skips the old pending run with "new occurrence arrived" (<a href="file:src/schedule.ts:67">src/schedule.ts:67</a>). So at most one run is pending per task.</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Drain starts waiting runs while slots are free</h2>
+    <p><code>drain</code> counts the <code>queued</code> and <code>running</code> runs across all tasks. It starts waiting runs only while that count is under <code>maxRunning</code>. While schedules are paused, globally or for the task, a waiting run stays <code>waiting</code> unless Run now requested it, and the next drain tries again.</p>
+    <c-visual>
+      <Code file="src/schedule.ts" line="83" mark="85-86">
+    let occupied = tasks.flatMap((t) => t.runs).filter((r) => r.status === 'queued' || r.status === 'running').length;
+    for (const task of tasks) for (const run of task.runs) {
+      if (run.status !== 'waiting' || occupied >= this.options.maxRunning) continue;
+      if ((this.hooks.paused() || task.status === 'paused') && !run.requested) continue;
+      </Code>
+    </c-visual>
+    <p>Drain runs after each tick and Run now. It also runs when a run ends, is removed from a queue or is stopped. A freed slot is filled at that moment, not 30 seconds later.</p>
+  </section>
+
+  <section>
+    <h2>startScheduleRun queues the run, or ends it on the spot</h2>
+    <p><code>startScheduleRun</code> checks the target again before it sends anything, since the chat may have changed while the run waited.</p>
+    <c-visual>
+      <Column arrows>
+        <Card icon="play" title="startScheduleRun(task, run)" link="file:src/manager.ts:338" />
+        <Row>
+          <Card icon="ban" title="skipped" arrow="target gone or busy">The chat was deleted or archived, or a previous run is still queued (existing chat) or active (new chat).</Card>
+          <Card icon="list" title="queued" arrow="message sent">A new chat is created when needed, then the prompt goes into its queue. The run records <code>agentId</code> and <code>messageId</code>.</Card>
+          <Card icon="circle-x" title="failed" tone="bad" arrow="threw">Creating the chat or sending the message threw. The error becomes the reason.</Card>
+        </Row>
+      </Column>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>The agent's queue decides the rest</h2>
+    <p>From <code>queued</code> on, the run follows its queue entry. The message carries a <code>schedule: { taskId, runId }</code> link that <code>linkedRun</code> resolves.</p>
+    <dl class="c-facts">
+      <dt>queued → running</dt><dd>The message is delivered (<code>onDeliver</code>). The run gets <code>startedAt</code> and <code>promptUuid</code>.</dd>
+      <dt>running → done / failed / interrupted</dt><dd>The turn ends (<code>onTurnEnd</code>, below). An error reply also writes its text to <code>reason</code>.</dd>
+      <dt>queued → cancelled</dt><dd>The user removes the message from the queue (<code>removeQueued</code>), or stops the agent, which clears its queue.</dd>
+      <dt>running → cancelled</dt><dd>The user stops the agent mid-turn (<code>stop</code>).</dd>
+      <dt>running → interrupted</dt><dd>The user interrupts the turn, or the manager restarts while the run is running. On startup every <code>running</code> run becomes <code>interrupted</code> with reason "manager restarted".</dd>
+    </dl>
+    <c-visual>
+      <Code file="src/manager.ts" line="1362" mark="1366">
+    const scheduled = this.linkedRun(handled.schedule);
+    if (scheduled) {
+      reply.scheduled = true;
+      const { task, run } = scheduled;
+      if (run.status !== 'cancelled') run.status = reply.interrupted ? 'interrupted' : reply.isError ? 'failed' : 'done';
+      </Code>
+    </c-visual>
+    <p>Line 1366 lets a stop win over the turn's own result. <code>stop</code> marks the run <code>cancelled</code> first, and the turn's end then leaves that status alone.</p>
+  </section>
+
+  <section>
+    <h2>Three details change what a run looks like afterwards</h2>
+    <dl class="c-facts">
+      <dt>Denied tools</dt><dd>With <code>unattended: deny</code>, permission prompts in a run are denied and counted in <code>denied</code>; the run still ends as <code>done</code> if the turn succeeds.</dd>
+      <dt>Old run chats</dt><dd>For new-chat tasks, chats of finished runs beyond <code>keepRuns</code> are archived after each turn end (<code>archiveScheduleRuns</code>). The runs themselves stay.</dd>
+      <dt>History limit</dt><dd>A task keeps its last 50 runs; older ones are dropped whatever their state.</dd>
+    </dl>
+  </section>
+
+  <p class="later">Left out: how <code>nextAt</code> and the task's own status (<code>active</code>, <code>paused</code>, <code>done</code>) change, and the startup delay that holds overdue tasks for <code>startupDelaySeconds</code>. · Next to look at: <a href="file:src/cron.ts">src/cron.ts</a> and <code>scripts/test-schedule.mjs</code>. · Sources: <a href="file:src/schedule.ts">src/schedule.ts</a>, <a href="file:src/manager.ts">src/manager.ts</a>, <a href="file:src/types.ts:33">src/types.ts</a>.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,1 @@
+The page `.centurion/pages/explain-mechanism.html` is open beside the chat. It covers how `plan()` picks the next ping, how the window and its cap are set, an example timeline, and the six ways pinging ends. The text checks passed. The layout check didn't run because no panel drew the page within 8 seconds, so tell me if something looks off when you open it.

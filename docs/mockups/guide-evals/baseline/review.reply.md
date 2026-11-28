@@ -1,0 +1,3 @@
+I put the review in `.centurion/pages/review.html`. The module is not ready: resolving a block inline can save duplicated lines with git's default conflict style. I reproduced that in a scratch repo, and Resolve simple saves and stages the bad file without showing it. One question is open on the page: should the block sides come from the working file's markers or from a regenerated merge?
+
+The layout check didn't run because no page panel was open, so only the text checks passed.

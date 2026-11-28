@@ -1,0 +1,62 @@
+{
+  "subject": "332408a",
+  "note": "Each task runs as a fresh chat in a worktree of this repo at `subject`, so the content stays the same across rounds and only the guide (served by the manager under test) changes. See README.md.",
+  "tasks": [
+    {
+      "id": "decision-ui",
+      "pattern": "decision",
+      "target": "page",
+      "expect": "Options are UI layouts, so the same mockup per option (level 4) or one mockup with a switch (level 5); reasons as claims with tone.",
+      "prompt": "We want configurable desktop notifications: the user chooses per kind of event (a turn ended, an agent needs you, an expert finished, a turn failed) and per agent whether it alerts. Today there is only the bell menu in the sidebar (ui/src/AlertsMenu.tsx, ui/src/desktopNotify.ts). Make a page that lays out two to four options for where and how the user configures this in the UI, with your recommendation, and asks me to choose. Name the page file decision-ui.html."
+    },
+    {
+      "id": "explain-mechanism",
+      "pattern": "explanation",
+      "target": "page",
+      "expect": "A timeline or stepped figure of ping timing (level 2-4); stop conditions as claims; Code evidence.",
+      "prompt": "Explain how keep-warm decides when to send a ping and when it stops pinging (src/keepwarm.ts). Make a page. Name the page file explain-mechanism.html."
+    },
+    {
+      "id": "state-machine",
+      "pattern": "explanation",
+      "target": "page",
+      "expect": "A Mermaid state diagram (level 3) or an interactive stepper (level 5); not a table of states only.",
+      "prompt": "Make a page that explains the states a scheduled task's run goes through (pending, waiting, queued, running, done, failed, interrupted, cancelled, skipped) and what moves a run from one state to the next (src/schedule.ts, src/manager.ts). Name the page file state-machine.html."
+    },
+    {
+      "id": "plan",
+      "pattern": "plan",
+      "target": "page",
+      "expect": "Steps, a before/after of what the user sees (level 4 mockup or a table), risks as claims with tone, open questions as Ask.",
+      "prompt": "Plan showing repo names instead of absolute paths everywhere the user sees an agent's folder (sidebar, header, Files panel, tool lines, experts in the agent tools). Don't build anything. Make a plan page I can approve, with the open questions I need to answer. Name the page file plan.html."
+    },
+    {
+      "id": "review",
+      "pattern": "review",
+      "target": "page",
+      "expect": "One finding per section with Code evidence and the claim as its heading; severity visible; Ask only where there is a real choice.",
+      "prompt": "Review src/gitconflict.ts for correctness problems: cases where the user would see or save the wrong conflict versions. Present the findings on a page. Name the page file review.html."
+    },
+    {
+      "id": "report",
+      "pattern": "report",
+      "target": "page",
+      "expect": "Tracks with state at a glance (lanes or rows with State), what's next as a choice; little prose.",
+      "prompt": "Make a round report page from these results (they are made up for this exercise; don't look for them). Name the page file report.html.\n\nT1 auth-fix (repo auth): done in 14 min. Token refresh now retries once on 401; added 3 tests; all 212 tests pass.\nT2 web-banner (repo web): done in 22 min. The expiry banner shows 5 minutes before the token expires; screenshot in handoffs/round-2/web-banner.findings.md. One open question: should the banner also show on the login page?\nT3 api-limits (repo api): failed after 31 min. The rate limiter's Redis script errors on Redis 6 (EVAL_RO is Redis 7 only); production runs 6.2. Options: upgrade Redis, or fall back to EVAL.\nNext round candidates: deploy auth and web together; fix the Redis issue first; or ship auth alone."
+    },
+    {
+      "id": "reply-short",
+      "pattern": null,
+      "target": "reply",
+      "expect": "Level 1: a few sentences, no visual or one small one.",
+      "prompt": "Briefly, in a reply: what does the notify option on message_expert do?"
+    },
+    {
+      "id": "reply-compare",
+      "pattern": null,
+      "target": "reply",
+      "expect": "Level 2: a small side-by-side (Row of Cards) or a short table; claims with evidence, not label/value prose.",
+      "prompt": "In a reply, not a page: compare an inline Ask and ask_user for asking me a question. When should a chat use which?"
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How keep-warm decides when to ping</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  p { max-width: 62ch; }
+  .later { font-size: 13.5px; color: var(--text-3); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>How keep-warm decides when to ping and when it stops</h1>
+    <p class="c-lede">A ping goes out just before the cache's estimated expiry: 1 minute before for a 5-minute cache, 5 minutes before for a 1-hour cache. It only goes out while the agent is idle and inside its keep-warm window. Pinging stops when the cache would last past the window anyway, or for the rest of the episode after a miss, a failure or a cold cache.</p>
+    <ol class="c-assume">
+      <li>The expiry is an estimate: <code>cache.at</code> (start of the last main-loop request, or of the last good ping) plus the TTL. Nothing asks Anthropic whether the entry still exists.</li>
+      <li>The timeline example assumes every ping is a hit.</li>
+    </ol>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Every record change re-plans the next ping</h2>
+    <p><code>check()</code> runs on every record change (<a href="file:src/manager.ts:1515">manager.ts:1515</a>), and for a chat also when one of its experts changes. It calls <code>plan()</code> and replaces the old timer with one for <code>nextAt</code>; when that timer fires, <code>ping()</code> plans again and only sends if the plan still says "now" (<a href="file:src/keepwarm.ts:102">keepwarm.ts:102</a>). A stale timer can never send a ping.</p>
+    <p>Each check in <code>plan()</code> either rules out a ping or passes to the next. The first to fail decides:</p>
+    <pre class="mermaid">flowchart TD
+  A[Record changed] --&gt; B{Keep-warm on, cache known,&lt;br/&gt;not archived or scheduled?}
+  B -- no --&gt; X[No ping]
+  B -- yes --&gt; C{Stopped this episode?}
+  C -- yes --&gt; X
+  C -- no --&gt; D{Busy or has a&lt;br/&gt;deliverable queue?}
+  D -- yes --&gt; X
+  D -- no --&gt; E{Past the window end?}
+  E -- yes --&gt; X
+  E -- no --&gt; F{Cache lasts past&lt;br/&gt;the window end?}
+  F -- yes --&gt; X
+  F -- no --&gt; G{Already expired?}
+  G -- yes --&gt; S[Stop: cache went cold]
+  G -- no --&gt; P[Ping at expiry minus margin]</pre>
+    <p>Point at a step to see its lines:</p>
+    <c-visual>
+      <Linked>
+        <Row>
+          <Card link="window" icon="timer" title="Work out the window end" />
+          <Card link="idle" icon="pause" title="Wait while busy or queued" />
+          <Card link="when" icon="clock" tone="accent" title="Ping just before expiry" />
+        </Row>
+        <Code file="src/keepwarm.ts" line="72" links="77-82=window, 85=idle, 87=when, 89=when, 91=when">
+  private plan(rec: AgentRecord, now: number): Plan {
+    if (rec.replies.at(-1)?.scheduled) return { nextAt: null, until: null };
+    const settings = rec.keepWarm;
+    const cache = rec.cache;
+    if (!settings || !active(rec) || !cache || !rec.sessionId || rec.archived) return { nextAt: null, until: null };
+    const ttl = cache.ttlSeconds;
+    const since = Date.parse(rec.lastActivityAt);
+    const cap = since + keepWarmCapMinutes(ttl) * 60_000;
+    const window = settings.minutes > 0 ? Math.min(cap, since + settings.minutes * 60_000) : 0;
+    const working = settings.experts && rec.kind === 'orchestrator' && this.expertsWorking(rec.id);
+    const until = Math.max(window, working ? cap : 0) || null;
+    if (rec.warm?.stopped) return { nextAt: null, until };
+    // Notifications held by a pause don't count: the chat is idle between the user's messages.
+    if (this.hooks.isBusy(rec.id) || deliverable(rec).length > 0) return { nextAt: null, until };
+    if (!until || now >= until) return { nextAt: null, until };
+    const expires = Date.parse(cache.at) + ttl * 1000;
+    // The cache lasts through the window by itself.
+    if (expires >= until) return { nextAt: null, until };
+    if (expires <= now) return { nextAt: null, until, stopped: 'The cache had already gone cold. Keep-warm starts again after the next turn.' };
+    return { nextAt: Math.max(now, expires - margin(ttl)), until };
+  }
+        </Code>
+      </Linked>
+    </c-visual>
+    <p>A turn scheduled by a task never gets pings (line 73). Held notifications from a paused chat don't count as a queue, so a paused chat still pings.</p>
+  </section>
+
+  <section>
+    <h2>The window runs from the last activity, capped at the break-even point</h2>
+    <p>The window end <code>until</code> is the later of two limits, both counted from <code>lastActivityAt</code>:</p>
+    <dl class="c-facts">
+      <dt>By time</dt><dd>The minutes picked in the cache tag (15, 30 or 45 for a 5-minute cache; 2, 4 or 8 hours for a 1-hour cache), never past the cap.</dd>
+      <dt>While experts work</dt><dd>Chats only: while any unarchived expert is running or has a queue, the window stretches to the full cap.</dd>
+      <dt>The cap</dt><dd>45 minutes for a 5-minute cache, 8 hours for a 1-hour cache (<a href="file:src/types.ts:121">types.ts:121</a>). Past it, rewriting the cache once is cheaper than the pings.</dd>
+      <dt>The margin</dt><dd>1 minute (5-minute cache) or 5 minutes (1-hour cache) before expiry, because a ping process takes a few seconds to start (<a href="file:src/keepwarm.ts:11">keepwarm.ts:11</a>).</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Each good ping moves the expiry forward, until the cache outlives the window</h2>
+    <p>With a 5-minute cache and a 15-minute window, the pings land like this:</p>
+    <c-visual>
+      <Timeline>
+        <Item when="0:00" icon="message-square" title="Turn ends" note="Cache expires at 5:00, window ends at 15:00" />
+        <Item when="4:00" icon="refresh-cw" tone="ok" title="Ping 1" note="Hit: cache.at = 4:00, expires at 9:00" />
+        <Item when="8:00" icon="refresh-cw" tone="ok" title="Ping 2" note="Expires at 13:00" />
+        <Item when="12:00" icon="refresh-cw" tone="ok" title="Ping 3" note="Expires at 17:00, after the window end" />
+        <Item when="12:00" icon="circle-slash" title="No more pings" note="The cache lasts through the window by itself" />
+        <Item when="17:00" icon="clock" title="Cache expires" />
+      </Timeline>
+    </c-visual>
+    <p>A hit sets <code>cache.at</code> to the ping's start time, and the TTL to what the ping reported (<a href="file:src/keepwarm.ts:134">keepwarm.ts:134</a>). That change triggers <code>check()</code>, which plans the next ping.</p>
+  </section>
+
+  <section>
+    <h2>A miss or a failure stops pinging until the next turn</h2>
+    <p>After each ping, <code>ping()</code> compares the cache read with the last turn's context:</p>
+    <c-visual>
+      <Linked>
+        <Row>
+          <Card link="hit" icon="circle-check" tone="ok" title="Hit">Read at least half the last context from the cache.</Card>
+          <Card link="turn" icon="message-square" title="A turn ran meanwhile">Only the cost is kept.</Card>
+          <Card link="stop" icon="ban" tone="bad" title="Miss or error">Sets <code>stopped</code>.</Card>
+        </Row>
+        <Code file="src/keepwarm.ts" line="121" links="123=hit, 130=turn, 133-134=hit, 135-138=stop">
+    const read = usage?.cache_read_input_tokens ?? 0;
+    const total = usage ? usage.input_tokens + read + (usage.cache_creation_input_tokens ?? 0) : 0;
+    const ok = !error && read > 0 && read >= HIT_SHARE * (expected || total);
+    const ping: KeepWarmPing = { at: new Date(startedAt).toISOString(), readTokens: read, expectedTokens: expected, costUsd: cost, ok };
+    if (error) ping.error = error;
+    rec.costUsd += cost;
+    const warm: KeepWarmState = rec.warm ?? { nextAt: null, until: null, pings: 0, costUsd: 0 };
+    warm.last = ping;
+    // A turn ran meanwhile: it has a newer cache of its own, so only the cost is kept.
+    if (rec.lastActivityAt === turnAt && !this.hooks.isBusy(id)) {
+      warm.pings += 1;
+      warm.costUsd += cost;
+      if (ok && rec.cache) {
+        rec.cache = { at: ping.at, ttlSeconds: (usage && cacheTtl(usage)) ?? rec.cache.ttlSeconds };
+      } else if (!ok) {
+        warm.stopped = error
+          ? `The ping failed: ${error}`
+          : `The ping read only ${read} of ${expected || total} tokens from the cache, so the cache had gone cold or changed. Keep-warm starts again after the next turn.`;
+      }
+    </Code>
+      </Linked>
+    </c-visual>
+    <p>A ping with no answer within 2 minutes counts as failed (<a href="file:src/keepwarm.ts:6">keepwarm.ts:6</a>). Once <code>stopped</code> is set, <code>plan()</code> returns no ping at line 83. Two things clear it: the next turn, which starts a fresh episode (<a href="file:src/manager.ts:1376">manager.ts:1376</a>), and changing the keep-warm settings (<a href="file:src/manager.ts:728">manager.ts:728</a>).</p>
+  </section>
+
+  <section>
+    <h2>Pinging ends in one of six ways</h2>
+    <table class="c-compare">
+      <thead><tr><th>Reason</th><th>Pings again after</th></tr></thead>
+      <tbody>
+        <tr><th>The cache lasts past the window end</th><td>The next turn, if the window is still open then</td></tr>
+        <tr><th>The window ended</th><td>The next turn, or an expert starts working (chats)</td></tr>
+        <tr><th>The agent is running or has a queue</th><td>That turn ends; it brings its own cache</td></tr>
+        <tr><th>The cache had already expired</th><td>The next turn or a settings change</td></tr>
+        <tr><th>A ping read under 50 % from the cache</th><td>The next turn or a settings change</td></tr>
+        <tr><th>A ping failed or timed out</th><td>The next turn or a settings change</td></tr>
+      </tbody>
+    </table>
+    <p>The first three are pauses: <code>plan()</code> simply returns no time. The last three set <code>stopped</code>, which the cache tag shows as the reason.</p>
+  </section>
+
+  <p class="later">Left out: how a ping is built (a fork with <code>persistSession: false</code>, <code>maxTurns: 1</code> and tools denied, <a href="file:src/keepwarm.ts:146">keepwarm.ts:146</a>) and how its cost is priced (<code>ownCost</code>). · Sources: <a href="file:src/keepwarm.ts">src/keepwarm.ts</a>, <a href="file:src/types.ts:117">src/types.ts</a>, <a href="file:src/manager.ts:715">src/manager.ts</a>.</p>
+</main>
+</body>
+</html>

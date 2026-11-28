@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Repo names instead of absolute paths</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+  p { max-width: 62ch; margin: 0; }
+  .repo { color: var(--hue-fg); font-weight: 500; }
+  .steps { margin: 0; padding-left: 24px; display: grid; gap: 12px; }
+  .steps small { color: var(--text-2); }
+  .steps details { margin-top: 4px; font-size: 13.5px; color: var(--text-2); }
+  .steps details summary { cursor: pointer; }
+  .steps details p { margin-top: 4px; }
+  .lanes { font-size: 13.5px; color: var(--text-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Repo names instead of absolute paths</h1>
+    <dl class="c-facts">
+      <dt>Goal</dt><dd>Everywhere you or an agent sees an agent's folder, it reads as a repo name, such as <code>backend</code> or <code>mono/packages/web</code>. Two repos never share a name, and the absolute path is still one hover away.</dd>
+      <dt>Change</dt><dd>The server works out one label per folder. The UI and the agent tools show that label instead of the path or the bare folder name, and the tools also accept a repo name where they take a folder.</dd>
+    </dl>
+    <ol class="c-assume">
+      <li>A "repo name" is the name of the git repository's top folder, or the folder's own name when it isn't in git.</li>
+      <li>Most agents run in the top folder of a repo. Subfolders, such as packages in a monorepo, are the exception.</li>
+      <li>Absolute paths stay in the state file and the API. Only what people and agents read changes.</li>
+      <li>This should also prepare for dev containers (<a href="file:docs/add-devcontainer-support.md">add-devcontainer-support.md</a>, "Later"), where the same repo sits at a different path.</li>
+    </ol>
+    <p>I need answers to the six questions at the end before work starts. Each answer changes one or two steps.</p>
+    <c-contents></c-contents>
+  </header>
+
+  <section>
+    <h2>Most places already shorten paths; the gaps are in five places</h2>
+    <p>The UI already shows the last folder name through <a href="file:ui/src/status.ts:152">folderName()</a>. That fails in four cases: two repos have the same folder name, an agent works in a subfolder, a tool works on a file, or an agent reads its experts through the tools.</p>
+    <table class="c-compare">
+      <thead><tr><th></th><th>Today</th><th>After</th></tr></thead>
+      <tbody>
+        <tr><th>Two repos called <code>api</code></th><td><code>api</code> and <code>api</code>, same hue</td><td><ins><code>work/api</code>, <code>oss/api</code></ins></td></tr>
+        <tr><th>Expert in a monorepo package</th><td><code>web</code></td><td><ins><code>mono/packages/web</code></ins></td></tr>
+        <tr><th>Tool lines (Read, Edit, Grep)</th><td><code>…/src/auth/logout.ts</code></td><td><ins><code>backend/src/auth/logout.ts</code></ins></td></tr>
+        <tr><th>Header menu and row tooltips</th><td>Full absolute path</td><td><ins>Repo name, with the path as a hint</ins></td></tr>
+        <tr><th>Files panel roots</th><td>Basename of each root</td><td><ins>Repo label of each root</ins></td></tr>
+        <tr><th><code>list_experts</code>, <code>create_expert</code></th><td><code>folder: "C:\\work\\api"</code>, absolute paths only</td><td><ins><code>repo: "api"</code> next to <code>folder</code>; a repo name is accepted as <code>folder</code></ins></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>One new module and one optional config field; the rest are edits</h2>
+    <c-visual>
+      <Tree>
+        <Item title="src" icon="folder">
+          <Item title="repos.ts" meta="Add">The label for a folder: config map, git top folder, then the folder name; collisions resolved.</Item>
+          <Item title="config.ts" meta="Edit" link="file:src/config.ts">Optional repos map, name to path.</Item>
+          <Item title="manager.ts" meta="Edit" link="file:src/manager.ts">repo on each record; a repo placeholder for prompts.</Item>
+          <Item title="tools.ts" meta="Edit" link="file:src/tools.ts">repo in summaries; repo names accepted as folder.</Item>
+          <Item title="server.ts" meta="Edit" link="file:src/server.ts">Root names from the label; the repo list in the server info.</Item>
+        </Item>
+        <Item title="ui/src" icon="folder">
+          <Item title="status.ts" meta="Edit" link="file:ui/src/status.ts">repoLabel(agent) replaces folderName; hue from the label.</Item>
+          <Item title="tools.ts" meta="Edit" link="file:ui/src/tools.ts">shortPath maps known repo paths to repo/relative.</Item>
+          <Item title="Sidebar, Header, Switcher, Delegation, Plan, Questions, Schedule*" meta="Edit">Use the label.</Item>
+        </Item>
+        <Item title="prompts/expert.md" meta="Edit" link="file:prompts/expert.md">Names the repo next to the folder.</Item>
+        <Item title="scripts/test-repos.mjs" meta="Add">Labels, collisions, subfolders, Windows case.</Item>
+      </Tree>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Seven steps; 4, 5 and 6 can run at the same time</h2>
+    <ol class="steps">
+      <li><b>Work out the label</b> in a new <code>src/repos.ts</code> of <span class="repo" data-repo="centurion">centurion</span>: config map first, then the git top folder's name plus the subfolder, then the folder name. Equal names get their parent folder in front.<br><small>Done when <code>scripts/test-repos.mjs</code> passes for collisions, subfolders, non-git folders and case-insensitive Windows paths</small>
+        <details><summary>Notes</summary><p>Run <code>git rev-parse --show-toplevel</code> once per folder and cache the result (as in <a href="file:src/git.ts:152">git.ts</a>). Recompute collisions when an agent is created or restored, so the labels stay a pure function of the known folders.</p></details></li>
+      <li><b>Add the optional <code>repos</code> config field</b> (name to path) in <code>src/config.ts</code>, with a description and default.<br><small>Done when <code>npm run check:docs</code> passes and <code>centurion config</code> lists it</small></li>
+      <li><b>Put <code>repo</code> on every record the API sends</b> (<code>{ name, sub }</code>, computed, not stored), and name the Files panel roots with it in <a href="file:src/server.ts:968">rootsOf</a>.<br><small>Done when the snapshot and <code>agent</code> events carry it after a restart, and the state file is unchanged</small></li>
+      <li><b>Show the label in the UI:</b> replace <code>folderName(cwd)</code> with <code>repoLabel(agent)</code> in the sidebar, header chip, switcher search, delegations, plans, questions and schedules. Tooltips and the header menu lead with the name, and the path is the hint.<br><small>Done when the browser check (light, dark, narrow) shows no absolute path outside tooltips and Copy folder path</small></li>
+      <li><b>Shorten tool lines to repo paths:</b> <code>shortPath</code> in <a href="file:ui/src/tools.ts:21">ui/src/tools.ts</a> turns a path inside a known repo into <code>repo/relative</code>, and keeps <code>…/last/3</code> for other paths.<br><small>Done when a Read in another repo shows <code>backend/src/x.ts</code></small></li>
+      <li><b>Use names in the agent tools:</b> add <code>repo</code> to <a href="file:src/tools.ts:21">summary()</a>. <code>create_expert</code>, <code>propose_tracks</code> and <code>schedule_task</code> accept a repo name as <code>folder</code>, add a <code>{{repo}}</code> prompt placeholder, and update the tool descriptions.<br><small>Done when <code>create_expert({ folder: "backend" })</code> starts in the right folder and an unknown name fails with the known names listed</small></li>
+      <li><b>Update the docs:</b> <a href="file:docs/ui-design.md">ui-design.md</a> (repo hue from the label), the open question in <a href="file:docs/cli-plan.md">cli-plan.md</a>, and the CLAUDE.md status.<br><small>Done when <code>npm run typecheck</code> and all tests pass; one commit per step</small></li>
+    </ol>
+    <p class="lanes">Order: steps 1 and 2 together, then 3, then 4, 5 and 6 in parallel, then 7.</p>
+  </section>
+
+  <section>
+    <h2>Risks</h2>
+    <dl class="c-risks">
+      <dt>Repo hues change for existing experts when a name gets a prefix</dt><dd>Take the hue from the repo name without the prefix, so <code>work/api</code> and <code>oss/api</code> differ only in text. Or accept the change once.</dd>
+      <dt>A label changes mid-session when a second repo with the same name appears</dt><dd>Tools accept both the old label and the path. Ambiguous names fail with the candidates listed, never with a guess.</dd>
+      <dt>Running git for every folder slows startup</dt><dd>Run it in the background with a cache. Until it answers, the folder's own name is the label.</dd>
+      <dt>Agents mix names and paths in their own handoff files</dt><dd>Handoffs keep absolute paths (step 6 only adds names). Revisit this with dev containers.</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Open questions</h2>
+    <c-visual>
+      <Ask key="source" title="Where do repo names come from?" recommend="both">
+        <Choice key="both" title="Automatic, with config overrides">Git top folder or folder name; an optional repos map renames or pins. Steps 1 and 2 as planned.</Choice>
+        <Choice key="auto" title="Automatic only">No config field: drops step 2.</Choice>
+        <Choice key="config" title="Config map only">Only listed repos get names; other folders show their folder name. Smaller step 1.</Choice>
+      </Ask>
+      <Ask key="tools-input" title="Should agent tools accept repo names as input?" recommend="both">
+        <Choice key="both" title="Names and paths">folder takes either; step 6 as planned.</Choice>
+        <Choice key="output" title="Show names only">Tools still take absolute paths; step 6 only adds repo to results.</Choice>
+      </Ask>
+      <Ask key="abs-left" title="Where may the absolute path still show?" recommend="hover">
+        <Choice key="hover" title="Tooltips and Copy folder path">Step 4 as planned.</Choice>
+        <Choice key="copy" title="Only Copy folder path">Tooltips show the name alone; the path is one menu away.</Choice>
+        <Choice key="nowhere" title="Nowhere in the UI">Copy and the folder inputs still use it, but never show it.</Choice>
+      </Ask>
+      <Ask key="sub" title="How should an agent in a subfolder read?" recommend="slash">
+        <Choice key="slash" title="mono/packages/web">The full path from the repo top.</Choice>
+        <Choice key="short" title="mono › web">The repo and the last folder only; shorter in the sidebar.</Choice>
+        <Choice key="repo" title="mono">The repo alone; the subfolder only in the tooltip.</Choice>
+      </Ask>
+      <Ask key="collide" title="How should two repos with the same name be told apart?" recommend="parent">
+        <Choice key="parent" title="Parent folder in front">work/api, oss/api.</Choice>
+        <Choice key="number" title="A number after">api, api-2. Shorter, but the number means nothing.</Choice>
+        <Choice key="config" title="Ask for a config name">Show a warning until the repos map names them.</Choice>
+      </Ask>
+      <Ask key="scope-new" title="Should the New expert and New chat forms take repo names too?" recommend="later">
+        <Choice key="later" title="Later">Forms keep absolute paths and recents; out of this plan.</Choice>
+        <Choice key="now" title="Now">The folder field also completes known repo names. Adds a step after 4.</Choice>
+      </Ask>
+    </c-visual>
+  </section>
+
+  <section>
+    <h2>Left out</h2>
+    <p>This plan doesn't rename stored paths, rewrite old transcripts, or change paths inside handoff files. It also leaves out mapping repos for dev containers, which can build on the <code>repos</code> field later.</p>
+  </section>
+</main>
+</body>
+</html>
