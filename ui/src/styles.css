@@ -5748,14 +5748,15 @@ button.diff-nums:hover .diff-num {
   box-shadow: none;
 }
 
+/* The page bar sits on the canvas with the page, without a line: the lit Comment button is the only mode cue. */
 .page-top {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 8px 8px 6px 14px;
-  background: var(--sunken);
-  box-shadow: inset 1px 0 0 var(--line), inset 0 -1px 0 var(--line);
+  gap: 4px;
+  height: 40px;
+  padding: 0 8px 0 16px;
+  --ring: var(--canvas);
 }
 
 .page-title {
@@ -5764,44 +5765,45 @@ button.diff-nums:hover .diff-num {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-2);
 }
 
 .page-version {
   flex: none;
   height: 28px;
-  max-width: 130px;
+  max-width: 120px;
   padding: 0 4px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-2);
-  font-size: 12px;
+  color: var(--text-3);
+  font-size: 12.5px;
 }
 
 .page-version:hover { background: var(--fill); color: var(--text); }
 
-.segmented.page-mode {
+.page-comment {
   flex: none;
-  width: 140px;
-  margin: 0 4px;
-  background: var(--fill);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: background 120ms ease-out, color 120ms ease-out;
 }
 
-.segmented.page-mode button:disabled { opacity: 0.5; }
-
-.page-top a.icon-button { color: var(--text-3); }
-.page-top a.icon-button:hover { background: var(--fill); color: var(--text); }
-
-/* A narrow panel: the name and Close on one row, the controls under them. */
-@container page-panel (max-width: 479px) {
-  .page-top { flex-wrap: wrap; }
-  .page-top .page-title { order: -2; flex: 0 0 calc(100% - 30px); }
-  .page-top .page-close { order: -1; }
-  .page-top .page-version { flex: 1 1 0; min-width: 0; max-width: none; margin-right: 4px; }
-  .segmented.page-mode { width: 128px; margin-left: auto; }
-}
+.page-comment:hover:not(:disabled) { background: var(--fill); color: var(--text); }
+.page-comment.on,
+.page-comment.on:hover { background: var(--accent-soft); color: var(--accent-text); }
+.page-comment:disabled { color: var(--text-3); cursor: default; }
 
 .page-frame {
   flex: 1;

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Reac
 import type { AgentRecord, LiveMessage } from './api';
 import { editedPath, fileLinks, joinPath } from './fileStore';
 import { splitFileLink } from '../../src/visual';
-import { CloseIcon, DownloadIcon, OpenIcon, RefreshIcon } from './icons';
+import { ChatIcon, CloseIcon, MoreIcon } from './icons';
 import {
   layoutRequests,
   pageApi,
@@ -78,6 +78,8 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
   const [reload, setReload] = useState(0);
   const [mode, setMode] = useState<Mode>('use');
   const [title, setTitle] = useState<string | null>(state.title);
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const scrollKey = `${requestKey(agent.id, path)}\n${state.version ?? ''}`;
 
   const now = useRef({ doc, title, live, mode, scrollKey });
@@ -93,6 +95,24 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
   }, []);
 
   useEffect(() => setTitle(state.title), [path, state.title]);
+
+  // The ⋯ menu closes on Escape, a click outside it, or a click into the page (the frame takes focus: the window blurs).
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key !== 'Escape' : e.type !== 'blur' && menuRef.current?.contains(e.target as Node)) return;
+      e.stopPropagation();
+      setMenu(false);
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', close, true);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', close, true);
+      window.removeEventListener('blur', close);
+    };
+  }, [menu]);
   useEffect(() => setSaveError(''), [agent.id, path, state.version]);
 
   // Where the page is served (the key stays the same per file; `reload` reloads the frame).
@@ -299,8 +319,9 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
   };
 
   /** The version shown, as a file of its own; the current one with the answers the page shows. */
+  const canSave = !!doc && savable === doc && doc.reload === reload && !error;
   const save = () => {
-    if (!doc || savable !== doc || doc.reload !== reload) return;
+    if (!doc || !canSave) return;
     setSaveError('');
     const answers = live ? (pageInputs.find(agent.id, path)?.answers ?? []) : null;
     const file = info?.name ?? path.replace(/\\/g, '/').split('/').pop()!;
@@ -329,7 +350,7 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
             value={state.version ?? ''}
             onChange={(e) => pagePanels.set(pane, { version: e.target.value ? Number(e.target.value) : null })}
           >
-            <option value="">{current ? `v${current} · current` : 'Current · edited'}</option>
+            <option value="">{current ? `v${current}` : 'Edited'}</option>
             {older.map((v) => (
               <option key={v.n} value={v.n}>
                 v{v.n} · {new Date(v.mtime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -337,25 +358,33 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
             ))}
           </select>
         )}
-        <div className="segmented page-mode" role="group" aria-label="Mode" style={{ gridTemplateColumns: '1fr 1fr' }}>
-          <button className={mode === 'use' ? 'on' : ''} aria-pressed={mode === 'use'} title="Use the page: choose, fill in (Ctrl+I in the page switches)" onClick={() => switchMode('use')}>
-            Use
+        <button
+          className={`page-comment${mode === 'comment' ? ' on' : ''}`}
+          aria-pressed={mode === 'comment'}
+          disabled={!live}
+          title={live ? 'Comment: click an element or select text to leave a note (Ctrl+I in the page switches, Esc stops)' : 'Notes go on the current version'}
+          onClick={() => switchMode(mode === 'comment' ? 'use' : 'comment')}
+        >
+          <ChatIcon size={14} aria-hidden="true" />
+          Comment
+        </button>
+        <div className="menu-anchor" ref={menuRef}>
+          <button className="icon-button" title="More actions" aria-label="More page actions" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            <MoreIcon size={15} />
           </button>
-          <button className={mode === 'comment' ? 'on' : ''} aria-pressed={mode === 'comment'} disabled={!live} title={live ? 'Comment: click an element or select text to leave a note' : 'Notes go on the current version'} onClick={() => switchMode('comment')}>
-            Comment
-          </button>
+          {menu && (
+            <div className="menu" role="menu">
+              <button role="menuitem" onClick={() => { setMenu(false); setReload((r) => r + 1); }}>Reload</button>
+              {tabUrl && (
+                <button role="menuitem" onClick={() => { setMenu(false); window.open(tabUrl, '_blank', 'noopener,noreferrer'); }}>Open in a browser tab</button>
+              )}
+              <button role="menuitem" disabled={!canSave} onClick={() => { setMenu(false); save(); }}>
+                Save as HTML
+                <span className="menu-hint">A standalone copy that opens without Centurion</span>
+              </button>
+            </div>
+          )}
         </div>
-        <button className="icon-button" title="Reload" aria-label="Reload the page" onClick={() => setReload((r) => r + 1)}>
-          <RefreshIcon size={15} />
-        </button>
-        {tabUrl && (
-          <a className="icon-button" href={tabUrl} target="_blank" rel="noopener noreferrer" title="Open in a browser tab" aria-label="Open the page in a browser tab">
-            <OpenIcon size={15} />
-          </a>
-        )}
-        <button className="icon-button" title="Save as HTML: a standalone copy that opens without Centurion" aria-label="Save the page as HTML" disabled={!doc || savable !== doc || doc.reload !== reload || !!error} onClick={save}>
-          <DownloadIcon size={15} />
-        </button>
         <button className="icon-button page-close" title="Close the page" aria-label="Close the page" onClick={() => pagePanels.close(pane)}>
           <CloseIcon size={15} />
         </button>
