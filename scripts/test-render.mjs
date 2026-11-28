@@ -444,3 +444,49 @@ test('a settled Ask uses the State component', () => {
   const state = fig.querySelector('.v-answer-result .v-state');
   assert.deepEqual([state.getAttribute('data-state'), state.textContent], ['done', 'Settled']);
 });
+
+test('choice="key": the element is the option, and the Ask draws no row for it until it is picked', () => {
+  const events = [];
+  let state = { mode: 'open', choices: [], text: '' };
+  const { fig, window } = draw(`<Row>
+  <Card title="In memory" choice="memory"><Card icon="check" tone="ok" title="Nothing new to run" /></Card>
+  <Card title="In Redis" choice="redis" />
+</Row>
+<Ask key="cache" title="Where?" recommend="redis"><Choice key="memory" title="In memory" /><Choice key="redis" title="In Redis" /></Ask>`, {
+    host: { question: () => state, onEvent: (e) => events.push(e), cardChips: true },
+  });
+  const [memory, redis] = fig.querySelectorAll('[data-choice]');
+  assert.equal(memory.getAttribute('data-choice'), 'cache:memory');
+  assert.ok(memory.classList.contains('v-option'));
+  assert.equal(memory.getAttribute('role'), 'radio');
+  assert.equal(memory.querySelector('.v-option-mark').textContent, 'A');
+  assert.equal(redis.querySelector('.v-option-mark').textContent, 'BRecommended');
+  assert.deepEqual(classes(fig, '.v-choice').slice(0, 2), ['v-choice linked', 'v-choice linked']);
+  assert.equal(fig.querySelector('.v-ask-hint').hidden, false);
+  assert.equal(fig.querySelector('.v-ask-hint').textContent, 'Pick one of the options marked A–B.');
+  // A click inside the option picks it, and is not a card chip.
+  click(memory.querySelector('.v-item'), window);
+  assert.deepEqual(events, [{ type: 'answer', key: 'cache', choices: ['memory'], text: '', other: false, remarks: {} }]);
+  state = { mode: 'open', choices: ['memory'], text: '' };
+  syncVisualQuestions(fig);
+  assert.ok(memory.classList.contains('selected'));
+  assert.equal(memory.getAttribute('aria-checked'), 'true');
+  assert.ok(fig.querySelectorAll('.v-choice')[0].classList.contains('selected'));
+  // A second click clears a single choice.
+  click(memory, window);
+  assert.deepEqual(events.at(-1).choices, []);
+});
+
+test('choice="…" is checked against the visual\'s Asks', async () => {
+  const { parseVisual } = await import('../src/visual.ts');
+  const errors = (markup, options) => parseVisual(markup, options).errors.map((e) => e.message);
+  const ask = '<Ask key="cache" title="Where?"><Choice key="memory" title="In memory" /></Ask>';
+  assert.deepEqual(errors(`<Card title="x" choice="memory" />${ask}`), []);
+  assert.deepEqual(errors(`<Card title="x" choice="cache:memory" />${ask}`), []);
+  assert.match(errors(`<Card title="x" choice="disk" />${ask}`)[0], /has no <Choice key="disk">/);
+  assert.match(errors('<Card title="x" choice="memory" />')[0], /needs its <Ask> in the same visual/);
+  assert.match(errors(`<Card title="x" choice="memory" />${ask}${ask.replace('cache', 'other')}`)[0], /name the question/);
+  assert.match(errors('<Card title="x" choice="other:memory" />')[0], /no <Ask key="other">/);
+  assert.deepEqual(errors('<Card title="x" choice="other:memory" />', { page: true }), []);
+  assert.match(errors(`<Ask key="cache" title="Where?"><Choice key="memory" title="M"><Card title="y" choice="memory" /></Choice></Ask>`)[0], /inside a <Choice>/);
+});

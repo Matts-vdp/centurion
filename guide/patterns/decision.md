@@ -82,4 +82,4 @@ One section per question, headed by the question as a claim ("Alerts belong in t
 
 **One mockup with a switch**, when the options look different (a UI, a layout): the same frame for every option, cropped to what differs, showing the recommended one first, and the `Ask` right after it. The `option-switch` recipe has it.
 
-Two or three small mockups can sit side by side instead. Options that differ in where something travels get a small Row per option inside each Choice; a larger flow is Mermaid; cost or speed is Bars on one scale above the Ask.
+Two or three small mockups can sit side by side instead, each marked `data-choice="alerts:a"`: then the mockups are the options, and the Ask under them keeps only the question and Other. Options that differ in where something travels get a small Row per option inside each Choice, or a Row per option with `choice="key"` beside each other; a larger flow is Mermaid; cost or speed is Bars on one scale above the Ask.

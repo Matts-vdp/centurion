@@ -502,3 +502,12 @@ test('Cards inside a Choice parse as its content', async () => {
 </c-visual>`);
   assert.deepEqual(await messages(html), []);
 });
+
+test('data-choice and choice="ask:key" must name a question and option on the page', async () => {
+  const ask = '<c-visual><Ask key="alerts" title="Where?"><Choice key="a" title="A" /><Choice key="b" title="B" /></Ask></c-visual>';
+  assert.deepEqual(await messages(page(`<div data-choice="alerts:a">A</div><c-visual><Card title="B" choice="alerts:b" /></c-visual>${ask}`)), []);
+  const m = await messages(page(`<div data-choice="alerts:c">C</div><div data-choice="other:a">D</div><div data-choice="a">E</div>${ask}`));
+  assert.ok(m.some((x) => /has no <Choice key="c">/.test(x)), m.join('\n'));
+  assert.ok(m.some((x) => /<Ask key="other">, which this page doesn't have/.test(x)), m.join('\n'));
+  assert.ok(m.some((x) => /needs the question and the option/.test(x)), m.join('\n'));
+});

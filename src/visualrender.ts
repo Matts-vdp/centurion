@@ -190,6 +190,8 @@ type Child = Node | string | null | undefined | false;
 /** Everything a drawing function needs: the document, the host and the link helpers. */
 class Ctx {
   readonly questions: (() => void)[] = [];
+  /** The figure's body while it is drawn: where an Ask looks for the elements that show its options. */
+  root: ParentNode | null = null;
 
   constructor(
     readonly doc: Document,
@@ -294,7 +296,11 @@ export function renderVisual(markup: string, options: VisualOptions = {}): HTMLE
     figure.remove();
     return ctx.h('span', { class: 'visual states' }, ...parsed.nodes.map((n) => drawNode(n, false, ctx)));
   }
-  const body = ctx.h('div', { class: 'visual-body' }, ...parsed.nodes.map((n) => drawNode(n, false, ctx)));
+  const body = ctx.h('div', { class: 'visual-body' });
+  ctx.root = body;
+  body.append(...parsed.nodes.map((n) => drawNode(n, false, ctx)));
+  // An Ask drawn before the elements that show its options finds them now.
+  for (const update of ctx.questions) update();
   let source = false;
   let shown: HTMLElement = body;
   const toggle = ctx.h('button', { class: `visual-toggle${partial ? ' shown' : ''}`, 'aria-pressed': 'false' }, 'Source');
@@ -330,6 +336,7 @@ export function syncVisualQuestions(figure: HTMLElement): void {
 function drawNode(node: VisualNode, inCard: boolean, ctx: Ctx): HTMLElement {
   const el = drawElement(node, inCard, ctx);
   if ('step' in node && node.step) el.setAttribute('data-step', String(node.step));
+  if ('choice' in node && node.choice) el.setAttribute('data-choice', node.choice);
   return el;
 }
 
@@ -441,6 +448,24 @@ function allowRadioClear(input: HTMLInputElement, label: HTMLLabelElement, answe
   });
 }
 
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/**
+ * The elements that show this Ask's options, with the choice key each shows: in the figure while it is drawn, the
+ * figure after (a reply's choices stay in their own block), and on a page the whole document.
+ */
+function choiceElements(ask: VisualAsk, el: HTMLElement, ctx: Ctx): [Element, string][] {
+  const scope: ParentNode | null = ctx.host.pageQuestion && el.isConnected ? ctx.doc : el.closest('.visual-body') ?? ctx.root;
+  if (!scope) return [];
+  const found: [Element, string][] = [];
+  for (const node of scope.querySelectorAll('[data-choice]')) {
+    const value = node.getAttribute('data-choice') ?? '';
+    const at = value.indexOf(':');
+    if (at > 0 && value.slice(0, at) === ask.key) found.push([node, value.slice(at + 1)]);
+  }
+  return found;
+}
+
 function drawAsk(ask: VisualAsk, ctx: Ctx, context?: string): HTMLElement {
   const id = `visual-question-${++questionId}`;
   const page = !!ctx.host.pageQuestion;
@@ -454,6 +479,15 @@ function drawAsk(ask: VisualAsk, ctx: Ctx, context?: string): HTMLElement {
     result.update('settled', picks.length && picks.every(Boolean) ? picks.join(' · ') : ask.settled);
     title.classList.add('v-ask-heading-hidden');
     el.append(result.row);
+    // Elements that show its options keep the settled pick marked.
+    const settle = () => {
+      for (const [node, key] of choiceElements(ask, el, ctx)) {
+        node.classList.add('v-option-settled');
+        node.classList.toggle('selected', keys.includes(key));
+      }
+    };
+    ctx.questions.push(settle);
+    settle();
     return el;
   }
 
@@ -467,10 +501,10 @@ function drawAsk(ask: VisualAsk, ctx: Ctx, context?: string): HTMLElement {
   const options = ask.children.map((choice, i) => {
     const input = ctx.h('input', { type: inputType, name: id, value: choice.key });
     const head = ctx.h('label', { class: 'v-choice-head' }, input,
-      ctx.h('span', { class: 'v-choice-letter', 'aria-hidden': 'true' }, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] ?? String(i + 1)),
+      ctx.h('span', { class: 'v-choice-letter', 'aria-hidden': 'true' }, LETTERS[i] ?? String(i + 1)),
       ctx.h('span', { class: 'v-choice-title' }, ...ctx.inline(choice.title)),
       (choice.suggested || choice.key === ask.recommend) ? ctx.h('span', { class: 'v-choice-recommend' }, 'Recommended') : null);
-    const detail = choice.text || choice.children.length ? ctx.h('div', { class: 'v-choice-detail' },
+    const detail = choice.text || choice.children.length ? ctx.h('div', { class: 'v-choice-detail v-choice-content' },
       choice.text ? ctx.h('p', { class: 'v-text' }, ...ctx.prose(choice.text, choice.rich)) : null,
       ...choice.children.map((child) => drawNode(child, true, ctx))) : null;
     const remark = ctx.h('input', { type: 'text', class: 'v-answer-text', placeholder: 'Your remark', 'aria-label': `Remark on ${choice.title}` });
@@ -484,8 +518,9 @@ function drawAsk(ask: VisualAsk, ctx: Ctx, context?: string): HTMLElement {
     });
     const row = ctx.h('div', { class: 'v-choice' }, head, detail, comment);
     choices.append(row);
-    return { choice, input, head, row, remark, addRemark, comment };
+    return { choice, input, head, row, remark, addRemark, comment, letter: LETTERS[i] ?? String(i + 1), shown: [] as Element[] };
   });
+  type Option = (typeof options)[number];
   const otherDetail = ctx.h('div', { class: 'v-choice-detail' });
   const otherHead = otherPick && ctx.h('label', { class: 'v-choice-head' }, otherPick, ctx.h('span', { 'aria-hidden': 'true' }), ctx.h('span', { class: 'v-choice-title' }, 'Other'));
   const otherRow = otherHead && ctx.h('div', { class: 'v-choice' }, otherHead, otherDetail);
@@ -494,15 +529,76 @@ function drawAsk(ask: VisualAsk, ctx: Ctx, context?: string): HTMLElement {
     choices.append(otherRow);
   } else choices.append(other);
   const description = context ? ctx.h('p', { class: 'v-ask-context' }, ...ctx.inline(context)) : null;
-  el.append(...(description ? [description] : []), choices, result.row);
+  const hint = ctx.h('p', { class: 'v-ask-hint', hidden: true });
+  el.append(...(description ? [description] : []), hint, choices, result.row);
+
+  // Elements elsewhere that show an option (choice="…", data-choice="ask:key") are that option: they get its letter
+  // and select it, and the Ask draws no row for it until it is picked (then a line for the remark).
+  const wired = new WeakSet<Element>();
+  const pick = (option: Option) => {
+    if (option.input.disabled || choices.hidden) return;
+    if (ask.multiple) option.input.checked = !option.input.checked;
+    else if (option.input.checked) option.input.checked = false;
+    else {
+      for (const o of options) o.input.checked = o === option;
+      if (otherPick) otherPick.checked = false;
+    }
+    answer();
+  };
+  const wire = (node: Element, option: Option) => {
+    wired.add(node);
+    node.classList.add('v-option');
+    node.setAttribute('role', ask.multiple ? 'checkbox' : 'radio');
+    node.setAttribute('aria-label', `${option.letter}: ${option.choice.title}`);
+    if (!node.hasAttribute('tabindex')) node.setAttribute('tabindex', '0');
+    if (node.namespaceURI === 'http://www.w3.org/1999/xhtml') {
+      const html = node as HTMLElement;
+      const view = ctx.doc.defaultView;
+      const position = html.isConnected && view?.getComputedStyle ? view.getComputedStyle(html).position : 'static';
+      if (position === 'static') html.style.position = 'relative';
+      const recommended = option.choice.suggested || option.choice.key === ask.recommend;
+      html.append(ctx.h('span', { class: 'v-option-mark', 'aria-hidden': 'true' }, option.letter, recommended ? ctx.h('i', {}, 'Recommended') : null));
+    }
+    node.addEventListener('click', (event) => {
+      const target = event.target as Element;
+      if (target.closest('a, button, input, select, textarea, summary') && node.contains(target.closest('a, button, input, select, textarea, summary'))) return;
+      if (ctx.doc.getSelection?.()?.type === 'Range') return;
+      pick(option);
+    });
+    node.addEventListener('keydown', (event) => {
+      const key = (event as KeyboardEvent).key;
+      if (event.target !== node || (key !== 'Enter' && key !== ' ')) return;
+      event.preventDefault();
+      pick(option);
+    });
+  };
+  const scanLinks = () => {
+    for (const o of options) o.shown = [];
+    for (const [node, key] of choiceElements(ask, el, ctx)) {
+      const option = options.find((o) => o.choice.key === key);
+      if (!option) continue;
+      option.shown.push(node);
+      if (!wired.has(node)) wire(node, option);
+    }
+    for (const o of options) o.row.classList.toggle('linked', o.shown.length > 0);
+    const all = options.length > 0 && options.every((o) => o.shown.length > 0);
+    hint.hidden = !all;
+    if (all) hint.textContent = `Pick ${ask.multiple ? 'any' : 'one'} of the options marked ${options[0].letter}${options.length > 1 ? `–${options.at(-1)!.letter}` : ''}.`;
+  };
 
   const syncSelections = () => {
-    for (const { input, row, remark, addRemark, comment } of options) {
+    for (const { input, row, remark, addRemark, comment, shown } of options) {
       row.classList.toggle('selected', input.checked);
       comment.hidden = !input.checked;
       const show = !!remark.value.trim() || ctx.doc.activeElement === remark;
       remark.hidden = !show;
       addRemark.hidden = show;
+      for (const node of shown) {
+        node.classList.toggle('selected', input.checked);
+        node.setAttribute('aria-checked', String(input.checked));
+        if (input.disabled || choices.hidden) node.setAttribute('aria-disabled', 'true');
+        else node.removeAttribute('aria-disabled');
+      }
     }
     if (otherPick && otherRow) {
       otherRow.classList.toggle('selected', otherPick.checked);
@@ -515,6 +611,8 @@ function drawAsk(ask: VisualAsk, ctx: Ctx, context?: string): HTMLElement {
     const state = ctx.host.question?.(ask.key);
     const mode = state?.mode;
     const folded = mode === 'answered' || mode === 'chat';
+    scanLinks();
+    hint.hidden ||= folded;
     const focusChoice = state?.mode === 'open' && ctx.doc.activeElement === result.row;
     title.classList.toggle('v-ask-heading-hidden', folded);
     choices.hidden = folded || mode === 'dropped';
@@ -646,12 +744,14 @@ function visualFold(control: HTMLElement, toggle: () => void, expanded: boolean)
 
 /** The rest of a card or row takes the same action as its title, except for nested controls and folds. */
 function chipSurface(el: HTMLElement, item: VisualCard | VisualItem, ctx: Ctx): void {
-  if (!ctx.host.cardChips || item.link || !item.title) return;
+  if (!ctx.host.cardChips || item.link || !item.title || item.choice) return;
   el.classList.add('v-chip-surface');
   el.addEventListener('click', (e) => {
     const target = e.target as Element;
     if (target.closest('a, button, input, label, [role="button"]')) return;
     if (target.closest('.v-card, .v-item, .v-tree-row, .v-tl-item, .v-ask') !== el) return;
+    // Inside an option, a click picks the option.
+    if (el.closest('.v-option')) return;
     if (ctx.doc.getSelection?.()?.type === 'Range') return;
     ctx.host.onEvent?.({ type: 'chip', title: item.title });
   });

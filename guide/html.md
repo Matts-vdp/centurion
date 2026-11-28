@@ -74,6 +74,8 @@ Inline SVG, made for this topic.
 
 Use `Steps` for a sequence and `Linked` to tie a picture to its code. Your own controls fit when the reader learns by trying: a switch above one mockup (the recommended option shown first), a stepper through states (the current one highlighted and named), a live input (the result updates, with its unit). The resting state explains on its own, and the text says what the control changes. Keep the script short and inline.
 
+On a page, an element of your own can be an option: `data-choice="alerts:b"` on a mockup, a figure or a column makes it option B of `<Ask key="alerts">`. It gets the letter, is selected by a click, and the Ask draws no row for it, so each option shows once (the `Choice` keeps its key and title for the answer). In a reply, an HTML block can't answer: give the options a `Choice` each.
+
 ## Accessibility
 
 - No text on `--fill-2` or below `opacity: 0.45` (the tokens keep 4.5:1 contrast otherwise).

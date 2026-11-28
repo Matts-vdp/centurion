@@ -32,7 +32,11 @@ export const VISUAL_STATES = { running: 'Running', done: 'Done', waiting: 'Needs
 export type VisualStateName = keyof typeof VISUAL_STATES;
 
 /** Inside a <Steps>: the step from which this element shows (ghosted before it). */
-type Stepped = { step?: number };
+type Stepped = {
+  step?: number;
+  /** This element shows an option of a question, "askKey:choiceKey"; the Ask then draws no row for that choice. */
+  choice?: string;
+};
 
 /** A dot and a word. Without `state` (lenient drawing of a wrong one) the dot is neutral. */
 export type VisualState = Stepped & { type: 'state'; state?: VisualStateName; word: string; line: number };
@@ -355,6 +359,10 @@ const STEPPED = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline
 /** A link name in a <Linked>: a short word, unlike the links a click follows. */
 const LINK_NAME = /^[A-Za-z][\w-]{0,30}$/;
 const ASK_KEY = /^[A-Za-z0-9][\w.-]{0,39}$/;
+/** choice="key", or "ask:key" to name the question. */
+const CHOICE_REF = /^(?:[A-Za-z0-9][\w.-]{0,39}:)?[A-Za-z0-9][\w.-]{0,39}$/;
+/** Elements that can show an option with choice="…": the element becomes that option. */
+const CHOOSABLE = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'bars', 'image', 'code']);
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 const MAX_ISSUES = 12;
 
@@ -621,6 +629,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
     for (const [key, a] of raw.attrs) {
       if (allowed.includes(key)) continue;
       if (key === 'step' && STEPPED.has(raw.type)) continue;
+      if (key === 'choice' && CHOOSABLE.has(raw.type)) continue;
       if (key === 'when' && raw.type === 'card') flaw(a.line, 'when belongs on an <Item> in a <Timeline>, not on a Card.');
       else if (allowed.length === 0) flaw(a.line, `<${ELEMENTS[raw.type]}> takes no attributes.`);
       else flaw(a.line, `<${ELEMENTS[raw.type]}> has no attribute ${key}; it takes ${allowed.join(', ')}.`);
@@ -958,7 +967,20 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
   };
 
   // `incoming`: an arrow leads into this element (it follows a sibling in an arrowed parent, or sits in a branch Row).
+  /** choice="…" on an element, resolved against the block's Asks once they are all parsed. */
+  const choiceRefs: { node: Stepped; value: string; line: number }[] = [];
   const convert = (raw: Raw, depth: number, incoming: boolean): VisualNode | null => {
+    const node = convertNode(raw, depth, incoming);
+    const a = CHOOSABLE.has(raw.type) ? raw.attrs.get('choice') : undefined;
+    if (node && a) {
+      const value = a.value === true ? '' : a.value.trim();
+      if (scope.inChoice) flaw(a.line, 'choice is for an element outside the Ask; inside a <Choice> it already shows that option.');
+      else if (!CHOICE_REF.test(value)) flaw(a.line, `choice="${value}" must be a Choice key, or "ask:key" to name the question.`);
+      else choiceRefs.push({ node: node as Stepped, value, line: a.line });
+    }
+    return node;
+  };
+  const convertNode = (raw: Raw, depth: number, incoming: boolean): VisualNode | null => {
     if (raw.type === 'code') return convertCode(raw, incoming);
     if (isState(raw)) return convertState(raw);
     counted(raw);
@@ -1206,6 +1228,28 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
     if (node) nodes.push(node);
   }
   if (nodes.length === 0 && errors.length === 0) err(1, 'The markup has no elements.');
+  if (choiceRefs.length) {
+    const asks: VisualAsk[] = [];
+    walkVisual(nodes, (n) => { if (n.type === 'ask') asks.push(n); });
+    for (const ref of choiceRefs) {
+      const [askKey, choiceKey] = ref.value.includes(':') ? ref.value.split(':') : [undefined, ref.value];
+      const ask = askKey ? asks.find((q) => q.key === askKey) : asks.length === 1 ? asks[0] : undefined;
+      if (!ask) {
+        // On a page the question may sit in another <c-visual>; the page check matches those.
+        if (askKey && options.page) ref.node.choice = ref.value;
+        else if (askKey) flaw(ref.line, `choice="${ref.value}": this visual has no <Ask key="${askKey}">.`);
+        else flaw(ref.line, asks.length
+          ? `choice="${choiceKey}": this visual has ${asks.length} Asks; name the question, like choice="${asks[0].key}:${choiceKey}".`
+          : `choice="${choiceKey}" needs its <Ask> in the same visual${options.page ? ', or the question named: choice="ask:key"' : ''}.`);
+        continue;
+      }
+      if (!ask.children.some((c) => c.key === choiceKey)) {
+        flaw(ref.line, `choice="${ref.value}": <Ask key="${ask.key}"> has no <Choice key="${choiceKey}">.`);
+        continue;
+      }
+      ref.node.choice = `${ask.key}:${choiceKey}`;
+    }
+  }
   errors.sort((a, b) => a.line - b.line);
   warnings.sort((a, b) => a.line - b.line);
   return { nodes, errors, warnings };

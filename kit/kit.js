@@ -425,7 +425,8 @@
     };
     const figure = V.renderVisual(markup, { block: true, host });
     root.replaceChildren(figure);
-    if (questions.size && V.syncVisualQuestions) visualQuestions.set(figure, V.syncVisualQuestions);
+    // Every figure: one that only shows options (choice="ask:key") or a settled question finds its elements on the sync too.
+    if (V.syncVisualQuestions) visualQuestions.set(figure, V.syncVisualQuestions);
   }
 
   /** Highlighted HTML for code in a language, else the file's, or null. */
@@ -513,6 +514,8 @@
   function upgrade(scope = document) {
     const fresh = (sel) => [...scope.querySelectorAll(sel)].filter((n) => !n.hasAttribute('data-kit-ready'));
     for (const n of fresh('c-visual')) { n.setAttribute('data-kit-ready', ''); upgradeVisual(n); }
+    // Questions find the elements that show their options (data-choice, or choice="…" in another figure) once all are drawn.
+    for (const [figure, sync] of visualQuestions) sync(figure);
     for (const n of fresh('pre.mermaid[data-c-mermaid-key]')) upgradeDiagram(n);
     decisions.sort((a, b) => a.heading.compareDocumentPosition(b.heading) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
     for (const n of fresh('c-contents')) { n.setAttribute('data-kit-ready', ''); upgradeContents(n); }

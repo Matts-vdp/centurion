@@ -80,6 +80,9 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
   const add = (line: number, message: string) => issues.push({ line, message });
   const lineAt = lineIndex(html);
   const questionKeys = new Map<string, number[]>();
+  // The page's questions and the elements that show their options, matched at the end.
+  const asks = new Map<string, string[]>();
+  const shownChoices: { value: string; line: number }[] = [];
   const question = (key: string, line: number) => {
     const lines = questionKeys.get(key) ?? [];
     lines.push(line);
@@ -94,7 +97,9 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
     const parsed = parseVisual(source.markup, { page: true });
     for (const issue of [...parsed.errors, ...parsed.warnings]) add(first + issue.line - 1, issue.message);
     walkVisual(parsed.nodes, (node) => {
+      if ('choice' in node && node.choice) shownChoices.push({ value: node.choice, line: first + node.line - 1 });
       if (node.type !== 'ask') return;
+      asks.set(node.key, node.children.map((c) => c.key));
       const at = first + node.line - 1;
       if (options.inline) add(at, 'Put <Ask> in a visual block so the user can send their answer.');
       question(node.key, at);
@@ -210,6 +215,19 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
   while (stack.length) closeEl(stack.pop()!, stack, add);
   if (pageWords > PAGE_BUDGET.pageWords) add(1, `About ${roundTo(pageWords)} words of prose on the page; the budget is about 500. Cut what the reader doesn't need to decide or understand.`);
   if (firstEmoji) add(firstEmoji, 'Emoji in the text. Use words, or the kit\'s hues and your own SVG marks.');
+
+  for (const m of html.matchAll(/\sdata-choice\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi)) {
+    const value = (m[2] ?? m[3] ?? m[4] ?? '').trim();
+    if (options.inline) add(lineAt(m.index!), `data-choice works on pages; in a reply, put each option's content in its <Choice>, or use choice="key" in the visual block with the Ask.`);
+    else shownChoices.push({ value, line: lineAt(m.index!) });
+  }
+  for (const { value, line } of shownChoices) {
+    const at = value.indexOf(':');
+    const ask = at > 0 ? asks.get(value.slice(0, at)) : undefined;
+    if (at <= 0) add(line, `data-choice="${value}" needs the question and the option: data-choice="ask:key".`);
+    else if (!ask) add(line, `"${value}" shows an option of <Ask key="${value.slice(0, at)}">, which this page doesn't have.`);
+    else if (!ask.includes(value.slice(at + 1))) add(line, `"${value}": <Ask key="${value.slice(0, at)}"> has no <Choice key="${value.slice(at + 1)}">.`);
+  }
 
   for (const [key, lines] of questionKeys) {
     for (const line of lines.sort((a, b) => a - b).slice(1)) add(line, `Duplicate question key "${key}" on this page.`);
