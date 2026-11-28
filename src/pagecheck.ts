@@ -14,6 +14,12 @@ export async function checkPage(html: string, { extraTags, references }: CheckOp
       const line = html.slice(0, offset).split('\n').length;
       diagrams.push({ line, message: '<pre class="mermaid"> needs a known Mermaid diagram type, such as flowchart, sequenceDiagram or stateDiagram-v2.' });
     }
+    // Colour comes from the theme's classes; colours set by hand break in the other theme.
+    const set = /^[ \t]*(style|classDef|linkStyle)\b/m.exec(body);
+    if (set) {
+      const line = html.slice(0, offset + open.length + set.index).split('\n').length;
+      diagrams.push({ line, message: `Mermaid \`${set[1]}\` sets colours by hand, which breaks in the other theme. Put a class on the node instead: ok, bad, warn, accent or hue0 to hue5 (\`A[Ping]:::ok\`).` });
+    }
     // Mermaid source, including any label markup, is not page HTML.
     return open + body.replace(/[^\r\n]/g, ' ') + close;
   });

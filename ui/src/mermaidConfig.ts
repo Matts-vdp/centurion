@@ -1,5 +1,9 @@
 import type { MermaidConfig } from 'mermaid';
 
+/** The node classes Mermaid sources can use for colour; the guide names them (`guide/page.md`). */
+export const MERMAID_CLASSES = ['ok', 'bad', 'warn', 'accent', 'hue0', 'hue1', 'hue2', 'hue3', 'hue4', 'hue5'] as const;
+export type MermaidClass = (typeof MERMAID_CLASSES)[number];
+
 /** The app's Mermaid theme. Embed resolved token values so the SVG carries its own styles. */
 export function buildMermaidConfig(root = document.documentElement): MermaidConfig {
   const css = getComputedStyle(root);
@@ -123,8 +127,20 @@ export function buildMermaidConfig(root = document.documentElement): MermaidConf
     vertLineColor: secondary,
   };
 
+  // Colour classes agents put on nodes (`A:::bad`, `class a,b accent`): tones with meaning and the identity hues,
+  // tinted fills with a matching border, so a diagram keeps working in both themes. MERMAID_CLASSES lists them.
+  const tones: Record<string, string> = { ok: '--done', bad: '--failed', warn: '--waiting', accent: '--accent' };
+  const fill = (name: MermaidClass): [string, string] => {
+    const hue = /^hue(\d)$/.exec(name)?.[1];
+    return hue ? [v(`--id-${hue}-bg`), v(`--id-${hue}-fg`)] : [tint(v(tones[name])), v(tones[name])];
+  };
+  const classCSS = MERMAID_CLASSES.map((name) => [name, fill(name)] as const).map(([name, [fill, stroke]]) => `
+    .node.${name} > :is(rect, polygon, circle, ellipse, path, .outer-path path),
+    .node.${name} > g > :is(rect, polygon, circle, ellipse, path),
+    .statediagram-state.${name} > rect { fill: ${fill} !important; stroke: ${stroke} !important; }`).join('');
+
   // These selectors follow Mermaid's SVG output. See docs/mockups/mermaid-styles.html when upgrading Mermaid.
-  const themeCSS = `
+  const themeCSS = `${classCSS}
     /* Keep other shapes, including pills and decisions, as drawn by Mermaid. */
     .node > rect.basic.label-container:not([rx]),
     .node > rect.basic.label-container[rx="0"],
