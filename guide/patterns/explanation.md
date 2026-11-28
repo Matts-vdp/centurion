@@ -101,4 +101,4 @@ const turnCost = total - this.lastTotalCost;
   running --&gt; failed</pre>
 ```
 
-When the reader should follow a request or a state change one move at a time, use Steps over a Row of Cards. For a state space too large to show still, a stepper with the events as buttons that highlights the current state (html guide, Interaction). Numbers over time go in Bars or a small chart to scale.
+When the reader should follow a request or a state change one move at a time, use Steps over a Row of Cards. For a state space too large to show still, the `state-walkthrough` recipe: the events as buttons, the current state highlighted. Numbers over time go in Bars or a small chart to scale.

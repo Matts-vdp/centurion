@@ -58,21 +58,6 @@ The three state lines as the lede, then the tracks, one row each, in the order t
 <style>.repo { color: var(--hue-fg); font-weight: 500; }</style>
 ```
 
-**Tracks on a time axis, to scale**, when the round's story is its timing: each bar from the track's start to its end in the repo's hue, a gap before a bar for what it waited for.
-
-```html
-<figure class="lanes">
-  <div class="lane" data-repo="auth"><span class="who">auth</span><div class="track"><i style="left:0; width:30%"></i></div></div>
-  <div class="lane" data-repo="api"><span class="who">api</span><div class="track"><i style="left:30%; width:45%"></i></div></div>
-  <figcaption>api waited for auth's new token format, then started at 12 min.</figcaption>
-</figure>
-<style>
-  .lane { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; }
-  .who { color: var(--hue-fg); font-weight: 500; font-size: 13.5px; }
-  .track { position: relative; height: 14px; }
-  .track i { position: absolute; inset-block: 0; border-radius: 3px; background: var(--hue-bg); box-shadow: inset 0 0 0 1px var(--hue-fg); }
-  .lanes figcaption { font-size: 13.5px; color: var(--text-3); }
-</style>
-```
+**Tracks on a time axis, to scale**, when the round's story is its timing: what ran in parallel and what waited. The `lanes` recipe has it.
 
 A few tracks with one line each read best as the Card rows from the reply. A branching dependency between tracks is Mermaid.

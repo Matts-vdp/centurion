@@ -72,7 +72,7 @@ Inline SVG, made for this topic.
 
 ## Interaction
 
-Use `Steps` for a sequence and `Linked` to tie a picture to its code. Your own controls fit when the reader learns by trying: a switch above one mockup (the recommended option first), a stepper through states (the current one highlighted and named), a live input (the result updates, with its unit). The resting state explains on its own, and the text says what the control changes. Keep the script short and inline.
+Use `Steps` for a sequence and `Linked` to tie a picture to its code. Your own controls fit when the reader learns by trying: a switch above one mockup (the recommended option shown first), a stepper through states (the current one highlighted and named), a live input (the result updates, with its unit). The resting state explains on its own, and the text says what the control changes. Keep the script short and inline.
 
 ## Accessibility
 

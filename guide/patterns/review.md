@@ -95,18 +95,4 @@ if (res.status === 401) {
 </style>
 ```
 
-**Before and after, to scale**, for a finding about size or speed: two bars on one axis (a plain table when the numbers alone say it).
-
-```html
-<div class="measure">
-  <span>Before</span><i style="width:35%"></i><b>120 ms</b>
-  <span>After</span><i class="worse" style="width:100%"></i><b>340 ms</b>
-</div>
-<p class="axis">p95 of /checkout, 0 to 340 ms</p>
-<style>
-  .measure { display: grid; grid-template-columns: 56px minmax(0, 1fr) 64px; gap: 8px 12px; align-items: center; }
-  .measure i { height: 14px; border-radius: 3px; background: var(--fill-2); }
-  .measure i.worse { background: var(--failed-soft); box-shadow: inset 0 0 0 1px var(--failed); }
-  .measure b { font: 400 13px var(--mono); } .axis { font-size: 12.5px; color: var(--text-3); }
-</style>
-```
+**Before and after, to scale**, for a finding about size or speed: bars on one axis from zero (the `before-after-to-scale` recipe), or a plain table when the numbers alone say it. Findings about places in a UI fit the `annotated-mockup` recipe.

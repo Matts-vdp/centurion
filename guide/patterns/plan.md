@@ -112,4 +112,4 @@ The lede states the goal and the change, one sentence each, then `Assumes`. Then
 </c-visual>
 ```
 
-A proposed workflow with loops or more than about eight nodes is a Mermaid flowchart. Phases over time are a Timeline.
+A proposed workflow with loops or more than about eight nodes is a Mermaid flowchart. Phases over time are a Timeline, or the `lanes` recipe when durations matter.

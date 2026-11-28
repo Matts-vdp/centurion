@@ -78,29 +78,6 @@ One section per question, headed by the question as a claim ("Alerts belong in t
 </c-visual>
 ```
 
-**One mockup with a switch**, when the options look different (a UI, a layout): the same frame for every option, cropped to what differs, the recommended one first.
-
-```html
-<figure class="opts">
-  <div class="switch" role="group" aria-label="Option shown">
-    <button aria-pressed="true" data-show="b">B, both places</button>
-    <button aria-pressed="false" data-show="a">A, the bell only</button>
-  </div>
-  <div class="mock" data-opt="b"><!-- B: the bell and the agent menu --></div>
-  <div class="mock" data-opt="a" hidden><!-- A: the same frame --></div>
-</figure>
-<script>
-  for (const b of document.querySelectorAll('.opts button')) b.onclick = () => {
-    for (const x of b.parentNode.children) x.setAttribute('aria-pressed', String(x === b));
-    for (const m of b.closest('figure').querySelectorAll('.mock')) m.hidden = m.dataset.opt !== b.dataset.show;
-  };
-</script>
-<style>
-  .switch { display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--fill); justify-self: start; }
-  .switch button { border: 0; border-radius: 6px; padding: 4px 10px; background: none; color: var(--text-2); font: 500 13.5px var(--font); }
-  .switch [aria-pressed="true"] { background: var(--raised); color: var(--text); }
-  .mock { padding: 20px; border-radius: 12px; background: var(--fill); }
-</style>
-```
+**One mockup with a switch**, when the options look different (a UI, a layout): the same frame for every option, cropped to what differs, showing the recommended one first, and the `Ask` right after it. The `option-switch` recipe has it.
 
 Two or three small mockups can sit side by side instead. Options that differ in where something travels get a small Row per option inside each Choice; a larger flow is Mermaid; cost or speed is Bars on one scale above the Ask.
