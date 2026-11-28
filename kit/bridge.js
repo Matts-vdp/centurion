@@ -95,13 +95,13 @@
     .c-num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 600 10.5px/1 var(--font); }
     .c-marker { position: absolute; padding: 0; border: 0; cursor: pointer; box-shadow: 0 0 0 2px var(--canvas); translate: -50% -50%; }
     .c-marker:hover { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
-    .c-pop { position: absolute; z-index: 30; width: min(340px, calc(100vw - 32px)); display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-float); font-size: 14px; }
+    .c-pop { position: absolute; z-index: 30; box-sizing: border-box; width: min(300px, calc(100vw - 32px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-float); font-size: 14px; }
     .c-pop .c-what { color: var(--text-3); font-size: 12.5px; quotes: '“' '”'; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .c-pop textarea { resize: vertical; }
-    .c-pop-row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
-    .c-pop-row button { padding: 5px 12px; font-size: 13.5px; white-space: nowrap; }
-    .c-pop .c-hint { margin-right: auto; color: var(--text-3); font: 11.5px var(--mono); white-space: nowrap; }
-    .c-pop .c-del { background: none; color: var(--failed); }
+    .c-pop textarea { display: block; width: 100%; min-height: 40px; max-height: 144px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; resize: none; font-size: 15px; line-height: 1.4; }
+    .c-pop-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+    .c-pop-row button { padding: 4px 12px; font-size: 13.5px; white-space: nowrap; }
+    .c-pop .c-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); font: 12.5px var(--font); white-space: nowrap; }
+    .c-pop .c-del { padding: 4px 0; background: none; color: var(--failed); }
     .c-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--fill); }
     .c-seg button { padding: 4px 11px; border-radius: 7px; background: transparent; color: var(--text-2); font-size: 13px; }
     .c-seg button:hover { background: var(--fill-2); color: var(--text); }
@@ -445,33 +445,44 @@
   function closePop() {
     pop?.remove();
     pop = null;
+    setHover(null);
   }
   function openPop(rect, el, editIndex = -1, draft = null) {
     closePop();
     setHover(null);
     const editing = editIndex >= 0;
     const note = editing ? notes[editIndex] : draft;
+    // The element being annotated stays outlined, so the card needs no label for it; a text note quotes the words.
+    if (note.kind !== 'text') setHover(el);
     pop = document.createElement('div');
     pop.className = 'c-pop';
     pop.setAttribute('data-bridge', '');
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-label', editing ? `Note ${editIndex + 1}` : 'New note');
-    const q = document.createElement(note.kind === 'text' ? 'q' : 'span');
-    q.className = 'c-what';
-    q.textContent = note.kind === 'text' ? note.quote : note.label;
+    const q = note.kind === 'text' ? document.createElement('q') : null;
+    if (q) {
+      q.className = 'c-what';
+      q.textContent = note.quote;
+    }
     const ta = document.createElement('textarea');
-    ta.rows = 3;
-    ta.placeholder = 'Your note';
+    ta.rows = 1;
+    ta.placeholder = 'Add a note';
+    ta.setAttribute('aria-label', 'Note');
     ta.value = editing ? note.text : '';
+    const fit = () => {
+      ta.style.height = 'auto';
+      ta.style.height = `${ta.scrollHeight}px`;
+    };
+    ta.addEventListener('input', fit);
     const row = document.createElement('div');
     row.className = 'c-pop-row';
-    const hint = Object.assign(document.createElement('span'), { className: 'c-hint', textContent: 'Enter saves · Esc cancels' });
+    const hint = Object.assign(document.createElement('span'), { className: 'c-hint', textContent: `Enter ${editing ? 'saves' : 'adds'} · Esc cancels` });
     const del = Object.assign(document.createElement('button'), { type: 'button', className: 'c-del', textContent: 'Delete' });
-    const cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Cancel' });
-    const save = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: editing ? 'Save' : 'Add note' });
-    row.append(hint, ...(editing ? [del] : []), cancel, save);
-    pop.append(q, ta, row);
+    const save = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: editing ? 'Save' : 'Add' });
+    row.append(hint, ...(editing ? [del] : []), save);
+    pop.append(...(q ? [q] : []), ta, row);
     document.body.append(pop);
+    fit();
     const width = pop.offsetWidth;
     pop.style.top = `${rect.bottom + window.scrollY + 8}px`;
     pop.style.left = `${Math.min(Math.max(16, rect.left), document.documentElement.clientWidth - width - 16) + window.scrollX}px`;
@@ -488,7 +499,6 @@
       changed();
     };
     save.addEventListener('click', commit);
-    cancel.addEventListener('click', closePop);
     del.addEventListener('click', () => { notes.splice(editIndex, 1); closePop(); changed(); });
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); }
@@ -543,7 +553,11 @@
     e.stopPropagation();
     if (selectionNote) { selectionNote = false; return; } // the selection's note opened on mouseup
     const el = targetOf(e.target);
-    if (el) openPop(el.getBoundingClientRect(), el, -1, draftFor(el, 'element'));
+    if (!el) return;
+    // A tall element would put the card far from the click: open it at the click instead.
+    const box = el.getBoundingClientRect();
+    const at = box.height > 160 ? { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY } : box;
+    openPop(at, el, -1, draftFor(el, 'element'));
   }, true);
   // Links the app follows (file:path[:line], expert:name, web links) go to the host: the sandboxed panel can't open
   // them itself. In comment mode the click above makes a note instead. On its own, a page opens web links itself.
