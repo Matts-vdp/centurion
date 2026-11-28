@@ -24,7 +24,7 @@ const PAGE_DESCRIPTION = `Opens an HTML page you wrote in a panel beside the cha
 
 **When.** When the user asks for a page. Unasked, only when it clearly beats a reply: a decision, a plan, an investigation, a review, a report on several tracks. Replies under about 150 words stay replies, and a picture or two goes in the reply as a visual.
 
-**First** call \`visual_guide({ task, pattern, target: "page" })\`: it returns the writing and design rules, the visual components and the pattern with its skeleton. Write the page in \`.centurion/pages/<name>.html\` unless the repo's instructions name another place.
+**First** call \`visual_guide({ task, pattern, target: "page" })\`: it returns the writing and design rules, the visual components, the page frame and the pattern with the forms that fit it. Write the page in \`.centurion/pages/<name>.html\` unless the repo's instructions name another place.
 
 **Then** fix what the result's warnings name, by editing the page in place. In your reply, say in one line what the page holds and what you need from the user; don't repeat the page.`;
 
@@ -53,7 +53,7 @@ export function displayTools(manager: Manager, agentId: string) {
         .enum(GUIDE_PATTERNS)
         .optional()
         .describe("Adds the pattern for this kind of explanation: decision (choices the user makes), plan (work before it starts), explanation (how something works, an investigation's answer), review (findings on code or a document), report (what several tracks or tasks did). A short answer with one visual needs none."),
-      target: z.enum(GUIDE_TARGETS).optional().describe("reply (the default): visuals in your reply. page: a page for show_page; adds the design rules, the page rules and the skeleton."),
+      target: z.enum(GUIDE_TARGETS).optional().describe("reply (the default): visuals in your reply. page: a page for show_page; adds the design rules, the page rules and the page frame."),
       html: z.boolean().optional().describe('Adds rules for HTML blocks and the HTML design reference (typography, layout, colour, SVG and charts). Implied by target: "page".'),
       full: z.boolean().optional().describe('Send the shared parts again (after a summary, or in a subagent that never got them).'),
     },

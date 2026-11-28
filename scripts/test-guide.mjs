@@ -7,6 +7,7 @@ import path from 'node:path';
 const { assembleGuide, fillComponents, guideReader, partsFor, patternFor, GUIDE_PATTERNS } = await import('../src/guide.ts');
 const { describeVisualElements, parseVisual, VISUAL_ELEMENTS } = await import('../src/visual.ts');
 const { guideDir } = await import('../src/paths.ts');
+const { checkPageText } = await import('../src/pagecheck-text.ts');
 
 const read = guideReader([guideDir]);
 const none = new Set();
@@ -41,22 +42,34 @@ test('every visual example in the guide parses without errors or warnings', () =
   assert.ok(count >= 12, `found ${count} examples`);
 });
 
-test('every pattern has a reply part and a page part with a skeleton', async () => {
+test('every pattern has a reply part and a page part with forms that fit', async () => {
   for (const p of GUIDE_PATTERNS) {
     const text = await read(`patterns/${p}`);
     assert.match(text, /^## In a reply$/m, p);
     assert.match(text, /^## On a page$/m, p);
     const reply = patternFor(text, 'reply');
     const page = patternFor(text, 'page');
-    assert.ok(reply.includes('## In a reply') && !reply.includes('## On a page') && !reply.includes('<!doctype html>'), p);
-    assert.ok(page.includes('## On a page') && page.includes('<!doctype html>') && !page.includes('## In a reply'), p);
+    assert.ok(reply.includes('## In a reply') && !reply.includes('## On a page'), p);
+    assert.ok(page.includes('## On a page') && page.includes('### Forms that fit') && !page.includes('## In a reply'), p);
     assert.ok(reply.includes('## Opens with') && page.includes('## Opens with'), p);
-    const skeleton = page.slice(page.indexOf('<!doctype html>'));
-    assert.match(skeleton, /<c-visual>/, p);
+    assert.doesNotMatch(page, /<!doctype html>/i, `${p}: the page frame lives in page.md`);
+    assert.match(page, /<c-visual>/, p);
     assert.doesNotMatch(page, /<c-(decision|code|linked|steps)\b/, p);
     for (const m of page.matchAll(/^\s*<c-visual>([\s\S]*?)<\/c-visual>/gm)) {
       const parsed = parseVisual(m[1], { page: true });
       assert.deepEqual([...parsed.errors, ...parsed.warnings], [], p);
+    }
+  }
+});
+
+test('the guide names none of the removed kit classes, and its HTML examples pass the page check', () => {
+  const files = ['writing.md', 'html.md', 'page.md', ...readdirSync(path.join(guideDir, 'patterns')).map((f) => `patterns/${f}`)];
+  for (const f of files) {
+    const text = readFileSync(path.join(guideDir, f), 'utf8');
+    assert.doesNotMatch(text, /\bc-(facts|risks|compare|assume|lede|state)\b/, f);
+    for (const m of text.matchAll(/^```html\n([\s\S]*?)^```$/gm)) {
+      const removed = checkPageText(m[1], { inline: !/<!doctype html>/i.test(m[1]) }).filter((i) => /is gone|removed|legacy|not a kit component/i.test(i.message));
+      assert.deepEqual(removed, [], `${f}: ${m[1].slice(0, 60)}`);
     }
   }
 });
@@ -85,7 +98,7 @@ test('the shared parts go out once per conversation', async () => {
   const html = await assembleGuide({ task: 'a drawing', html: true }, sent, read);
   assert.deepEqual(html.sent, ['html']);
   assert.ok(html.text.includes('# Designing HTML') && !html.text.includes('# Writing an explanation'));
-  assert.match(html.text, /HTML block only when.*custom drawing/);
+  assert.match(html.text, /An HTML block is levels 4 and 5 of choosing a form/);
   assert.match(html.text, /\*\*Never\*\* list still applies/);
 
   const full = await assembleGuide({ task: 'again', full: true }, sent, read);
@@ -106,12 +119,12 @@ test('chats get inline questions and experts get the ask_user guidance', async (
   assert.match(expertPage.text, /<Ask key="cache"/);
 });
 
-test('a page gets the design and page parts, the skeleton and the saved components', async () => {
+test('a page gets the design and page parts, the page frame and the saved components', async () => {
   const out = await assembleGuide({ task: 'a review', pattern: 'review', target: 'page' }, new Set(['writing']), read, '# Saved components\n\nNone yet.');
   assert.deepEqual(out.sent, ['components', 'html', 'page']);
   assert.match(out.text, /^The page is for: a review\nWrite it to \.centurion\/pages/);
   assert.match(out.text, /The writing rules are the ones from your earlier/);
-  for (const part of ['# Visual components', '# Designing HTML', '# Writing a page', '<c-visual>', '# Review', '### Skeleton', '# Saved components']) assert.ok(out.text.includes(part), part);
+  for (const part of ['# Visual components', '# Designing HTML', '# Writing a page', '<c-visual>', '# Review', '### Forms that fit', '<!doctype html>', '# Saved components']) assert.ok(out.text.includes(part), part);
   assert.doesNotMatch(out.text, /<c-decision|## In a reply/);
 });
 

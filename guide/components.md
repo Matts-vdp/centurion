@@ -121,20 +121,6 @@ export function check(token: string) {
 </Linked>
 ```
 
-What happens when, and a few numbers:
-
-```visual id=rollout
-<Timeline>
-  <Item when="PR 1" title="Shared refresh in the API client" tone="ok" />
-  <Item when="PR 2" title="Remove the per-screen refreshes" tone="running" />
-  <Item when="PR 3" title="Delete the old hook" />
-</Timeline>
-<Bars title="p95 of /checkout" unit="ms">
-  <Bar label="Before" value="120" />
-  <Bar label="After" value="340" tone="bad" />
-</Bars>
-```
-
 ## Inline questions
 
 Put an `Ask` where the reader needs to decide. Keep the keys stable. The user can pick options or answer in their own words. In a chat reply, the ready answers from the turn go out with the user's next message (Enter). On a page, answers go to the page chips and the standalone copy offers **Copy answers**.

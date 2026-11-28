@@ -56,11 +56,28 @@ Minor points as one compact list of rows:
 
 ## On a page
 
-One `<article>` per finding with an `h3` that carries its ID, a Code excerpt with the line marked and an Ask where there is a real choice, both inside `<c-visual>`.
+The verdict as the lede, the deciding findings linked under it, `Assumes`, then one `<article>` per finding, blocking ones first. Its `h3` carries the ID and what is wrong; then what breaks, how it was seen, the code with the line marked, and the fix, or an `Ask` right there when there is a real choice. Minor points as one list of rows at the end.
 
-### Visuals that fit
+### Forms that fit
 
-For a finding about a short request path, mark the affected edge with the finding ID. Use Mermaid in `<pre class="mermaid">` when the finding depends on a loop, a more complex flow, or the order of messages in a sequence.
+**A finding with its code:**
+
+```html
+<article id="r1">
+  <h3>R1 · The retry skips the token refresh</h3>
+  <p>A retried checkout sends the expired token again, so the second try fails too. <b>Blocks</b> · seen in a failing test.</p>
+  <c-visual>
+    <Code file="src/api/retry.ts" line="42" mark="43">
+if (res.status === 401) {
+  return send(req);
+}
+    </Code>
+  </c-visual>
+  <p>The fix: call refresh() before the retry.</p>
+</article>
+```
+
+**The affected edge on a path**, for a finding about a short request path: the edge marked with the finding ID. Use Mermaid in `<pre class="mermaid">` when the finding depends on a loop, a more complex flow, or the order of messages in a sequence.
 
 ```html
 <svg class="path" viewBox="0 0 600 72" role="img" aria-label="R1: the retry skips the token refresh between API and Auth">
@@ -78,7 +95,7 @@ For a finding about a short request path, mark the affected edge with the findin
 </style>
 ```
 
-**Before and after, to scale**, for a finding about size or speed: two bars on one axis (a `table.c-compare` when the numbers alone say it).
+**Before and after, to scale**, for a finding about size or speed: two bars on one axis (a plain table when the numbers alone say it).
 
 ```html
 <div class="measure">
@@ -92,43 +109,4 @@ For a finding about a short request path, mark the affected edge with the findin
   .measure i.worse { background: var(--failed-soft); box-shadow: inset 0 0 0 1px var(--failed); }
   .measure b { font: 400 13px var(--mono); } .axis { font-size: 12.5px; color: var(--text-3); }
 </style>
-```
-
-### Skeleton
-
-```html
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Review: token refresh</title>
-<style>
-  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  header, section, .finding { display: grid; gap: 12px; }
-  .top { margin: 0; padding-left: 20px; }
-  .sure { font-size: 13.5px; color: var(--text-3); }
-  .sev { font-size: 13.5px; font-weight: 500; color: var(--failed); }
-  .sev.minor { color: var(--text-2); }
-</style>
-</head>
-<body>
-<main>
-  <header><h1>Review: token refresh</h1>
-    <p class="c-lede">Ready after one fix: the retry skips the refresh.</p>
-    <ol class="top"><li><a href="#r1">R1 Retry skips the refresh</a></li></ol>
-    <ol class="c-assume"><li>Retries only run on the checkout path.</li></ol></header>
-  <section><h2>Blocks</h2>
-    <article class="finding" id="r1"><h3>R1 · The retry skips the token refresh</h3>
-      <p>Why it matters, in one or two sentences. <span class="sev">Blocks</span></p>
-      <p class="sure">Seen in a failing run of the retry test.</p>
-      <c-visual>
-        <Code file="src/api/retry.ts" line="43" mark="43">
-return checkout(request);
-        </Code>
-      </c-visual>
-      <p>The fix, or a decision below.</p></article></section>
-  <section><h2>Check by hand</h2><ul><li>…</li></ul></section>
-</main>
-</body>
-</html>
 ```

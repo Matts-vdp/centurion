@@ -2,6 +2,7 @@
 
 A page is an HTML document beside the chat that the user reads, answers and comments on across turns. Write it in `.centurion/pages/<name>.html` unless the repo's instructions name another place, then call `show_page`.
 
+- **Built for this content.** Every level of choosing a form is open on a page. Pick per section; most pages need one or two figures made for the question, not a set of standard blocks.
 - **One page per topic.** On follow-ups, edit the same file in place; rewrite it only when it becomes a different page, and even then keep its `<style>`. To remove or replace a long section, don't send its old text to Edit: delete its lines (from your last Read) with one shell command, then insert only the new part.
 - **The first screen** says what the page is about and what you ask. About 500 words of prose per page; past about two screens, a `<c-contents>` on the first screen shows its shape.
 - **Folding** is a closed `<details>`, only for what is optional (sources, raw output, edge cases).
@@ -30,23 +31,40 @@ Keep each `Ask` key unique across the page and stable across versions. Answers a
 
 An empty `<c-contents></c-contents>` on the first screen lists the page's `h2` sections, linked, and shows each question's state (`Open`, `Answered`, `Settled`) as the user answers. The kit writes the list, so it stays right across versions. Use it on pages longer than about two screens, or with more than one question.
 
-## Blocks: plain HTML with a kit class
+## The page frame
 
-The kit styles these, so they need no CSS of your own:
+Every page starts from this. The kit styles plain HTML: the first paragraph after the `h1` as the lede, lists, tables (`<ins>` and `<del>` for what changes), a `dl` for short attributes, `blockquote`, `figure` and `figcaption`. Your own `<style>` is for your own figures.
 
 ```html
-<p class="c-lede">The answer, verdict or goal in one sentence.</p>
-<ol class="c-assume"><li>One API process in production.</li></ol>   <!-- shown as "Assumes 1. …" -->
-<dl class="c-facts"><dt>Why A</dt><dd>One process serves every request.</dd><dt>Against it</dt><dd>…</dd></dl>
-<dl class="c-risks"><dt>The risk</dt><dd>What you would do about it</dd></dl>
-<table class="c-compare">
-  <thead><tr><th></th><th>Before</th><th>After</th></tr></thead>
-  <tbody><tr><th>Survives a restart</th><td>No</td><td><ins>Yes</ins></td></tr></tbody>
-</table>
-<span class="c-state" data-state="done">Done</span>   <!-- running, done, waiting (needs the user), failed -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Token cache</title>
+<style>
+  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
+  header, section { display: grid; gap: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>One choice before the token fix</h1>
+    <p>The answer, verdict or goal in one sentence, and what you ask.</p>
+    <c-visual>
+      <Assumes>
+        <Assume>One API process in production.</Assume>
+      </Assumes>
+    </c-visual>
+    <c-contents></c-contents>
+  </header>
+  <section><h2>A claim, as the section's heading</h2><!-- the forms that fit, then its question --></section>
+</main>
+</body>
+</html>
 ```
 
-`c-facts` aligns labels and values (the why and the case against, goal and change, checked findings). In `c-compare`, the last column is the point; `<ins>` marks what changed and `<del>` what goes.
+A `<c-visual>` holding only a `State` sits inline, such as in a table cell.
 
 ## Your own components
 

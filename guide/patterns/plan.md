@@ -11,12 +11,12 @@ The goal and the change, one sentence each: what will be true afterwards, and wh
 - **What changes, drawn:** the structure before and after, or a tree of what is touched, so the reader sees the size of the change before any step.
 - **Numbered steps,** one line each: what it does, where (files, or the repo), and how you'll know it's done. Mark which can run at the same time and which wait. Over about 7 steps, group them into phases.
 - Only the detail a reviewer needs to approve; implementation notes stay folded under their step.
+- **Risks,** each with what you would do about it. A risk without a response is a question: ask it.
+- **Questions where they arise:** each right after the step or risk it changes, each option saying what it changes in the plan.
 
 ## Ends with
 
-- **Risks,** each with what you would do about it. A risk without a response is a question: ask it.
-- **Open questions,** each option saying what it changes in the plan.
-- What is deliberately left out, in one line.
+What is deliberately left out, in one line.
 
 ## Pitfalls
 
@@ -64,26 +64,23 @@ Before and after side by side, when the structure changes:
 
 ## On a page
 
-Steps as an `ol`, risks in a `dl.c-risks`, open questions as Ask in `<c-visual>`, implementation notes in a closed `<details>` under their step.
+The lede states the goal and the change, one sentence each, then `Assumes`. Then what changes, drawn; the steps as an `ol`, implementation notes in a closed `<details>` under their step; risks as rows. Each question sits under the step or risk it changes.
 
-### Visuals that fit
+### Forms that fit
 
-**Before and after in words** fit a `table.c-compare` (one row per property). For a small before-and-after drawing, use the same layout on both sides, with new parts outlined in the accent and removed parts dashed. Use a Mermaid flowchart in `<pre class="mermaid">` when a proposed workflow has loops or more than about eight nodes.
+**What the user will see, before and after**, when the plan changes a UI: the same mockup frame on both sides, new parts outlined in the accent, removed parts dashed. A plain table carries a before and after in words, one row per property, the after column last.
 
 ```html
 <figure class="ba">
-  <svg viewBox="0 0 280 120" role="img" aria-label="Before: the UI and pages share one origin">…</svg>
-  <svg viewBox="0 0 280 120" role="img" aria-label="After: pages get their own origin">
-    …<rect class="new" x="160" y="60" width="96" height="32" rx="6"/>…
-  </svg>
-  <figcaption>Pages move to a second origin; the API stays where it is.</figcaption>
+  <div class="mock"><!-- before: the sidebar row with the full path --></div>
+  <div class="mock"><!-- after: the same row, the repo name, the path as a hint --><span class="new">backend</span></div>
+  <figcaption>Every place that shows a folder shows the repo name; the path stays one hover away.</figcaption>
 </figure>
 <style>
-  .ba { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 24px; margin: 0; }
+  .ba { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 24px; }
   .ba figcaption { grid-column: 1 / -1; font-size: 13.5px; color: var(--text-3); }
-  .ba svg { width: 100%; height: auto; }
-  .ba .new { fill: var(--accent-soft); stroke: var(--accent-line); }
-  .ba .gone { fill: none; stroke: var(--text-3); stroke-dasharray: 4 3; }
+  .ba .mock { padding: 16px; border-radius: 12px; background: var(--fill); }
+  .ba .new { outline: 1.5px solid var(--accent-line); outline-offset: 2px; border-radius: 4px; }
 </style>
 ```
 
@@ -93,46 +90,26 @@ Steps as an `ol`, risks in a `dl.c-risks`, open questions as Ask in `<c-visual>`
 <c-visual>
   <Tree>
     <Item title="src" icon="folder">
-      <Item title="pages.ts" meta="Add">Serve pages on a second origin.</Item>
-      <Item title="display.ts" meta="Edit">Add show_page.</Item>
+      <Item title="repos.ts" meta="Add">The label for a folder.</Item>
+      <Item title="tools.ts" meta="Edit">Accept a repo name as a folder.</Item>
     </Item>
   </Tree>
 </c-visual>
 ```
 
-### Skeleton
+**Risks as rows, a question under the one that needs it:**
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Pages beside the chat</title>
-<style>
-  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  header, section { display: grid; gap: 16px; }
-  .repo { color: var(--hue-fg); font-weight: 500; }
-  .steps { margin: 0; padding-left: 24px; display: grid; gap: 12px; }
-  .steps small { color: var(--text-2); }
-</style>
-</head>
-<body>
-<main>
-  <header><h1>Pages beside the chat</h1>
-    <dl class="c-facts"><dt>Goal</dt><dd>What is true afterwards.</dd><dt>Change</dt><dd>What you will do.</dd></dl>
-    <ol class="c-assume"><li>Something you believe and didn't check, in one line.</li></ol></header>
-  <section><h2>Pages get their own origin; the API stays put</h2><!-- before/after or a tree --></section>
-  <section><h2>Five steps; 2 and 3 can run at the same time</h2><ol class="steps">
-    <li><b>Tool and checks</b> in <code>src/display.ts</code> of <span class="repo" data-repo="centurion">centurion</span><br><small>Done when the checks catch a boxed paragraph</small></li>
-  </ol></section>
-  <section><h2>Risks</h2><dl class="c-risks"><dt>The risk</dt><dd>What we'd do</dd></dl></section>
-  <c-visual>
-    <Ask key="first-step" title="Which step comes first?" recommend="checks">
-      <Choice key="checks" title="Add the checks">Validate the sample pages first.</Choice>
-      <Choice key="panel" title="Build the panel">Test the layout in the app first.</Choice>
-    </Ask>
-  </c-visual>
-</main>
-</body>
-</html>
+<c-visual>
+  <Card title="Risks">
+    <Card icon="triangle-alert" tone="warn" title="Hues change for existing experts">Take the hue from the name without the prefix.</Card>
+    <Card icon="triangle-alert" tone="warn" title="Two repos with one name">Show the parent folder too.</Card>
+  </Card>
+  <Ask key="same-name" title="How should two repos with one name show?" recommend="parent">
+    <Choice key="parent" title="With their parent folder">work/api and oss/api.</Choice>
+    <Choice key="number" title="Numbered">api and api 2.</Choice>
+  </Ask>
+</c-visual>
 ```
+
+A proposed workflow with loops or more than about eight nodes is a Mermaid flowchart. Phases over time are a Timeline.

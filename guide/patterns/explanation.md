@@ -11,7 +11,8 @@ The answer in one sentence (the cause, the mechanism, the finding), the one fact
 - **Only the slice that matters:** the path through the system that explains this answer, not the whole system.
 - **The mechanism drawn** where it has a shape: a flow, a sequence, numbers over time.
 - **The code that proves it,** a few lines with the ones that matter marked, each excerpt with one sentence on what it shows.
-- Several findings get IDs (`F1`, `F2`); findings that compare go in aligned rows, findings that connect in a diagram.
+- Several findings get IDs (`F1`, `F2`), each a row that leads with its claim and says how it was checked; findings that connect go in a diagram.
+- **Something with many states** (a state machine, a lifecycle) is drawn as one, not listed as transitions in prose.
 
 ## Ends with
 
@@ -61,59 +62,43 @@ Numbers to scale when a number is the point: `Bars`, with the wrong one `tone="b
 
 ## On a page
 
-Use Steps inside `<c-visual>` for the mechanism, Code for the evidence and a `dl.c-facts` for findings.
+A lede with the answer and its proof, `Assumes` under it, then one section per step of the reasoning, each headed by its claim: the mechanism drawn, the code that proves it, findings as rows. Questions, if any, follow the finding they are about.
 
-### Visuals that fit
+### Forms that fit
 
-Step through a short request in one figure. Use Linked when a card and a line of code explain each other. Put a sequence diagram, state machine or data model in `<pre class="mermaid">` when the relationships need their own layout.
+**The mechanism tied to its code**, when a few lines explain it:
 
 ```html
 <c-visual>
-  <Steps>
-    <Step>The browser sends the order with its token.</Step>
-    <Step>The API checks expiry before sending the order.</Step>
-    <Row arrows>
-      <Card step="1" title="Browser" />
-      <Card step="2" title="API" arrow="order + token" />
-    </Row>
-  </Steps>
+  <Linked>
+    <Card title="Subtract the base" link="base">A resumed process starts from the restored total.</Card>
+    <Code lang="ts" links="1=base">
+const turnCost = total - this.lastTotalCost;
+    </Code>
+  </Linked>
 </c-visual>
 ```
 
-### Skeleton
+**Findings as rows**, the claim as title, how it was checked as meta:
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Resumed chats counted twice</title>
-<style>
-  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  header, section { display: grid; gap: 16px; }
-  .later { font-size: 13.5px; color: var(--text-3); }
-</style>
-</head>
-<body>
-<main>
-  <header><h1>Why resumed chats counted their cost twice</h1>
-    <p class="c-lede">The answer in one sentence, then the fact that proves it.</p>
-    <ol class="c-assume"><li>Something you didn't check.</li></ol></header>
-  <section><h2>A resumed process starts from the restored total</h2><!-- the mechanism, drawn or stepped through --></section>
-  <section><h2>Line 383 subtracts a base of zero</h2>
-    <c-visual>
-      <Linked>
-        <Card title="Subtract the base" link="base" />
-        <Code lang="ts" links="1=base">
-const turnCost = total - this.lastTotalCost;
-        </Code>
-      </Linked>
-    </c-visual>
-    <p>One sentence on what these lines show.</p></section>
-  <section><h2>Two runs confirm it; one cause is still a guess</h2>
-    <dl class="c-facts"><dt>F1 The fact</dt><dd>How it was checked</dd><dt>F2 The guess</dt><dd>A guess: why you think so</dd></dl></section>
-  <p class="later">Left out: … · Next to look at: … · Sources: …</p>
-</main>
-</body>
-</html>
+<c-visual>
+  <Card title="Why resumed chats cost twice">
+    <Card icon="circle-check" tone="ok" title="F1 The base is zero after a resume" meta="seen in two runs" />
+    <Card icon="circle-help" title="F2 Keep-warm pings add to it" meta="a guess" />
+  </Card>
+</c-visual>
 ```
+
+**States and transitions** as Mermaid, with one line under it on the transition that matters:
+
+```html
+<pre class="mermaid">stateDiagram-v2
+  [*] --&gt; waiting
+  waiting --&gt; queued: message sent
+  queued --&gt; running: delivered
+  running --&gt; done
+  running --&gt; failed</pre>
+```
+
+When the reader should follow a request or a state change one move at a time, use Steps over a Row of Cards. For a state space too large to show still, a stepper with the events as buttons that highlights the current state (html guide, Interaction). Numbers over time go in Bars or a small chart to scale.

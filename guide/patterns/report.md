@@ -42,68 +42,37 @@ When the story is the timing, a Timeline of what started and ended when.
 
 ## On a page
 
-Rows as a grid with `span.c-state` for the state and `data-repo` on repo names; the next steps as an `ol`, a choice among them an Ask inside `<c-visual>`.
+The three state lines as the lede, then the tracks, one row each, in the order the reader acts on them. A question about one track (an expert's open question, a failure with options) sits right under its row; the choice of what comes next ends the page.
 
-### Visuals that fit
+### Forms that fit
 
-Use Mermaid in `<pre class="mermaid">` if the report needs to explain a branching dependency flow or state transitions. Use a component or small SVG to compare a few tracks in the same layout.
+**Tracks as a table**, when each has several numbers: the state as a `State` in its cell, the repo with its hue.
 
-**Tracks on a time axis, to scale**, when the round's story is its timing: each bar from the track's start to its end in the repo's hue, the state as a dot with a word on the right, and a gap before a bar for what it waited for.
+```html
+<table>
+  <thead><tr><th>Track</th><th>State</th><th>Result</th><th>Took</th></tr></thead>
+  <tbody>
+    <tr><td>T3 <span class="repo" data-repo="api">api-limits</span></td><td><c-visual><State state="failed" /></c-visual></td><td>The rate limiter needs Redis 7; production runs 6.2. <a href="…">findings</a></td><td>31 min</td></tr>
+  </tbody>
+</table>
+<style>.repo { color: var(--hue-fg); font-weight: 500; }</style>
+```
+
+**Tracks on a time axis, to scale**, when the round's story is its timing: each bar from the track's start to its end in the repo's hue, a gap before a bar for what it waited for.
 
 ```html
 <figure class="lanes">
-  <div class="lane" data-repo="auth"><span class="who">auth</span><div class="track"><i style="left:0; width:30%"></i></div><span class="c-state" data-state="done">Done</span></div>
-  <div class="lane" data-repo="web"><span class="who">web</span><div class="track"><i style="left:0; width:55%"></i></div><span class="c-state" data-state="done">Done</span></div>
-  <div class="lane" data-repo="api"><span class="who">api</span><div class="track"><i style="left:30%; width:45%"></i></div><span class="c-state" data-state="running">Running</span></div>
-  <div class="ticks"><span style="left:0">0</span><span style="left:50%">20</span><span style="left:100%">40 min</span></div>
+  <div class="lane" data-repo="auth"><span class="who">auth</span><div class="track"><i style="left:0; width:30%"></i></div></div>
+  <div class="lane" data-repo="api"><span class="who">api</span><div class="track"><i style="left:30%; width:45%"></i></div></div>
   <figcaption>api waited for auth's new token format, then started at 12 min.</figcaption>
 </figure>
 <style>
-  .lane { display: grid; grid-template-columns: 56px minmax(0, 1fr) 88px; gap: 12px; align-items: center; padding: 4px 0; }
+  .lane { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; }
   .who { color: var(--hue-fg); font-weight: 500; font-size: 13.5px; }
   .track { position: relative; height: 14px; }
-  .track i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--hue-bg); box-shadow: inset 0 0 0 1px var(--hue-fg); }
-  .ticks { position: relative; height: 18px; margin: 4px 100px 0 68px; font: 12px var(--mono); color: var(--text-3); }
-  .ticks span { position: absolute; translate: -50% 0; white-space: nowrap; }
-  .lanes figcaption { font-size: 13.5px; color: var(--text-3); margin-top: 8px; }
+  .track i { position: absolute; inset-block: 0; border-radius: 3px; background: var(--hue-bg); box-shadow: inset 0 0 0 1px var(--hue-fg); }
+  .lanes figcaption { font-size: 13.5px; color: var(--text-3); }
 </style>
 ```
 
-### Skeleton
-
-```html
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Round 2: token refresh</title>
-<style>
-  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  section { display: grid; gap: 12px; }
-  .status { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
-  .status b { font-weight: 500; margin-right: 8px; }
-  .rows { display: grid; grid-template-columns: max-content max-content max-content minmax(0, 1fr) max-content; gap: 0 16px; }
-  .id { font: 13px var(--mono); color: var(--text-3); }
-  .repo { color: var(--hue-fg); font-weight: 500; }
-  .rows > div { display: contents; } .rows > div > * { padding: 10px 0; border-top: 1px solid var(--line); }
-  .num { font: 13px var(--mono); color: var(--text-2); text-align: right; }
-</style>
-</head>
-<body>
-<main>
-  <header><h1>Round 2: token refresh</h1>
-    <ul class="status"><li><b>Done</b>…</li><li><b>Not done</b>…</li><li><b>Needs you</b>…</li></ul></header>
-  <section><h2>Two tracks done; api waits on the new token format</h2><div class="rows">
-    <div><span class="id">T1</span><span>Name</span><span class="repo" data-repo="auth">auth</span><span><span class="c-state" data-state="done">Done</span> The result in one line · <a href="…">findings</a></span><span class="num">12 min</span></div>
-  </div></section>
-  <section><h2>Next</h2><ol><li>Who does what</li></ol></section>
-  <c-visual>
-    <Ask key="next-track" title="Which track should go next?">
-      <Choice key="api" title="API">Use the new token format.</Choice>
-      <Choice key="web" title="Web">Exercise the checkout retry.</Choice>
-    </Ask>
-  </c-visual>
-</main>
-</body>
-</html>
-```
+A few tracks with one line each read best as the Card rows from the reply. A branching dependency between tracks is Mermaid.

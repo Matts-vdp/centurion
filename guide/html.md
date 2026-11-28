@@ -2,11 +2,9 @@
 
 ## HTML blocks in replies
 
-Use `visual` components wherever they can draw the figure. Reach for an HTML block only when the explanation needs custom drawing such as inline SVG, or interaction such as a slider that changes a result. The writing guide's **Never** list still applies.
+An HTML block is levels 4 and 5 of choosing a form: your own figure or mockup, or an interaction such as a switch between options or a slider that changes a result. Use it when components or Mermaid would lose the shape, the comparison or the exploration. The writing guide's **Never** list still applies.
 
-Write an HTML fragment in a `` ```html id=… `` fence, with a short id unique in the turn. Keep each block within 64 KiB and make it fit the transcript's width. The frame already has the kit and theme tokens. Inline styles, scripts, SVG and data images work offline. File and expert links open through Centurion. Use `<c-visual>` to mix in components such as Cards or Steps. Use a separate visual block for Ask and file-backed images.
-
-The kit supplies Centurion's colours, fonts, type scale and defaults for plain elements. Centurion inlines the kit's stylesheet and scripts. Build custom layouts and drawings on the kit's tokens.
+Write an HTML fragment in a `` ```html id=… `` fence, with a short id unique in the turn. Keep each block within 64 KiB and make it fit the transcript's width. The frame already has the kit: its tokens, fonts and defaults for plain elements; build on them. Inline styles, scripts, SVG and data images work offline. File and expert links open through Centurion. Use `<c-visual>` to mix in components such as Cards or Steps. Use a separate visual block for Ask and file-backed images.
 
 ## Typography
 
@@ -21,13 +19,13 @@ The kit supplies Centurion's colours, fonts, type scale and defaults for plain e
 - **A 4 px grid:** 4, 8, 12, 16, 24, 32, 48, 64, nothing in between.
 - **Proximity groups, not boxes:** 4 to 12 px within a block, 16 to 24 between blocks, 48 to 64 between sections.
 - **Separate in this order:** space; then a hairline (`1px solid var(--line)`) between rows of one list; then a surface (`--sunken`) only for an object the reader looks at or uses (code, a figure, a control). Never around a paragraph.
-- **Align to a few edges:** labels in one column (`grid-template-columns: max-content minmax(0, 1fr)`), values in the next. Indent only for nesting.
+- **Align to a few edges.** Rows lead with their claim at the left edge, with the evidence under it in `--text-2`. A label column (`grid-template-columns: max-content minmax(0, 1fr)`) is only for short attributes. Indent only for nesting.
 - **Shape:** radius 6 for controls, 8 to 12 for figures. No shadows on anything that doesn't float.
 
 ## Colour
 
 Colour always means one of three things:
-- **State:** `--running`, `--done`, `--waiting` (needs the user), `--failed`, each with a `-soft` background. A state is a dot with a word (`span.c-state`), never colour alone and never a coloured box.
+- **State:** `--running`, `--done`, `--waiting` (needs the user), `--failed`, each with a `-soft` background. A state is a dot with a word (the `State` component), never colour alone and never a coloured box.
 - **Action:** `--accent` for what the reader acts on: links (`--accent-text`), the one primary button (`--on-accent` on it), a chosen option (`--accent-line` outline), and `--accent-soft` as the softest wash for chosen or hovered. Never for headings, decoration or large fills.
 - **Identity:** six hues tell apart the things a page names (repos, options, lanes, actors), set with `data-repo`, `data-option` or `data-hue` (below). One hue per thing, the same in text, diagram and chart. Never pick a repo's hue yourself. Identity hues never mean good or bad.
 
@@ -47,7 +45,7 @@ Inside an element with one of these attributes, `var(--hue-bg)` fills shapes and
 
 ## Layout
 
-- **One column:** a reply figure fits the available width. On a page use `main { max-width: 760px; margin: 0 auto; }`. The panel is about 500 to 600 px wide, and `show_page` checks at 520 px too.
+- **One column:** a reply figure fits the available width; a page uses the frame's 760 px `main`. The panel is about 500 to 600 px wide, and `show_page` checks at 520 px too.
 - **Side by side only for a direct comparison** (before and after, two sketches, a picture next to the lines it explains), with `repeat(auto-fit, minmax(240px, 1fr))` so pairs stack when narrow. Three columns only for very short items.
 - **Code, tables and diagrams take the full column.** Nothing scrolls sideways except pasted `<pre>`; `Code` in a `<c-visual>` wraps.
 - `minmax(0, 1fr)` in grids, so long words and code can't widen the layout.
@@ -74,7 +72,7 @@ Inline SVG, made for this topic.
 
 ## Interaction
 
-Use `Steps` for a sequence and `Linked` to tie a picture to its code. Custom controls fit a figure when the reader needs to toggle states or try a live input. Show alternatives together and keep essential information visible in the resting state.
+Use `Steps` for a sequence and `Linked` to tie a picture to its code. Your own controls fit when the reader learns by trying: a switch above one mockup (the recommended option first), a stepper through states (the current one highlighted and named), a live input (the result updates, with its unit). The resting state explains on its own, and the text says what the control changes. Keep the script short and inline.
 
 ## Accessibility
 

@@ -14,10 +14,11 @@ Per question:
 - Recommend where you can, with the reasons and the case against right after, and the assumptions under it.
 - When the options differ in how something works, show it: the same picture per option, only the difference changed.
 - With more than about four options, group them or split the question.
+- The question comes right after its options and reasons, once. Several questions each sit in their own section.
 
 ## Ends with
 
-The question itself, once. When the user has answered, don't ask again: say in one line what was chosen and go on.
+Nothing after the last question but, at most, what happens once it is answered. When the user has answered, don't ask again: say in one line what was chosen and go on.
 
 ## Pitfalls
 
@@ -57,47 +58,49 @@ When the options differ in where something travels, one small flow per option, w
 
 ## On a page
 
-Put one `Ask` inside `<c-visual>` per question, with the reasons and assumptions nearby. With several questions, a `<c-contents>` first. When the user has answered a question, mark it `settled` in the next version (it becomes one line where it is), unless the answer needs a follow-up question first.
+One section per question, headed by the question as a claim ("Alerts belong in the bell and each agent's menu"): what decides it, the options, your recommendation with the case against, its assumptions, then its `Ask` right there. With several questions, a `<c-contents>` on the first screen. When the user has answered, mark the question `settled` in the next version (it becomes one line where it is), unless the answer needs a follow-up first.
 
-### Visuals that fit
+### Forms that fit
 
-Use a small Row inside each Choice if the options differ in where something travels. Keep the same sequence of nodes in each option and label the edges that differ. Hand-draw an SVG if the comparison needs the same parts at the same coordinates. Use Mermaid in `<pre class="mermaid">` for a larger flow with loops or a sequence that needs its own layout. Use Bars on one scale above the Ask if the options differ in cost, latency or size.
-
-### Skeleton
+**Reasons as rows next to the question**, when the options differ in what they cost and give:
 
 ```html
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Token cache</title>
-<style>
-  main { max-width: 760px; margin: 0 auto; display: grid; gap: 56px; }
-  header { display: grid; gap: 12px; }
-</style>
-</head>
-<body>
-<main>
-  <header>
-    <h1>One choice before the token fix</h1>
-    <p class="c-lede">Why this needs deciding now, and what it blocks.</p>
-    <c-contents></c-contents>
-  </header>
-  <dl class="c-facts">
-    <dt>Why A</dt><dd>One process serves every request, so nothing needs sharing.</dd>
-    <dt>Against it</dt><dd>A restart drops every token.</dd>
-  </dl>
-  <ol class="c-assume"><li>One API process in production.</li></ol>
-  <c-visual>
-    <Ask key="cache" title="Where should refreshed tokens be cached?" recommend="memory">
-      <Choice key="memory" title="In memory">A restart drops the tokens. Add a map to the API.</Choice>
-      <Choice key="redis" title="In Redis">The tokens survive restarts. Add a Redis client.</Choice>
-    </Ask>
-    <Ask key="ttl" title="How long should a cached token live?" settled="hour">
-      <Choice key="hour" title="One hour" />
-    </Ask>
-  </c-visual>
-</main>
-</body>
-</html>
+<c-visual>
+  <Card title="B: the same switches in the bell and each agent's menu" badge="Recommended" tone="accent">
+    <Card icon="check" tone="ok" title="Defaults and per-agent overrides in places you already look" />
+    <Card icon="x" tone="bad" title="Overrides spread across agents">Only the bell's "2 agents differ" line shows them together.</Card>
+    <Card icon="lightbulb" title="A settings dialog planned anyway would favour C" />
+  </Card>
+  <Ask key="alerts" title="Where should the per-event switches live?" recommend="b">
+    <Choice key="a" title="A, more rows in the bell">One switch per agent, as today.</Choice>
+    <Choice key="b" title="B, the bell and each agent's menu">Default, On or Off per agent.</Choice>
+  </Ask>
+</c-visual>
 ```
+
+**One mockup with a switch**, when the options look different (a UI, a layout): the same frame for every option, cropped to what differs, the recommended one first.
+
+```html
+<figure class="opts">
+  <div class="switch" role="group" aria-label="Option shown">
+    <button aria-pressed="true" data-show="b">B, both places</button>
+    <button aria-pressed="false" data-show="a">A, the bell only</button>
+  </div>
+  <div class="mock" data-opt="b"><!-- B: the bell and the agent menu --></div>
+  <div class="mock" data-opt="a" hidden><!-- A: the same frame --></div>
+</figure>
+<script>
+  for (const b of document.querySelectorAll('.opts button')) b.onclick = () => {
+    for (const x of b.parentNode.children) x.setAttribute('aria-pressed', String(x === b));
+    for (const m of b.closest('figure').querySelectorAll('.mock')) m.hidden = m.dataset.opt !== b.dataset.show;
+  };
+</script>
+<style>
+  .switch { display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--fill); justify-self: start; }
+  .switch button { border: 0; border-radius: 6px; padding: 4px 10px; background: none; color: var(--text-2); font: 500 13.5px var(--font); }
+  .switch [aria-pressed="true"] { background: var(--raised); color: var(--text); }
+  .mock { padding: 20px; border-radius: 12px; background: var(--fill); }
+</style>
+```
+
+Two or three small mockups can sit side by side instead. Options that differ in where something travels get a small Row per option inside each Choice; a larger flow is Mermaid; cost or speed is Bars on one scale above the Ask.
