@@ -1,6 +1,7 @@
 /**
  * Visual markup: the small JSX-like language agents write in ```visual blocks in their replies (docs/visuals-research.md,
  * docs/visual-blocks-plan.md). Boxes (Row, Column, Card), lines (Tree and Timeline with Item), details (More), Code, Bars and Image,
+ * State (a dot and a word, on its own or in running text), Assumes (numbered assumptions with Assume),
  * and two wrappers: Steps (step through the parts, with Step captions) and Linked (parts that light up together):
  * string attributes and flags, text inside elements. It is parsed into a tree and drawn by the UI's own
  * components; nothing is ever run or inserted as HTML. Used by the Stop hook (strict, to return errors to the agent) and
@@ -26,8 +27,25 @@ export type VisualIcon = (typeof VISUAL_ICONS)[number];
 export const VISUAL_TONES = ['accent', 'ok', 'warn', 'bad', 'running'] as const;
 export type VisualTone = (typeof VISUAL_TONES)[number];
 
+/** Where something stands, and the word a <State> without one says. */
+export const VISUAL_STATES = { running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' } as const;
+export type VisualStateName = keyof typeof VISUAL_STATES;
+
 /** Inside a <Steps>: the step from which this element shows (ghosted before it). */
 type Stepped = { step?: number };
+
+/** A dot and a word. Without `state` (lenient drawing of a wrong one) the dot is neutral. */
+export type VisualState = Stepped & { type: 'state'; state?: VisualStateName; word: string; line: number };
+
+/** Running text with the States written in it, in order. */
+export type VisualInline = string | VisualState;
+
+/** A body text: `text` is all of it as plain text, State words included; `rich` is there only when it holds a State. */
+type Prose = { text?: string; rich?: VisualInline[] };
+
+export type VisualAssume = { text: string; rich?: VisualInline[]; line: number };
+/** What a conclusion rests on, numbered. */
+export type VisualAssumes = Stepped & { type: 'assumes'; items: VisualAssume[]; line: number };
 
 export type VisualContainer = Stepped & {
   type: 'row' | 'column';
@@ -50,13 +68,13 @@ export type VisualSteps = {
 /** Parts that light up together: cards and items with the same `link` name, and Code lines named in `links`. */
 export type VisualLinked = { type: 'linked'; children: VisualNode[]; line: number };
 
-export type VisualChoice = { type: 'choice'; key: string; title: string; text?: string; children: VisualNode[]; line: number };
+export type VisualChoice = { type: 'choice'; key: string; title: string; text?: string; rich?: VisualInline[]; children: VisualNode[]; line: number };
 export type VisualAsk = {
   type: 'ask'; key: string; title: string; recommend?: string; settled?: string; multiple: boolean; children: VisualChoice[]; line: number;
 };
 
 /** Collapsed details: text and code, never boxes. */
-export type VisualMore = { parts: ({ type: 'text'; text: string } | VisualCode)[] };
+export type VisualMore = { parts: ({ type: 'text'; text: string; rich?: VisualInline[] } | VisualCode)[] };
 
 export type VisualCard = Stepped & {
   type: 'card';
@@ -64,6 +82,7 @@ export type VisualCard = Stepped & {
   icon?: VisualIcon;
   /** Body text: plain text, `code` spans allowed. */
   text?: string;
+  rich?: VisualInline[];
   /** A key number; the title is its label. */
   value?: string;
   /** Next to the key number: "+3%", "−81%". */
@@ -93,6 +112,7 @@ export type VisualItem = Stepped & {
   tone?: VisualTone;
   /** A short note: beside the title in a tree, under it in a timeline. */
   text?: string;
+  rich?: VisualInline[];
   meta?: string;
   link?: string;
   /** Inside a <Linked>: the name it shares with the parts it lights up with. */
@@ -130,7 +150,7 @@ export type VisualCode = Stepped & {
   line: number;
 };
 
-export type VisualNode = VisualContainer | VisualCard | VisualTree | VisualTimeline | VisualBars | VisualImage | VisualCode | VisualSteps | VisualLinked | VisualAsk;
+export type VisualNode = VisualContainer | VisualCard | VisualTree | VisualTimeline | VisualBars | VisualImage | VisualCode | VisualState | VisualAssumes | VisualSteps | VisualLinked | VisualAsk;
 
 export type VisualIssue = { line: number; message: string };
 
@@ -155,6 +175,9 @@ export const VISUAL_LIMITS = {
   badge: 24,
   value: 16,
   arrow: 30,
+  state: 40,
+  assumes: 7,
+  assume: 140,
 };
 
 /**
@@ -222,7 +245,7 @@ export const VISUAL_ELEMENTS = {
   },
   more: {
     tag: 'More',
-    summary: `Inside a Card or an Item, once: details the user opens with a click (reasoning, evidence), so lists stay short. Text and Code only, under ${VISUAL_LIMITS.more} characters of text.`,
+    summary: `Inside a Card or an Item, once: details the user opens with a click (reasoning, evidence), so lists stay short. Text (a State may sit in it) and Code only, under ${VISUAL_LIMITS.more} characters of text.`,
     attrs: {},
   },
   code: {
@@ -263,6 +286,24 @@ export const VISUAL_ELEMENTS = {
       caption: 'A line under the image.',
       arrow: 'Label of the arrow coming into this element.',
     },
+  },
+  state: {
+    tag: 'State',
+    summary:
+      `Where something stands: a dot and a word (the text inside, under ${VISUAL_LIMITS.state} characters; without any: ${Object.values(VISUAL_STATES).join(', ')}). It goes on its own, like a Card, or inside the text of a Card, Item, Choice, More or Assume. On a page, a <c-visual> that holds only States sits inline in your HTML, such as a table cell. For real state only; tone says what something means.`,
+    attrs: {
+      state: 'Required: running, done, waiting (needs the user) or failed.',
+    },
+  },
+  assumes: {
+    tag: 'Assumes',
+    summary: `What a conclusion rests on and you didn't check: <Assume> lines (at most ${VISUAL_LIMITS.assumes}), numbered under "Assumes". Put it under the conclusion.`,
+    attrs: {},
+  },
+  assume: {
+    tag: 'Assume',
+    summary: `One assumption directly inside Assumes, one line: <Assume>One API process in production.</Assume> (plain text, \`code\` allowed, under ${VISUAL_LIMITS.assume} characters).`,
+    attrs: {},
   },
   steps: {
     tag: 'Steps',
@@ -308,9 +349,9 @@ const ELEMENT_LIST = Object.values(ELEMENTS).join(', ');
 
 const ATTRS = Object.fromEntries(Object.entries(VISUAL_ELEMENTS).map(([k, v]) => [k, Object.keys(v.attrs)])) as Record<ElementType, string[]>;
 /** Elements that are blocks: they go at the top, in a Row or Column, or in a Card. */
-const BLOCKS = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'bars', 'image', 'code', 'steps', 'linked', 'ask']);
+const BLOCKS = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'bars', 'image', 'code', 'state', 'assumes', 'steps', 'linked', 'ask']);
 /** Elements that take step="n" inside a <Steps>. */
-const STEPPED = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'item', 'bars', 'image', 'code']);
+const STEPPED = new Set<ElementType>(['row', 'column', 'card', 'tree', 'timeline', 'item', 'bars', 'image', 'code', 'state', 'assumes']);
 /** A link name in a <Linked>: a short word, unlike the links a click follows. */
 const LINK_NAME = /^[A-Za-z][\w-]{0,30}$/;
 const ASK_KEY = /^[A-Za-z0-9][\w.-]{0,39}$/;
@@ -669,21 +710,85 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
   };
   const elementsOf = (raw: Raw) => raw.children.filter((c): c is Raw => 'type' in c);
   const textsOf = (raw: Raw) => raw.children.filter((c): c is Text => 'text' in c);
-  const bodyOf = (raw: Raw, what: string, max: number): string | undefined => {
-    const texts = textsOf(raw);
-    const body = texts.map((t) => t.text).join(' ').replace(/\s+/g, ' ').trim();
-    if (body.length > max) {
-      flaw(texts[0].line, `The text of ${what} is ${body.length} characters; keep it under ${max}.`);
-      return `${body.slice(0, max - 1).trimEnd()}…`;
+  const cut = (text: string, max: number) => `${text.slice(0, max - 1).trimEnd()}…`;
+  const isState = (c: Raw | Text | RawCode): c is Raw & { type: 'state' } => 'type' in c && c.type === 'state' && !c.unknown;
+
+  /** The States written in running text: those in an unbroken run of text and States that has some text. */
+  const statesInText = (raw: Raw): Set<Raw> => {
+    const out = new Set<Raw>();
+    let run: Raw[] = [];
+    let text = false;
+    for (const c of [...raw.children, null]) {
+      if (c && 'text' in c) text = true;
+      else if (c && isState(c)) run.push(c);
+      else {
+        if (text) for (const state of run) out.add(state);
+        run = [];
+        text = false;
+      }
     }
-    return body || undefined;
+    return out;
   };
+
+  const convertState = (raw: Raw): VisualState | null => {
+    counted(raw);
+    checkAttrs(raw);
+    for (const c of elementsOf(raw)) flaw(c.line, '<State> holds its word only.');
+    const name = str(raw, 'state');
+    const state = name && Object.hasOwn(VISUAL_STATES, name) ? (name as VisualStateName) : undefined;
+    if (!state) flaw(raw.line, `<State> needs state="…": ${Object.keys(VISUAL_STATES).join(', ')}.`);
+    let word = textsOf(raw).map((t) => t.text).join(' ').replace(/\s+/g, ' ').trim();
+    if (word.length > VISUAL_LIMITS.state) {
+      flaw(raw.line, `The word of <State> is ${word.length} characters; keep it under ${VISUAL_LIMITS.state} and say the rest beside it.`);
+      word = cut(word, VISUAL_LIMITS.state);
+    }
+    word ||= state ? VISUAL_STATES[state] : (name ?? '');
+    return word ? { type: 'state', state, word, step: stepOf(raw), line: raw.line } : null;
+  };
+
+  /** Text and the States in it, in document order, as one body text. */
+  const proseFrom = (parts: (Text | Raw)[], what: string, max: number): Prose => {
+    const segments: VisualInline[] = [];
+    let states = false;
+    for (const part of parts) {
+      const last = segments.at(-1);
+      if ('text' in part) {
+        if (typeof last === 'string') segments[segments.length - 1] = `${last} ${part.text}`;
+        else segments.push(part.text);
+        continue;
+      }
+      const state = convertState(part);
+      if (!state) continue;
+      states = true;
+      // Only space can have sat between two States, and blank text isn't kept.
+      if (last !== undefined && typeof last !== 'string') segments.push(' ');
+      segments.push(state);
+    }
+    const rich = segments.map((seg) => (typeof seg === 'string' ? seg.replace(/\s+/g, ' ') : seg));
+    if (typeof rich[0] === 'string') rich[0] = rich[0].trimStart();
+    const end = rich.length - 1;
+    if (typeof rich[end] === 'string') rich[end] = (rich[end] as string).trimEnd();
+    const body = rich.map((seg) => (typeof seg === 'string' ? seg : seg.word)).join('');
+    if (body.length > max) {
+      flaw(parts[0].line, `The text of ${what} is ${body.length} characters; keep it under ${max}.`);
+      return { text: cut(body, max) };
+    }
+    if (!body) return {};
+    return states ? { text: body, rich: rich.filter((seg) => seg !== '') } : { text: body };
+  };
+
+  /** An element's body text, with the States in `inline` where they were written. */
+  const proseOf = (raw: Raw, what: string, max: number, inline: ReadonlySet<Raw> = new Set()): Prose =>
+    proseFrom(raw.children.filter((c): c is Text | Raw => 'text' in c || ('type' in c && inline.has(c))), what, max);
+  const statesOf = (raw: Raw): Set<Raw> => new Set(elementsOf(raw).filter(isState));
+
   const misplaced = (raw: Raw, where: string) => {
     if (raw.type === 'item') err(raw.line, `<Item> goes in a Tree or a Timeline; ${where === 'Card' ? 'inside a Card, use a nested Card' : 'use a Card here'}.`);
     else if (raw.type === 'more') err(raw.line, '<More> goes inside a Card or an Item, once.');
     else if (raw.type === 'bar') err(raw.line, '<Bar> goes inside <Bars>.');
     else if (raw.type === 'step') err(raw.line, '<Step> is a caption: it goes directly inside <Steps>.');
     else if (raw.type === 'choice') err(raw.line, '<Choice> goes directly inside <Ask>.');
+    else if (raw.type === 'assume') err(raw.line, '<Assume> goes directly inside <Assumes>.');
     else err(raw.line, `<${ELEMENTS[raw.type]}> can't go in a <${where}>.`);
   };
 
@@ -692,18 +797,24 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
     checkAttrs(raw);
     const parts: VisualMore['parts'] = [];
     let length = 0;
+    let run: (Text | Raw)[] = [];
+    const endRun = () => {
+      // What's limited is the text of all the parts together, below.
+      const { text: t, rich } = run.length ? proseFrom(run, '<More>', Infinity) : ({} as Prose);
+      run = [];
+      if (!t) return;
+      parts.push({ type: 'text', text: t, ...(rich ? { rich } : {}) });
+      length += t.length;
+    };
     for (const c of raw.children) {
-      if ('text' in c) {
-        const t = c.text.replace(/\s+/g, ' ').trim();
-        if (t) {
-          parts.push({ type: 'text', text: t });
-          length += t.length;
-        }
-      } else if ('type' in c) {
+      if ('text' in c || isState(c)) run.push(c);
+      else if ('type' in c) {
+        endRun();
         if (c.type === 'code') parts.push(convertCode(c, false));
-        else err(c.line, `<More> holds text and <Code> only; <${tagOf(c)}> can't go in it.`);
+        else err(c.line, `<More> holds text, <State> and <Code> only; <${tagOf(c)}> can't go in it.`);
       }
     }
+    endRun();
     if (length > VISUAL_LIMITS.more) flaw(raw.line, `The text in <More> is ${length} characters; keep it under ${VISUAL_LIMITS.more}.`);
     if (parts.length === 0) flaw(raw.line, '<More> is empty.');
     return { parts };
@@ -786,7 +897,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
     if (raw.attrs.has('collapsed') && inTimeline) flaw(raw.attrs.get('collapsed')!.line, 'collapsed only works on an <Item> in a <Tree>.');
     const children: VisualItem[] = [];
     for (const c of elementsOf(raw)) {
-      if (c.type === 'more') continue;
+      if (c.type === 'more' || isState(c)) continue;
       if (c.type !== 'item') {
         misplaced(c, 'Item');
         continue;
@@ -799,14 +910,16 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
     }
     if (collapsed && children.length === 0 && !inTimeline) warn(raw.attrs.get('collapsed')!.line, 'collapsed has no effect on an item without children.');
     const more = moreOf(raw);
+    // The note: text and States inside the tag, or note="…" (a common guess).
+    const note = proseOf(raw, `"${title ?? 'an item'}"`, VISUAL_LIMITS.text, statesOf(raw));
     if (more && children.length) flaw(raw.line, `<Item title="${title ?? ''}"> has children, so it folds; put the <More> on one of its children or in a note.`);
     return {
       type: 'item',
       title: title ?? '',
       icon: iconOf(raw),
       tone: toneOf(raw),
-      // The note: text inside the tag, or note="…" (a common guess).
-      text: bodyOf(raw, `"${title ?? 'an item'}"`, VISUAL_LIMITS.text) ?? str(raw, 'note', VISUAL_LIMITS.text),
+      text: note.text ?? str(raw, 'note', VISUAL_LIMITS.text),
+      rich: note.rich,
       meta: str(raw, 'meta', VISUAL_LIMITS.badge),
       ...linkOf(raw),
       step: stepOf(raw),
@@ -847,6 +960,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
   // `incoming`: an arrow leads into this element (it follows a sibling in an arrowed parent, or sits in a branch Row).
   const convert = (raw: Raw, depth: number, incoming: boolean): VisualNode | null => {
     if (raw.type === 'code') return convertCode(raw, incoming);
+    if (isState(raw)) return convertState(raw);
     counted(raw);
     if (depth === VISUAL_LIMITS.depth + 1) flaw(raw.line, `Nested more than ${VISUAL_LIMITS.depth} levels deep; flatten it.`);
     checkAttrs(raw);
@@ -878,15 +992,18 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
           const choiceKey = keyOf(c, choiceKeys);
           const choiceTitle = str(c, 'title', VISUAL_LIMITS.title);
           if (!choiceTitle) err(c.line, '<Choice> needs a title="…".');
+          const inline = statesInText(c);
           const content: VisualNode[] = [];
           for (const part of elementsOf(c)) {
+            if (inline.has(part)) continue;
             if (!BLOCKS.has(part.type)) misplaced(part, 'Choice');
             else {
               const node = convert(part, depth + 2, false);
               if (node) content.push(node);
             }
           }
-          if (choiceKey && choiceTitle) children.push({ type: 'choice', key: choiceKey, title: choiceTitle, text: bodyOf(c, 'a <Choice>', VISUAL_LIMITS.text), children: content, line: c.line });
+          const prose = proseOf(c, 'a <Choice>', VISUAL_LIMITS.text, inline);
+          if (choiceKey && choiceTitle) children.push({ type: 'choice', key: choiceKey, title: choiceTitle, ...prose, children: content, line: c.line });
         }
         scope = outer;
         if (!children.length) err(raw.line, '<Ask> needs at least one <Choice>.');
@@ -906,20 +1023,23 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
         const value = str(raw, 'value', VISUAL_LIMITS.value);
         const change = str(raw, 'change', VISUAL_LIMITS.value);
         if (change && value === undefined) warn(raw.attrs.get('change')!.line, 'change sits next to a value; without value="…" it was dropped.');
+        const inline = statesInText(raw);
         const children: VisualNode[] = [];
         for (const c of elements) {
-          if (c.type === 'more') continue;
+          if (c.type === 'more' || inline.has(c)) continue;
           if (!BLOCKS.has(c.type)) misplaced(c, 'Card');
           else {
             const node = convert(c, depth + 1, false);
             if (node) children.push(node);
           }
         }
+        const prose = proseOf(raw, `"${title ?? 'a card'}"`, VISUAL_LIMITS.text, inline);
         return {
           type: 'card',
           title: title ?? '',
           icon: iconOf(raw),
-          text: bodyOf(raw, `"${title ?? 'a card'}"`, VISUAL_LIMITS.text),
+          text: prose.text,
+          rich: prose.rich,
           value,
           change: value !== undefined ? change : undefined,
           meta: str(raw, 'meta', VISUAL_LIMITS.badge),
@@ -989,7 +1109,7 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
           counted(c);
           checkAttrs(c);
           for (const e of elementsOf(c)) err(e.line, `<Step> holds its caption's text only; put <${tagOf(e)}> among the parts of the <Steps>.`);
-          const caption = bodyOf(c, 'a <Step>', VISUAL_LIMITS.text);
+          const caption = proseOf(c, 'a <Step>', VISUAL_LIMITS.text).text;
           if (!caption) flaw(c.line, '<Step> is empty; write what happens at that step.');
           captions.push(caption ?? '');
         }
@@ -1009,6 +1129,25 @@ export function parseVisual(markup: string, options: { lenient?: boolean; allowA
         // Nested by mistake: the inner one draws as its parts (the error above says why).
         if (outer.steps) return { type: 'column', arrows: false, children, line: raw.line };
         return { type: 'steps', captions, children, line: raw.line };
+      }
+      case 'assumes': {
+        for (const t of texts) err(t.line, `Text "${t.text.trim().slice(0, 30)}" sits directly in <Assumes>; put each assumption in an <Assume>.`);
+        const items: VisualAssume[] = [];
+        for (const c of elements) {
+          if (c.type !== 'assume') {
+            err(c.line, `<Assumes> holds <Assume> lines only, not <${tagOf(c)}>.`);
+            continue;
+          }
+          counted(c);
+          checkAttrs(c);
+          for (const e of elementsOf(c)) if (!isState(e)) err(e.line, `<Assume> holds its line's text (a State may sit in it), not <${tagOf(e)}>.`);
+          const { text: body, rich } = proseOf(c, 'an <Assume>', VISUAL_LIMITS.assume, statesOf(c));
+          if (body) items.push({ text: body, rich, line: c.line });
+          else flaw(c.line, '<Assume> is empty; write the assumption in one line.');
+        }
+        if (elements.length === 0) flaw(raw.line, '<Assumes> is empty; give it <Assume> lines.');
+        if (items.length > VISUAL_LIMITS.assumes) flaw(raw.line, `<Assumes> has ${items.length} lines; keep the ${VISUAL_LIMITS.assumes} that would change the conclusion if wrong.`);
+        return items.length ? { type: 'assumes', items, step: stepOf(raw), line: raw.line } : null;
       }
       case 'linked': {
         for (const t of texts) err(t.line, `Text "${t.text.trim().slice(0, 30)}" sits directly in <Linked>; put it in a Card.`);
@@ -1108,6 +1247,6 @@ export function describeVisualElements(allowAsk = true): { elements: string; ton
     elements,
     tones: VISUAL_TONES.map((t) => `\`${t}\``).join(', '),
     icons: VISUAL_ICONS.join(', '),
-    limits: `${L.depth} levels of boxes, trees ${L.treeDepth} deep, ${L.elements} elements, titles under ${L.title} characters, arrow labels under ${L.arrow}, at most ${L.rowChildren} children in a Row, ${L.codeLines} lines of Code, ${L.bars} bars`,
+    limits: `${L.depth} levels of boxes, trees ${L.treeDepth} deep, ${L.elements} elements, titles under ${L.title} characters, arrow labels under ${L.arrow}, at most ${L.rowChildren} children in a Row, ${L.codeLines} lines of Code, ${L.bars} bars, ${L.assumes} lines in Assumes`,
   };
 }

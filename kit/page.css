@@ -1,7 +1,8 @@
 /*
- * The page kit's stylesheet (docs/pages-research.md 5.4): Centurion's tokens and global type, so a page sits
- * naturally beside the chat, and the styles of the kit's components (kit.js). Layout and the page's own visuals
- * are the page's: nothing here sets a layout beyond the body gutter.
+ * The page kit's stylesheet (docs/pages-research.md 5.4): Centurion's tokens, global type and the defaults of plain
+ * HTML, so a page sits naturally beside the chat without a class, and the styles of <c-contents> and the answers bar
+ * (kit.js). Components inside <c-visual> are styled by src/visual.css. Layout and the page's own drawings are the
+ * page's: nothing here sets a layout beyond the body gutter. HTML blocks in replies get this stylesheet too.
  * Tokens are copied from ui/src/styles.css. Fonts come from fonts/ (copied from @fontsource by
  * scripts/kit-fonts.mjs); the bake (src/bake.ts) inlines them as data URIs.
  */
@@ -170,6 +171,9 @@ h2 { font-size: 18px; line-height: 1.35; }
 h3 { font-size: 15px; line-height: 1.4; }
 p { margin: 0; text-wrap: pretty; }
 small { font-size: 12.5px; }
+/* The first paragraph after a page's h1 is its lede: the answer, verdict or goal, a step larger. Not in an HTML block
+   in a reply, which is a figure rather than a page. */
+:where(html:not([data-c-embed])) h1 + p { font-size: 18px; line-height: 1.5; max-width: 58ch; }
 
 a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 2px; }
@@ -195,9 +199,40 @@ pre {
   .c-mermaid-viewport[data-c-mermaid-dark] { display: flex; }
 }
 
-table { border-collapse: collapse; width: 100%; }
-th, td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
-th { font-weight: 500; color: var(--text-2); font-size: 13px; }
+/* Lists. The space between items is for plain lists; a list with a class is laid out by its page. */
+ul, ol { margin: 0; padding-left: 22px; }
+:where(ul:not([class]), ol:not([class])) > :where(li + li) { margin-top: 4px; }
+:where(li > ul, li > ol) { margin-top: 4px; }
+li::marker { color: var(--text-3); }
+
+/* Tables: hairline rows, no outer box, the first column on the text's edge. A row's th is quieter than a column's. */
+table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+caption { padding-bottom: 6px; text-align: left; font-size: 13.5px; color: var(--text-3); }
+th, td { padding: 8px 12px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th:last-child, td:last-child { padding-right: 0; }
+th { font-size: 13px; font-weight: 500; color: var(--text-2); }
+thead th { vertical-align: bottom; }
+tbody th { font-size: 13.5px; font-weight: 400; }
+th code, td code { overflow-wrap: anywhere; }
+
+/* What a change adds and what goes. The negative margin keeps added text on the same edge as the rest. */
+ins { margin: 0 -3px; padding: 0 3px; border-radius: 3px; background: var(--diff-add); text-decoration: none; }
+del { color: var(--text-3); }
+
+/* A dl is for short attributes: labels in one column, values of under a line in the next. */
+dl { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+dt { grid-column: 1; color: var(--text-2); }
+dd { grid-column: 2; min-width: 0; margin: 0; }
+dl > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+
+/* A quote: set in and a step quieter, with no bar down its side. */
+blockquote { margin: 0; padding-left: 24px; color: var(--text-2); }
+blockquote > * + * { margin-top: 8px; }
+blockquote > footer, blockquote > cite { display: block; font: normal 13.5px/1.4 var(--font); color: var(--text-3); }
+
+/* A figure and the line that says what it shows. (A visual's title line is a figcaption of its own kind.) */
+figure { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; }
+figcaption:where(:not(.visual-head)) { font-size: 13.5px; line-height: 1.4; color: var(--text-3); }
 
 details > summary { cursor: pointer; color: var(--text-2); }
 details > summary:hover { color: var(--text); }
@@ -233,149 +268,18 @@ button:disabled { opacity: 0.55; cursor: default; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* ---------- Components (kit.js upgrades them; until then they are plain blocks) ---------- */
-c-decision, c-option, c-steps, c-step, c-linked, c-code, c-sketch, c-contents, c-visual { display: block; }
-c-fact { display: block; }
+/* ---------- The kit's elements (kit.js upgrades them; until then they are plain blocks) ---------- */
+c-contents, c-visual { display: block; }
 [data-kit][hidden] { display: none !important; }
 
-/* Identity hues: data-hue="n" means --id-n, as in the app. kit.js sets it on options (A, B, C… in a fixed order)
-   and on elements with data-repo or data-option; a page may also set it. Inside, use var(--hue-bg) and var(--hue-fg). */
+/* Identity hues: data-hue="n" means --id-n, as in the app. kit.js sets it on elements with data-repo or data-option
+   (a question's choices have hues in a fixed order); a page may also set it. Inside, use var(--hue-bg) and var(--hue-fg). */
 [data-hue='0'] { --hue-bg: var(--id-0-bg); --hue-fg: var(--id-0-fg); }
 [data-hue='1'] { --hue-bg: var(--id-1-bg); --hue-fg: var(--id-1-fg); }
 [data-hue='2'] { --hue-bg: var(--id-2-bg); --hue-fg: var(--id-2-fg); }
 [data-hue='3'] { --hue-bg: var(--id-3-bg); --hue-fg: var(--id-3-fg); }
 [data-hue='4'] { --hue-bg: var(--id-4-bg); --hue-fg: var(--id-4-fg); }
 [data-hue='5'] { --hue-bg: var(--id-5-bg); --hue-fg: var(--id-5-fg); }
-
-/* c-decision: a question, its options as outlined tiles, Other, and a remark inside the chosen option. */
-c-decision { display: grid; gap: 12px; }
-c-decision > p { color: var(--text-2); max-width: 62ch; }
-.c-options { display: grid; gap: 8px; margin-top: 4px; }
-
-c-option {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 6px 12px;
-  align-items: start;
-  padding: 14px 16px;
-  border-radius: 10px;
-  box-shadow: inset 0 0 0 1px var(--fill-2);
-  cursor: pointer;
-  transition: box-shadow 120ms ease-out;
-}
-c-option:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fill-2) 45%, var(--text-3)); }
-c-option[data-chosen] { box-shadow: inset 0 0 0 1.5px var(--accent-line); }
-c-option:has(> .c-opt-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.c-opt-input { grid-column: 1; grid-row: 1; margin: 5px 0 0; cursor: pointer; }
-.c-opt-body { grid-column: -2; grid-row: 1; display: grid; gap: 6px; min-width: 0; }
-[data-sketches] c-option:not([data-other]) { grid-template-columns: 18px 96px minmax(0, 1fr); }
-c-sketch { grid-column: 2; grid-row: 1; align-self: start; }
-c-sketch svg { display: block; width: 100%; height: auto; overflow: visible; }
-
-.c-opt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 500; line-height: 1.5; }
-.c-letter {
-  display: inline-grid; place-items: center; flex: none;
-  width: 20px; height: 20px; border-radius: 5px;
-  background: var(--hue-bg); color: var(--hue-fg);
-  font: 600 11px/1 var(--font);
-}
-.c-opt-title { min-width: 0; }
-.c-rec { color: var(--text-2); font-size: 12.5px; font-weight: 400; }
-.c-opt-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 2px 14px;
-  margin-inline-start: 28px;
-  font-size: 13.5px;
-}
-c-option c-fact { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
-.c-fact-name { color: var(--text-3); }
-.c-opt-more { margin-inline-start: 28px; color: var(--text-2); font-size: 13.5px; display: grid; gap: 6px; }
-.c-opt-more:empty { display: none; }
-
-.c-remark { display: none; align-items: center; gap: 8px; margin-inline-start: 28px; margin-top: 2px; }
-c-option[data-chosen] .c-remark { display: flex; }
-.c-link-button { padding: 0; background: none; color: var(--accent-text); font-weight: 400; font-size: 13px; }
-.c-link-button:hover { background: none; text-decoration: underline; text-underline-offset: 2px; }
-.c-remark input, .c-other-text { flex: 1; min-width: 10em; padding: 5px 9px; font-size: 13.5px; cursor: text; }
-
-c-option[data-other] { align-items: center; }
-c-option[data-other] .c-opt-input { margin-top: 0; }
-c-option[data-other] .c-opt-head { flex-wrap: nowrap; }
-c-option[data-other] .c-opt-title { flex: none; }
-
-/* Sketches: the agent draws, the kit tints with the option's hue. */
-c-sketch .s-fill { fill: var(--hue-bg); }
-c-sketch .s-line { fill: none; stroke: var(--hue-fg); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-c-sketch .s-dot { fill: var(--hue-fg); }
-c-sketch .s-text { fill: var(--hue-fg); font: 600 13px var(--font); }
-
-/* layout="columns": options side by side, facts aligned across. kit.js sets data-cols while the decision is wide
-   enough (400 px for two options, 600 px for three); narrower, the options stay rows. */
-c-decision[data-cols] .c-options { grid-template-columns: repeat(var(--c-count), minmax(0, 1fr)); }
-c-decision[data-cols] c-option:not([data-other]) { grid-row: span var(--c-rows); grid-template-rows: subgrid; grid-template-columns: 18px minmax(0, 1fr); }
-c-decision[data-cols] c-option[data-other] { grid-column: 1 / -1; }
-c-decision[data-cols] c-sketch { grid-column: 1 / -1; grid-row: auto; max-width: 132px; }
-c-decision[data-cols] .c-opt-input { grid-row: auto; }
-c-decision[data-cols] c-option:not([data-other]) .c-opt-body { display: contents; }
-c-decision[data-cols] c-option:not([data-other]) .c-opt-body > * { grid-column: 2; min-width: 0; }
-c-decision[data-cols] .c-opt-facts { display: contents; }
-c-decision[data-cols] c-option c-fact { grid-column: 2; grid-template-columns: none; align-content: start; }
-c-decision[data-cols] .c-fact-name { font-size: 12.5px; }
-c-decision[data-cols] .c-opt-more, c-decision[data-cols] .c-remark { margin-inline-start: 0; }
-c-decision[data-cols] .c-opt-more:empty { display: block; }
-c-decision[data-cols] .c-remark { flex-wrap: wrap; }
-.c-fact-missing { color: var(--text-3); }
-
-/* c-steps: later steps ghosted, one caption at a time, Back and Next. */
-c-steps { display: grid; gap: 14px; }
-c-steps [data-step] { transition: opacity 240ms ease-out; }
-c-steps [data-step][data-ghost] { opacity: 0.45; }
-c-step { display: none; }
-c-step[data-on] { display: block; min-height: 3.2em; }
-.c-steps-foot { display: grid; gap: 12px; padding: 14px 16px; border-radius: 10px; background: var(--sunken); font-size: 14.5px; }
-.c-steps-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.c-dots { display: flex; gap: 5px; margin-right: auto; }
-.c-dots i { width: 18px; height: 4px; border-radius: 2px; background: var(--fill-2); transition: background-color 200ms ease-out; }
-.c-dots i[data-on] { background: var(--accent-line); }
-.c-steps-bar button { padding: 5px 12px; font-size: 13.5px; }
-.c-step-count { color: var(--text-3); font-size: 12.5px; }
-.c-steps-all { margin-right: 4px; }
-/* Show all: every caption, numbered, and no stepping controls. */
-c-steps[data-all] .c-step-text { display: grid; gap: 6px; counter-reset: c-step; }
-c-steps[data-all] c-step { position: relative; min-height: 0; padding-left: calc(2ch + 10px); counter-increment: c-step; }
-c-steps[data-all] c-step::before { content: counter(c-step); position: absolute; left: 0; width: 2ch; color: var(--text-3); text-align: right; }
-c-steps[data-all] :is(.c-dots, .c-step-count, .c-steps-bar > button:not(.c-steps-all)) { display: none; }
-c-steps[data-all] .c-steps-bar { justify-content: flex-end; }
-
-/* c-linked: parts with the same data-link light up together. */
-c-linked [data-link] { border-radius: 4px; transition: background-color 120ms ease-out; }
-c-linked [data-link]:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-c-linked [data-link][data-hot] { background-color: color-mix(in srgb, var(--accent) 20%, transparent); }
-c-linked svg [data-link] { transition: fill 120ms ease-out, stroke 120ms ease-out; }
-c-linked svg [data-link][data-hot]:not(text) { stroke: var(--accent); }
-c-linked svg text[data-link][data-hot] { fill: var(--accent-text); }
-
-/* c-code: lines from a file, numbered, marked lines tinted, the path above. */
-c-code { border-radius: 8px; overflow: hidden; background: var(--sunken); }
-.c-code-head { display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; color: var(--text-3); font-size: 12.5px; box-shadow: inset 0 -1px 0 var(--line); }
-.c-code-head code { padding: 0; background: none; color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
-.c-code-head span { flex: none; }
-.c-code-lines { padding: 6px 0; font: 12.5px/1.6 var(--mono); tab-size: 2; }
-.c-code-body { display: grid; }
-.c-code-body > div { display: grid; grid-template-columns: var(--c-num, 4ch) minmax(0, 1fr); padding-right: 14px; }
-.c-code-body i { padding: 0 12px 0 8px; color: var(--text-3); font-style: normal; text-align: right; user-select: none; }
-/* Long lines wrap rather than scroll, so a marked line is always seen whole. A wrapped line continues under its own
-   code, 4 columns further in (--i is the line's indent, set by kit.js). */
-.c-code-body > div > span {
-  white-space: pre-wrap; overflow-wrap: anywhere;
-  padding-left: calc(var(--i, 0ch) + 4ch); text-indent: calc(-1 * (var(--i, 0ch) + 4ch));
-}
-.c-code-body > [data-mark] { background: color-mix(in srgb, var(--text) 9%, transparent); }
-.c-code-body > [data-mark] i { color: var(--text-2); }
-c-linked .c-code-body > [data-link][data-hot] { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.c-code-note { padding: 8px 12px; color: var(--text-3); font: 13px var(--font); }
-.c-code-note[data-error] { color: var(--failed); }
 
 /* Syntax colours (highlight.js classes), the same as the app's file viewer. */
 .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-built_in { color: var(--hl-keyword); }
@@ -387,54 +291,13 @@ c-linked .c-code-body > [data-link][data-hot] { background: color-mix(in srgb, v
 .hljs-type, .hljs-class .hljs-title, .hljs-title.class_ { color: var(--hl-type); }
 .hljs-variable, .hljs-params, .hljs-meta { color: var(--hl-variable); }
 
-/* ---------- Blocks: plain HTML with a kit class, for what most pages repeat ---------- */
-/* The opening answer, verdict or goal, in one sentence. */
-.c-lede { font-size: 18px; line-height: 1.5; max-width: 58ch; }
-
-/* A state: a dot with a word, never colour alone. */
-.c-state { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
-.c-state::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c-dot, var(--text-3)); }
-.c-state[data-state='running'] { --c-dot: var(--running); }
-.c-state[data-state='done'] { --c-dot: var(--done); }
-.c-state[data-state='waiting'] { --c-dot: var(--waiting); }
-.c-state[data-state='failed'] { --c-dot: var(--failed); }
-
-/* dl.c-facts: labels in one column, values in the next. */
-dl.c-facts { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 6px 16px; margin: 0; max-width: 72ch; }
-dl.c-facts dt { color: var(--text-2); }
-dl.c-facts dd { margin: 0; }
-
-/* ol.c-assume: numbered assumptions, under the conclusion they support. */
-ol.c-assume { display: grid; gap: 4px; margin: 0; padding-left: 20px; max-width: 68ch; color: var(--text-2); font-size: 13.5px; line-height: 1.5; }
-ol.c-assume::before { content: 'Assumes'; margin-left: -20px; color: var(--text-3); font-size: 12.5px; }
-ol.c-assume > li::marker { color: var(--text-3); }
-
-/* dl.c-risks: each risk next to what you would do about it, a hairline between rows. */
-dl.c-risks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 0; }
-dl.c-risks > dt, dl.c-risks > dd { margin: 0; padding: 8px 0; border-top: 1px solid var(--line); }
-dl.c-risks > dt { padding-right: 16px; }
-dl.c-risks > dd { color: var(--text-2); }
-
-/* table.c-compare: rows of one property, then a column per state (before, after); the last column is the point. */
-table.c-compare tbody th { color: var(--text-2); font-weight: 400; font-size: 13.5px; }
-table.c-compare td { color: var(--text-2); }
-table.c-compare td:last-child { color: var(--text); }
-table.c-compare del { color: var(--text-3); }
-table.c-compare ins { text-decoration: none; font-weight: 500; }
-
-/* c-contents: the sections, and the questions with their state. */
+/* c-contents: the sections, and the questions with their state (a State, styled by src/visual.css, which a page with
+   a question has). */
 c-contents ol { display: grid; margin: 0; padding: 0; list-style: none; max-width: 72ch; }
-c-contents li { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+c-contents li { display: flex; align-items: baseline; gap: 12px; margin: 0; padding: 6px 0; border-top: 1px solid var(--line); }
 c-contents li:last-child { border-bottom: 1px solid var(--line); }
 c-contents li > a { min-width: 0; }
-c-contents li > .c-state { margin-left: auto; }
-
-/* c-decision settled: one line under the question; the rest stays in the source, hidden. */
-c-decision[data-settled] { gap: 4px; }
-c-decision[data-settled] > :not(h1, h2, h3, h4, .c-settled-line) { display: none; }
-c-decision[data-settled] > :is(h1, h2, h3, h4) { font-size: 15px; font-weight: 500; }
-.c-settled-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.c-settled-pick { display: inline-flex; align-items: center; gap: 8px; }
+c-contents li > .v-state { margin-left: auto; }
 
 /* The quiet answers bar at the bottom (standalone pages; the bridge adds the mode switch). */
 html[data-c-bar] body { padding-bottom: 96px; }

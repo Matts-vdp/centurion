@@ -20,6 +20,9 @@ test('the components reference lists every element and attribute of the parser',
   const filled = fillComponents(readFileSync(path.join(guideDir, 'components.md'), 'utf8'));
   assert.ok(!/\{\{\w+\}\}/.test(filled), 'every placeholder is filled');
   assert.ok(filled.includes('square-function'), 'the icons');
+  for (const tag of ['State', 'Assumes', 'Assume']) assert.ok(filled.includes('**`<' + tag + '>`**'), tag);
+  assert.match(filled, /running, done, waiting \(needs the user\) or failed/);
+  assert.match(filled, /7 lines in Assumes/);
 });
 
 test('every visual example in the guide parses without errors or warnings', () => {

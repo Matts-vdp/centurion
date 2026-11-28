@@ -61,22 +61,17 @@ test('a list or picture breaks a run of prose', async () => {
 test('lists, tables and options over budget', async () => {
   const html = page(`<ul>${'<li>x</li>'.repeat(9)}</ul>
 <table>${'<tr><td>x</td></tr>'.repeat(15)}</table>
-<c-decision key="q">${['a', 'b', 'c', 'd', 'e'].map((k) => `<c-option key="${k}" title="${k}"></c-option>`).join('')}</c-decision>`);
+<c-visual><Ask key="q" title="Which?">${['a', 'b', 'c', 'd', 'e'].map((k) => `<Choice key="${k}" title="${k}" />`).join('')}</Ask></c-visual>`);
   const m = await messages(html);
   assert.ok(m.some((x) => /list of 9 items/.test(x)));
   assert.ok(m.some((x) => /table of 15 rows/.test(x)));
   assert.ok(m.some((x) => /5 options/.test(x)));
 });
 
-test('the kit: unknown tags, missing attributes, a recommendation that names nothing', async () => {
-  const html = page(`<c-card>x</c-card><c-decision recommend="z"><c-option title="A"></c-option></c-decision><c-code></c-code>`);
-  const m = await messages(html);
-  assert.ok(m.some((x) => /<c-card> is not a kit component/.test(x)));
-  assert.ok(m.some((x) => /<c-decision> needs a key/.test(x)));
-  assert.ok(m.some((x) => /<c-option> needs a key/.test(x)));
-  assert.ok(m.some((x) => /<c-code> needs a file/.test(x)));
-  assert.ok(m.some((x) => /recommend="z" names no option/.test(x)));
-  assert.ok(!(await checkPage(page('<c-card>x</c-card>'), { extraTags: ['c-card'] })).some((i) => /c-card/.test(i.message)));
+test('the kit: unknown c- tags, unless they are saved components', async () => {
+  const m = await messages(page('<c-card>x</c-card>'));
+  assert.ok(m.some((x) => /<c-card> is not a kit component/.test(x)), m.join('\n'));
+  assert.deepEqual(await checkPage(page('<c-card>x</c-card>'), { extraTags: ['c-card'] }), []);
 });
 
 test('banned CSS, inline colours, preselection, emoji, network', async () => {
@@ -103,14 +98,10 @@ test('text symbols are not emoji', async () => {
   assert.ok((await messages(page('<p>Done ✔️</p>'))).some((x) => /Emoji/.test(x)));
 });
 
-test('kit blocks: contents and settled decisions', async () => {
-  const opts = '<h2>Where?</h2><c-option key="memory" title="In memory"></c-option><c-option key="redis" title="In Redis"></c-option>';
-  const ok = page(`<c-contents></c-contents><c-decision key="cache" settled="memory">${opts}</c-decision>
-<c-decision key="pick" settled="memory, redis">${opts}</c-decision>
-<c-decision key="words" settled="Neither, keep both behind a flag">${opts}</c-decision>`);
-  assert.equal((await messages(ok)).filter((m) => m.includes("legacy page component")).length, 3);
-  const bad = await messages(page(`<c-decision key="cache" settled="disk">${opts}</c-decision>`));
-  assert.ok(bad.some((x) => /settled="disk" names no option/.test(x)), bad.join(' | '));
+test('contents and settled questions are fine', async () => {
+  const choices = '<Choice key="memory" title="In memory" /><Choice key="redis" title="In Redis" />';
+  const html = page('<c-contents></c-contents><h2>Where?</h2><c-visual><Ask key="cache" title="Where?" settled="memory">' + choices + '</Ask></c-visual>');
+  assert.deepEqual(await checkPage(html), []);
 });
 
 test('warnings carry source lines', async () => {
@@ -173,9 +164,75 @@ test('visual checks point at page source lines and check references in order acr
   }
 });
 
-test('all four retired tags point writers to their shared equivalents', async () => {
-  const html = page('<c-steps></c-steps><c-linked></c-linked><c-decision key="q"></c-decision><c-code file="src/a.ts"></c-code>');
-  assert.deepEqual((await messages(html)).map((m) => /Use <(\w+)>/.exec(m)?.[1]), ['Steps', 'Linked', 'Ask', 'Code']);
+test('each removed tag gets one warning that names its replacement, at its first line', async () => {
+  const replacements = {
+    'c-decision': /<Ask>.*<Choice>/, 'c-option': /<Choice>/, 'c-fact': /<Choice>.*Card rows/, 'c-sketch': /<Choice>/,
+    'c-steps': /<Steps>/, 'c-step': /<Step>/, 'c-linked': /<Linked>/, 'c-code': /<Code file=/,
+  };
+  const use = Object.keys(replacements).map((tag) => '<' + tag + '></' + tag + '>').join('\n');
+  const html = page(use + '\n' + use);
+  const issues = await checkPage(html);
+  assert.equal(issues.length, 8, JSON.stringify(issues));
+  for (const [tag, replacement] of Object.entries(replacements)) {
+    const mine = issues.filter((i) => i.message.startsWith('<' + tag + '> is gone'));
+    assert.equal(mine.length, 1, tag);
+    assert.match(mine[0].message, replacement, tag);
+    assert.equal(mine[0].line, html.split('\n').findIndex((l) => l.startsWith('<' + tag + '>')) + 1, tag);
+  }
+  // A saved component of that name is the page's own.
+  assert.deepEqual(await checkPage(page('<c-steps></c-steps>'), { extraTags: ['c-steps'] }), []);
+  // The old component's own attributes are no longer checked: the one warning says it all.
+  assert.equal((await messages(page('<c-decision recommend="z"></c-decision>'))).length, 1);
+});
+
+test('each removed class gets one warning that names its replacement', async () => {
+  const uses = {
+    'c-lede': ['<p class="c-lede">x</p>', /first paragraph after the <h1> is styled/],
+    'c-facts': ['<dl class="facts c-facts"><dt>Why</dt><dd>' + 'One process serves every request, so a map in memory sees every token it issued. '.repeat(2) + '</dd></dl>', /Card row.*plain <dl> is for short attributes/],
+    'c-risks': ['<dl class="c-risks"><dt>A</dt><dd>B. Then C.</dd></dl>', /Card row with tone="warn"/],
+    'c-compare': ['<table class="c-compare"></table>', /plain <table>.*<ins>.*<del>/],
+    'c-assume': ["<ol class='c-assume'><li>x</li></ol>", /<Assumes> with an <Assume>/],
+    'c-state': ['<span class=c-state data-state="done">Done</span>', /<State state="done">/],
+  };
+  const all = Object.values(uses).map(([html]) => html).join('\n');
+  const issues = await checkPage(page(all + '\n' + all));
+  assert.equal(issues.length, 6, JSON.stringify(issues));
+  for (const [name, [, replacement]] of Object.entries(uses)) {
+    const mine = issues.filter((i) => i.message.includes('.' + name + ' is gone'));
+    assert.equal(mine.length, 1, name);
+    assert.match(mine[0].message, replacement, name);
+  }
+  // Other classes, and the same words outside a class, are fine.
+  assert.deepEqual(await checkPage(page('<p class="c-facts-of-life my-c-state">c-lede</p><!-- <p class="c-lede"> -->')), []);
+});
+
+test('an HTML block in a reply gets the same warnings', async () => {
+  const { checkHtmlBlock } = await import('../src/pagecheck-text.ts');
+  const issues = checkHtmlBlock('<span class="c-state">x</span><c-code file="a"></c-code>');
+  assert.deepEqual(issues.map((i) => /(c-\w+)/.exec(i.message)[1]), ['c-state', 'c-code']);
+});
+
+test('a <dl> is for short attributes: one warning when a value runs past a line or into a second sentence', async () => {
+  const dl = (body) => page('<dl>\n' + body + '\n</dl>');
+  const short = '<dt>Branch</dt><dd><code>fix/retry</code></dd><dt>Took</dt><dd>12 min, 3.5 s per run, e.g. on v1.2 of the CLI</dd>';
+  assert.deepEqual(await checkPage(dl(short)), []);
+  assert.deepEqual(await checkPage(dl('<dt>A</dt><dd>' + 'x'.repeat(80) + '</dd>')), []);
+
+  const long = 'The bar used the sunken surface, so it read as a hole in the page rather than as a part of it';
+  const issues = await checkPage(dl('<dt>Colour</dt><dd>' + long + '</dd>\n<dt>Mode</dt><dd>' + long + '</dd>'));
+  assert.equal(issues.length, 1, JSON.stringify(issues));
+  assert.equal(issues[0].line, dl('<dt>Colour</dt>').split('\n').findIndex((l) => l.includes('Colour')) + 1);
+  assert.match(issues[0].message, /of about 90 characters.*Card row in <c-visual>/);
+
+  assert.match((await messages(dl('<dt>Why</dt><dd>It is gone. Nothing reads it.</dd>')))[0], /of more than one sentence/);
+  // Inline markup counts as its text, and omitted end tags close at the next term.
+  assert.equal((await messages(dl('<dt>A</dt><dd><code>' + 'x'.repeat(50) + '</code> <b>' + 'y'.repeat(50) + '</b>'))).length, 1);
+  assert.deepEqual(await checkPage(dl('<dt>A<dd>' + 'x'.repeat(50) + '<dt>B<dd>' + 'y'.repeat(50))), []);
+  assert.deepEqual(await checkPage(dl('<div><dt>A</dt><dd>' + 'x'.repeat(50) + '</dd><dd>' + 'y'.repeat(50) + '</dd></div>')), []);
+  // Two lists, two warnings; visual markup in a value isn't counted.
+  assert.equal((await messages(page('<dl><dt>a</dt><dd>' + long + '</dd></dl><dl><dt>b</dt><dd>' + long + '</dd></dl>'))).filter((m) => /<dl> value/.test(m)).length, 1);
+  assert.equal((await checkPage(page('<dl><dt>a</dt><dd>' + long + '</dd></dl>\n<dl><dt>b</dt><dd>' + long + '</dd></dl>'))).length, 2);
+  assert.deepEqual(await checkPage(dl('<dt>A</dt><dd><c-visual><State state="done">' + 'x'.repeat(30) + '</State></c-visual></dd>')), []);
 });
 
 test('markLines marks body elements with their source line, not scripts or the head', () => {
@@ -203,15 +260,15 @@ test('versions: a copy per shown change, none when unchanged', async () => {
   assert.ok(existsSync(path.join(dir, '.centurion', 'pages', '.versions', 'p.v2.html')));
 });
 
-test('servePage inlines the kit and the bridge, bakes <c-code>, keeps the file clean', async () => {
+test('servePage inlines the kit and the bridge, bakes the visuals, keeps the file clean', async () => {
   const file = path.join(dir, '.centurion', 'pages', 'code.html');
-  const source = page('<c-code file="src/a.ts" lines="1-2"></c-code><c-code file="src/missing.ts"></c-code>');
+  const source = page('<c-visual><Code file="src/a.ts" line="1">one\ntwo</Code><Code file="src/missing.ts" line="1">x</Code></c-visual>');
   writeFileSync(file, source);
   const { html, warnings } = await servePage(file, [dir]);
   assert.match(html, /<style data-c-kit>/);
   assert.match(html, /CenturionBridge/);
-  assert.match(html, /<c-code[^>]*data-c-line="\d+"[^>]*data-baked>/);
-  assert.match(html, /two/);
+  assert.match(html, /<c-visual data-c-line="\d+">/);
+  assert.match(html, /<script type="application\/json" data-c-code>/);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /missing\.ts/);
   assert.equal(readFileSync(file, 'utf8'), source);
@@ -256,8 +313,6 @@ test('show waits for a layout report, and not without viewers', async () => {
 
 // ---------- the standalone copy: the route and export_page ----------
 
-const legacyDecision = (label) => page(`<p>${label}</p><c-decision key="cache"><h2>Where?</h2><c-option key="memory" title="Memory"></c-option></c-decision>
-<c-code file="src/a.ts" lines="1-2"></c-code>`);
 const decision = (label) => page(`<p>${label}</p><c-visual>
 <Ask key="cache" title="Where?"><Choice key="memory" title="Memory" /></Ask>
 <Code file="src/a.ts" line="1">one</Code>
@@ -345,7 +400,7 @@ test('export_page writes only .html files inside the roots, outside .centurion/p
   for (const d of [pagesDir, path.join(own, 'src'), shared, outside]) mkdirSync(d, { recursive: true });
   writeFileSync(path.join(own, 'src', 'a.ts'), 'one\ntwo\n');
   const source = path.join(pagesDir, 'plan.html');
-  writeFileSync(source, legacyDecision('the plan'));
+  writeFileSync(source, decision('the plan'));
 
   const pages = new PageHost();
   const manager = { pages, pageFoldersOf: () => ({ roots: [own, shared] }) };
@@ -361,8 +416,8 @@ test('export_page writes only .html files inside the roots, outside .centurion/p
   assert.ok(first.text.includes(copy), first.text);
   assert.match(first.text, /\(\d+ KB\)/);
   assert.match(first.text, /Exported without answers/);
-  assert.match(readFileSync(copy, 'utf8'), /the plan[\s\S]*data-baked/);
-  assert.equal(readFileSync(source, 'utf8'), legacyDecision('the plan'), 'the page is untouched');
+  assert.match(readFileSync(copy, 'utf8'), /the plan[\s\S]*<script type="application\/json" data-c-code>/);
+  assert.equal(readFileSync(source, 'utf8'), decision('the plan'), 'the page is untouched');
 
   pages.keepAnswers(source, [picked]);
   const again = await run('docs/plans/plan.html');
@@ -414,7 +469,7 @@ test('export_page writes only .html files inside the roots, outside .centurion/p
 
   const noPage = await run('docs/x.html', false, 'missing.html');
   assert.ok(noPage.failed && /no such file/.test(noPage.text));
-  writeFileSync(path.join(pagesDir, 'broken.html'), page('<c-code file="src/none.ts"></c-code>'));
+  writeFileSync(path.join(pagesDir, 'broken.html'), page('<c-visual><Code file="src/none.ts" line="1">x</Code></c-visual>'));
   const warned = await run('docs/broken.html', false, '.centurion/pages/broken.html');
   assert.equal(warned.failed, false);
   assert.match(warned.text, /Warnings[\s\S]*src\/none\.ts/);

@@ -1,6 +1,6 @@
 // Bundles highlight.js (the UI's languages: common, plus dockerfile and powershell) into kit/highlight.js, which is
 // not in git. It sets globalThis.hljs. The server puts it before kit.js in a page; the bake runs it to highlight
-// <c-code> and pasted code, so standalone copies need no highlighter. Runs as part of `npm run build`.
+// Code excerpts and pasted code, so standalone copies need no highlighter. Runs as part of `npm run build`.
 // esbuild comes with tsx and vite.
 import { build } from 'esbuild';
 import { statSync } from 'node:fs';

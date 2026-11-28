@@ -12,36 +12,97 @@
 <script src="../../../kit/kit.js"></script>
 <script src="../../../kit/bridge.js"></script>
 <style>
-  main { max-width: 760px; margin: 0 auto; display: grid; gap: 32px; }
-  main > header, main > section { display: grid; gap: 12px; }
-  main > section > p { color: var(--text-2); max-width: 62ch; }
+  main { max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  main > header, main > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>The page kit</h1>
-    <p class="c-lede">Pick where the fonts come from, then step through how Centurion prices a resumed turn.</p>
+    <p>Plain HTML reads well without a class. Components go in a visual, where a page and a reply share them.</p>
+    <c-visual>
+<script type="text/x-visual">
+<Assumes>
+  <Assume>The reader opens the page beside the chat, about 520 px wide.</Assume>
+  <Assume>A standalone copy opens without Centurion, with the `kit` inlined.</Assume>
+  <Assume>Nobody needs the old page tags to keep their styling.</Assume>
+</Assumes>
+</script>
+    </c-visual>
     <c-contents></c-contents>
   </header>
 
   <section>
-    <h2>Keeping a page</h2>
-    <dl class="c-facts">
-      <dt>Why bundle fonts</dt><dd>The page looks the same offline on every machine.</dd>
-      <dt>Cost</dt><dd>Every export carries its own font files.</dd>
-    </dl>
+    <h2>Where each track stands</h2>
+    <table>
+      <thead><tr><th>Track</th><th>State</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><th>Kit and components</th><td><c-visual><State state="done">Done</State></c-visual></td><td>Tests pass; the look is checked here</td></tr>
+        <tr><th>Guide text</th><td><c-visual><State state="running" /></c-visual></td><td>Reworked in its own branch</td></tr>
+        <tr><th>Recipes</th><td><c-visual><State state="waiting" /></c-visual></td><td>Waits for a choice about <code>visual_guide({ recipe })</code></td></tr>
+        <tr><th>Second eval round</th><td><c-visual><State state="failed">Not started</State></c-visual></td><td>Needs the two above</td></tr>
+      </tbody>
+    </table>
+    <p>A state also sits in a sentence: the build is <c-visual><State state="done">green</State></c-visual> on this branch.</p>
     <c-visual>
 <script type="text/x-visual">
-<Ask key="fonts" title="Where should an exported page get its fonts?" recommend="bundled">
-  <Choice key="bundled" title="Bundle IBM Plex">Keep the same type offline. Each page is larger.</Choice>
-  <Choice key="system" title="Use system fonts">Keep the copy smaller. Typography varies by machine.</Choice>
-</Ask>
-<Ask key="delivery" title="How should a kept page be shared?" settled="html">
-  <Choice key="html" title="Standalone HTML" />
-</Ask>
+<Card title="The same state inside a card" meta="2 tracks">
+  <Card title="T1 Components">The parser tests are <State state="done">green</State>, and the browser check is <State state="running">under way</State>.</Card>
+  <Card title="T2 Guide">Not merged yet.<Card title="Rewrite the prose" /><State state="waiting" /></Card>
+</Card>
+<Tree>
+  <Item title="src/visual.ts">Parser <State state="done" /></Item>
+  <Item title="guide/page.md"><State state="waiting">Step 3</State></Item>
+</Tree>
+<Row>
+  <State state="running" />
+  <State state="failed" />
+</Row>
 </script>
     </c-visual>
+  </section>
+
+  <section>
+    <h2>A plain table compares by property</h2>
+    <table>
+      <caption>What replaced each page-only class</caption>
+      <thead><tr><th></th><th>Before</th><th>After</th></tr></thead>
+      <tbody>
+        <tr><th>The lede</th><td><code>p.c-lede</code></td><td><ins>The paragraph after the h1</ins></td></tr>
+        <tr><th>Assumptions</th><td><code>ol.c-assume</code></td><td><ins><code>Assumes</code></ins></td></tr>
+        <tr><th>Labels with arguments</th><td><del>A facts grid</del></td><td>Card rows: the claim, then its evidence under it, so the left edge says something</td></tr>
+        <tr><th>Replies</th><td>No states or assumptions</td><td><ins>The same two components</ins></td></tr>
+      </tbody>
+    </table>
+    <dl>
+      <dt>Branch</dt><dd><code>claude/kit-components-8287f7</code></dd>
+      <dt>Panel width</dt><dd>520 px</dd>
+      <dt>Retry limit</dt><dd>3 attempts</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Lists, quotes and figures</h2>
+    <ul>
+      <li>A plain list keeps a little air between its items.</li>
+      <li>A nested one sits under its parent:
+        <ol><li>First the parser.</li><li>Then the renderer.</li></ol>
+      </li>
+      <li>Long items wrap against the same edge, so the markers stay in their own column and the text reads as a block.</li>
+    </ul>
+    <blockquote>
+      <p>One vocabulary: the useful styles become components that replies and pages share.</p>
+      <footer>The page guide plan</footer>
+    </blockquote>
+    <figure>
+      <svg viewBox="0 0 640 64" style="width:100%; height:auto" role="img" aria-label="Markup is parsed, then drawn">
+        <g style="fill: var(--fill)"><rect x="0" y="12" width="180" height="40" rx="8"/><rect x="230" y="12" width="180" height="40" rx="8"/><rect x="460" y="12" width="180" height="40" rx="8"/></g>
+        <g style="fill: var(--text-2); font: 500 13px var(--font)" text-anchor="middle"><text x="90" y="37">Markup</text><text x="320" y="37">Parser</text><text x="550" y="37">Renderer</text></g>
+        <path d="M186 32H224M416 32H454" style="stroke: var(--text-3); stroke-width: 1.5"/>
+      </svg>
+      <figcaption>One parser and one renderer draw both replies and pages.</figcaption>
+    </figure>
   </section>
 
   <section>
@@ -74,9 +135,12 @@ const turnCost = total - this.lastTotalCost;</code></pre>
     <h2>One question stays open for the next version</h2>
     <c-visual>
 <script type="text/x-visual">
-<Ask key="next-example" title="Which example would you add?" multiple>
-  <Choice key="tree" title="A file tree">Show where the page gets its assets.</Choice>
-  <Choice key="timeline" title="A timeline">Show when the server keeps a version.</Choice>
+<Ask key="fonts" title="Where should an exported page get its fonts?" recommend="bundled">
+  <Choice key="bundled" title="Bundle IBM Plex">Keep the same type offline. Each page is larger.</Choice>
+  <Choice key="system" title="Use system fonts">Keep the copy smaller. Typography varies by machine.</Choice>
+</Ask>
+<Ask key="delivery" title="How should a kept page be shared?" settled="html">
+  <Choice key="html" title="Standalone HTML" />
 </Ask>
 </script>
     </c-visual>

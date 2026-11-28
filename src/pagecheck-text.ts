@@ -6,10 +6,30 @@
 import { mapPageVisuals, pageVisualSource } from './pagevisual.js';
 import { parseVisual, walkVisual, type VisualNode } from './visual.js';
 
-/** The kit's tags for new pages. */
+/** The kit's elements. */
 export const KIT_TAGS = ['c-contents', 'c-visual'];
-const OLD_COMPONENTS: Record<string, string> = { 'c-decision': 'Ask', 'c-steps': 'Steps', 'c-linked': 'Linked', 'c-code': 'Code' };
-const OLD_TAGS = [...Object.keys(OLD_COMPONENTS), 'c-option', 'c-fact', 'c-sketch', 'c-step'];
+
+/** Tags the kit had and no longer draws, with what to use instead. */
+const REMOVED_TAGS: Record<string, string> = {
+  'c-decision': 'put the question in <c-visual> as an <Ask> with a <Choice> per option.',
+  'c-option': 'an option is a <Choice> in an <Ask> inside <c-visual>.',
+  'c-fact': 'say it in the <Choice> text, or as Card rows inside the <Choice>.',
+  'c-sketch': 'put a Card or a Code excerpt inside the <Choice>, or draw your own SVG beside the question.',
+  'c-steps': 'use <Steps> inside <c-visual>.',
+  'c-step': 'a caption is a <Step> in <Steps>, inside <c-visual>.',
+  'c-linked': 'use <Linked> inside <c-visual>.',
+  'c-code': 'use <Code file="…" line="…"> with the lines in it, inside <c-visual>.',
+};
+
+/** Classes the kit styled and no longer does, with what to use instead. */
+const REMOVED_CLASSES: Record<string, string> = {
+  'c-lede': 'drop the class. The first paragraph after the <h1> is styled as the lede.',
+  'c-facts': 'a claim with its evidence is a Card row (a nested <Card> in <c-visual>: the claim as the title, the evidence as the text); a plain <dl> is for short attributes.',
+  'c-risks': 'a risk is a Card row with tone="warn" in <c-visual>, with what you would do about it as the text.',
+  'c-compare': 'use a plain <table>, with <ins> around what changed and <del> around what goes.',
+  'c-assume': 'use <Assumes> with an <Assume> per line, inside <c-visual>.',
+  'c-state': 'use <State state="done">Done</State> inside <c-visual>; a <c-visual> holding only a State sits inline, such as in a table cell.',
+};
 
 export const PAGE_BUDGET = {
   /** Running text before something else (a list, a table, a picture, code, a choice). The guide says about 60. */
@@ -20,6 +40,8 @@ export const PAGE_BUDGET = {
   listItems: 7,
   tableRows: 12,
   options: 4,
+  /** A value in a <dl>: past about a line, or a second sentence, it isn't a short attribute. */
+  valueChars: 80,
 };
 
 export type PageIssue = { line: number; message: string };
@@ -44,11 +66,13 @@ export function checkHtmlBlock(source: string): PageIssue[] {
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 /** Elements whose text is not running prose. */
-const NOT_PROSE = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'code', 'svg', 'figure', 'c-decision', 'c-steps', 'c-code', 'c-linked', 'c-visual', 'details', 'button', 'label', 'select', 'nav', 'kbd', 'figcaption', 'caption', 'math']);
+const NOT_PROSE = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'code', 'svg', 'figure', 'c-visual', 'details', 'button', 'label', 'select', 'nav', 'kbd', 'figcaption', 'caption', 'math']);
 /** Elements that count as "something else" between runs of prose. */
-const BREAKS = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'svg', 'img', 'figure', 'canvas', 'c-decision', 'c-steps', 'c-code', 'c-linked', 'c-visual', 'details', 'h1', 'h2', 'h3', 'h4', 'hr', 'form', 'video']);
+const BREAKS = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'svg', 'img', 'figure', 'canvas', 'c-visual', 'details', 'h1', 'h2', 'h3', 'h4', 'hr', 'form', 'video']);
 
 type Tag = { name: string; attrs: string; line: number; close: boolean; self: boolean };
+/** An open element. `long`: a <dl> already told about a long value. */
+type Open = { name: string; line: number; attrs: string; items: number; rows: number; text: string; long?: boolean };
 
 /** The page's warnings, by line. */
 export function checkPageText(html: string, options: CheckOptions = {}): PageIssue[] {
@@ -79,7 +103,8 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
     options.onVisual?.(parsed.nodes, first);
     return open + body.replace(/[^\r\n]/g, ' ') + close;
   });
-  const known = new Set([...KIT_TAGS, ...OLD_TAGS, ...(options.extraTags ?? []).map((t) => t.toLowerCase())]);
+  const known = new Set([...KIT_TAGS, ...(options.extraTags ?? []).map((t) => t.toLowerCase())]);
+  const told = new Set<string>(); // removed tags and classes: each is named once
 
   // ---------- CSS: <style> blocks and style="" attributes ----------
   const css: { text: string; line: number }[] = [];
@@ -115,7 +140,7 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
     if (!/<h1\b/i.test(html)) add(1, 'No <h1>: the first screen should name what the page is about.');
   }
 
-  const stack: { name: string; line: number; attrs: string; items: number; rows: number; options: string[]; text: string }[] = [];
+  const stack: Open[] = [];
   let runWords = 0;
   let runLine = 0;
   let runWarned = false;
@@ -139,16 +164,12 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
       if (tag.close) {
         const at = findLast(stack, tag.name);
         if (at < 0) continue;
-        while (stack.length > at) closeEl(stack.pop()!, add);
+        while (stack.length > at) closeEl(stack.pop()!, stack, add);
         if (BREAKS.has(tag.name)) breakRun();
         continue;
       }
-      openTag(tag, known, add);
+      openTag(tag, known, told, add);
       if (options.inline && tag.name === 'c-contents') add(line, '<c-contents> belongs on a page. Keep the figure short and put the reading order in the reply.');
-      if (tag.name === 'c-decision') {
-        const key = attr(tag.attrs, 'key');
-        if (key) question(key, line);
-      }
       if (tag.name === 'li' && stack.length) {
         const list = findLastOf(stack, ['ul', 'ol']);
         if (list) list.items++;
@@ -157,16 +178,13 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
         const table = findLastOf(stack, ['table']);
         if (table) table.rows++;
       }
-      if (tag.name === 'c-option') {
-        const d = findLastOf(stack, ['c-decision']);
-        const key = attr(tag.attrs, 'key');
-        if (d && key) d.options.push(key);
-      }
       if (BREAKS.has(tag.name)) breakRun();
       if (VOID.has(tag.name) || tag.self) continue;
-      // An unclosed <p> or <li> closes at its next sibling.
-      if ((tag.name === 'p' || tag.name === 'li') && stack.length && stack[stack.length - 1].name === tag.name) closeEl(stack.pop()!, add);
-      stack.push({ name: tag.name, line, attrs: tag.attrs, items: 0, rows: 0, options: [], text: '' });
+      // An unclosed <p> or <li> closes at its next sibling, and a <dt> or <dd> at the next of either.
+      const top = stack.at(-1)?.name;
+      const sibling = tag.name === 'p' || tag.name === 'li' ? top === tag.name : (tag.name === 'dt' || tag.name === 'dd') && (top === 'dt' || top === 'dd');
+      if (sibling) closeEl(stack.pop()!, stack, add);
+      stack.push({ name: tag.name, line, attrs: tag.attrs, items: 0, rows: 0, text: '' });
       continue;
     }
     // Text.
@@ -176,7 +194,9 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
     if (!firstEmoji && /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/u.test(text)) firstEmoji = line;
     const p = findLastOf(stack, ['p']);
     if (p) p.text += text;
-    if (inside(NOT_PROSE) || stack.some((s) => s.name.startsWith('c-') && s.name !== 'c-linked')) continue;
+    const value = findLastOf(stack, ['dd']);
+    if (value) value.text += text;
+    if (inside(NOT_PROSE) || stack.some((s) => s.name.startsWith('c-'))) continue;
     const words = countWords(text);
     if (!words) continue;
     if (!runWords) runLine = line;
@@ -187,7 +207,7 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
       add(runLine, `About ${roundTo(runWords)} words of running text in a row. Keep it to about 60 before something else: a list, a table, a picture, code or a choice. Cut first.`);
     }
   }
-  while (stack.length) closeEl(stack.pop()!, add);
+  while (stack.length) closeEl(stack.pop()!, stack, add);
   if (pageWords > PAGE_BUDGET.pageWords) add(1, `About ${roundTo(pageWords)} words of prose on the page; the budget is about 500. Cut what the reader doesn't need to decide or understand.`);
   if (firstEmoji) add(firstEmoji, 'Emoji in the text. Use words, or the kit\'s hues and your own SVG marks.');
 
@@ -197,43 +217,36 @@ export function checkPageText(html: string, options: CheckOptions = {}): PageIss
   return sortPageIssues(issues);
 }
 
-function openTag(tag: Tag, known: Set<string>, add: (line: number, message: string) => void): void {
-  const a = (n: string) => attr(tag.attrs, n);
-  const replacement = Object.hasOwn(OLD_COMPONENTS, tag.name) && OLD_COMPONENTS[tag.name];
-  if (replacement) add(tag.line, `<${tag.name}> is a legacy page component. Use <${replacement}> inside <c-visual>.`);
-  if (tag.name.startsWith('c-') && !known.has(tag.name)) {
-    add(tag.line, `<${tag.name}> is not a kit component (the kit has ${KIT_TAGS.map((t) => `<${t}>`).join(', ')}). Use your own element and class, without the c- prefix.`);
+function openTag(tag: Tag, known: Set<string>, told: Set<string>, add: (line: number, message: string) => void): void {
+  const once = (what: string, message: string) => {
+    if (told.has(what)) return;
+    told.add(what);
+    add(tag.line, message);
+  };
+  // A saved component of the same name is the page's own.
+  if (!known.has(tag.name)) {
+    if (Object.hasOwn(REMOVED_TAGS, tag.name)) once(tag.name, `<${tag.name}> is gone, so nothing draws it: ${REMOVED_TAGS[tag.name]}`);
+    else if (tag.name.startsWith('c-')) {
+      add(tag.line, `<${tag.name}> is not a kit component (the kit has ${KIT_TAGS.map((t) => `<${t}>`).join(', ')}). Use your own element and class, without the c- prefix.`);
+    }
   }
-  if (tag.name === 'c-decision' && !a('key')) add(tag.line, '<c-decision> needs a key: answers come back by it.');
-  if (tag.name === 'c-option') {
-    if (!a('key')) add(tag.line, '<c-option> needs a key.');
-    if (!a('title')) add(tag.line, '<c-option> needs a title.');
+  for (const name of classesOf(tag.attrs)) {
+    if (Object.hasOwn(REMOVED_CLASSES, name)) once(`.${name}`, `${tag.name}.${name} is gone, so nothing styles it: ${REMOVED_CLASSES[name]}`);
   }
-  if (tag.name === 'c-fact' && !a('name')) add(tag.line, '<c-fact> needs a name, the same in every option.');
-  if (tag.name === 'c-code' && !a('file')) add(tag.line, '<c-code> needs a file (relative to your folder).');
   if (tag.name === 'details' && /(^|\s)open(\s|=|$)/i.test(tag.attrs)) add(tag.line, '<details open>: a fold that starts open is just more text. Leave it closed, or unfold it into the page.');
   if ((tag.name === 'input' || tag.name === 'option') && /(^|\s)(checked|selected)(\s|=|$)/i.test(tag.attrs)) {
     add(tag.line, `<${tag.name}> starts ${tag.name === 'input' ? 'checked' : 'selected'}: nothing is preselected on a page; mark a recommendation with a label.`);
   }
 }
 
-function closeEl(el: { name: string; line: number; attrs: string; items: number; rows: number; options: string[]; text: string }, add: (line: number, message: string) => void): void {
+function closeEl(el: Open, parents: Open[], add: (line: number, message: string) => void): void {
   if ((el.name === 'ul' || el.name === 'ol') && el.items > PAGE_BUDGET.listItems) {
     add(el.line, `A list of ${el.items} items; group them past ${PAGE_BUDGET.listItems}.`);
   }
   if (el.name === 'table' && el.rows > PAGE_BUDGET.tableRows + 1) {
     add(el.line, `A table of ${el.rows} rows; split it or fold the rest past about ${PAGE_BUDGET.tableRows}, with a summary above.`);
   }
-  if (el.name === 'c-decision') {
-    if (el.options.length > PAGE_BUDGET.options) add(el.line, `<c-decision> with ${el.options.length} options; group them or split the question past about ${PAGE_BUDGET.options}.`);
-    const rec = attr(el.attrs, 'recommend');
-    if (rec && !el.options.includes(rec)) add(el.line, `recommend="${rec}" names no option of this decision (keys: ${el.options.join(', ') || 'none'}).`);
-    const settled = attr(el.attrs, 'settled')?.trim();
-    const parts = settled ? settled.split(',').map((p) => p.trim()) : [];
-    if (settled && /^[\w-]+(\s*,\s*[\w-]+)*$/.test(settled) && !parts.every((p) => el.options.includes(p))) {
-      add(el.line, `settled="${settled}" names no option of this decision (keys: ${el.options.join(', ') || 'none'}), so it shows as the answer in words.`);
-    }
-  }
+  if (el.name === 'dd') checkValue(el, findLastOf(parents, ['dl']), add);
   if (el.name === 'p') {
     const sentences = (el.text.replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]+(\s|$)/g) ?? []).length;
     if (sentences > PAGE_BUDGET.sentences) add(el.line, `A paragraph of ${sentences} sentences; keep it to ${PAGE_BUDGET.sentences}, or turn it into a list.`);
@@ -274,7 +287,23 @@ function checkCss(blocks: { text: string; line: number }[], add: (line: number, 
   if (colours) add(colourLine, `${colours} colour${colours > 1 ? 's' : ''} written out instead of the tokens (var(--text), var(--accent), var(--hue-fg)…). Colours on a page carry meaning: state, action or identity.`);
 }
 
+/** Prose in a label and value grid reads badly: one warning per <dl>, at its first long value. */
+function checkValue(dd: Open, dl: Open | undefined, add: (line: number, message: string) => void): void {
+  // A removed class on the list already says what to do.
+  if (!dl || dl.long || classesOf(dl.attrs).some((c) => Object.hasOwn(REMOVED_CLASSES, c))) return;
+  const text = dd.text.replace(/\s+/g, ' ').trim();
+  const sentences = /[.!?]["'”’)]?\s+["'“‘(]?\p{Lu}/u.test(text);
+  if (text.length <= PAGE_BUDGET.valueChars && !sentences) return;
+  dl.long = true;
+  const found = sentences ? 'of more than one sentence' : `of about ${roundTo(text.length)} characters`;
+  add(dd.line, `A <dl> value ${found}: a label and value list is for short attributes (a branch, a duration, a limit). Anything with an argument is a Card row in <c-visual>: the claim as the title, its evidence as the text.`);
+}
+
 // ---------- small helpers ----------
+
+function classesOf(attrs: string): string[] {
+  return attr(attrs, 'class')?.split(/\s+/).filter(Boolean) ?? [];
+}
 
 function lineIndex(text: string): (index: number) => number {
   const starts = [0];

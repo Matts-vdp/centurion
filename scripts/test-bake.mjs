@@ -92,26 +92,15 @@ test('inlines the kit with fonts as data URIs and leaves the bridge out', async 
   assert.equal(script, `\n${readFileSync(path.join(kitDir, 'kit.js'), 'utf8').replace(/<\/(script)/gi, '<\\/$1')}\n`);
 });
 
-test('bakes <c-code> to the lines as they are now', async () => {
-  const { html, warnings } = await bakePage(page('<c-code file="src/a.ts" lines="2-4" mark="3" links="2=fn"></c-code>'), { root: dir });
-  assert.deepEqual(warnings, []);
-  const code = /<c-code[^>]*>([\s\S]*?)<\/c-code>/.exec(bodyOf(html));
-  assert.match(code[0], /^<c-code file="src\/a\.ts" lines="2-4" mark="3" links="2=fn" data-baked>/);
-  assert.match(code[1], /<code>src\/a\.ts<\/code><span>2–4<\/span>/);
-  assert.match(code[1], /<div data-line="2" data-link="fn" tabindex="0"><i>2<\/i><span><span class="hljs-keyword">function<\/span> /, 'dedented, linked, highlighted');
-  assert.match(code[1], /<div data-line="3" data-mark><i>3<\/i><span style="--i:2ch">  <span class="hljs-keyword">return<\/span> <span class="hljs-number">1<\/span> &lt; /, 'marked, escaped, indent kept for wrapping');
-  assert.doesNotMatch(code[1], /data-line="(1|5)"/);
-  assert.doesNotMatch(code[1], /\r/);
-});
+const bakedData = (html) => JSON.parse(/<script type="application\/json" data-c-code>([\s\S]*?)<\/script>/.exec(bodyOf(html))[1]);
 
-test('highlights a comment that starts above the excerpt, and leaves unknown languages plain', async () => {
-  writeFileSync(path.join(dir, 'src', 'b.ts'), '/**\n * first\n * second\n */\nconst x = 1;\n');
+test('leaves Code in an unknown language, or of a file that changed, to what the page says', async () => {
   writeFileSync(path.join(dir, 'src', 'notes.zzz'), 'if <a>\n');
-  const { html } = await bakePage(page('<c-code file="src/b.ts" lines="3-5"></c-code><c-code file="src/notes.zzz"></c-code>'), { root: dir });
-  assert.match(html, /<i>3<\/i><span style="--i:1ch"><span class="hljs-comment"> \* second<\/span><\/span>/, 'the comment opened on line 1 colours line 3');
-  assert.match(html, /<i>4<\/i><span style="--i:1ch"><span class="hljs-comment"> \*\/<\/span><\/span>/);
-  assert.match(html, /<i>5<\/i><span><span class="hljs-keyword">const<\/span> x = <span class="hljs-number">1<\/span>;<\/span>/);
-  assert.match(html, /<i>1<\/i><span>if &lt;a&gt;<\/span>/);
+  const { html, warnings } = await bakePage(page('<c-visual><Code file="src/notes.zzz" line="1">if <a></Code><Code file="src/a.ts" line="1">const gone = 1;</Code></c-visual>'), { root: dir });
+  assert.deepEqual(warnings, []);
+  const lines = Object.values(bakedData(html).code);
+  assert.equal(lines.length, 1, 'no colours for an unknown language');
+  assert.match(lines[0], /<span class="hljs-keyword">const<\/span> gone/, 'the excerpt as written');
 });
 
 test('highlights pasted code with a language, once, and drops a linked highlighter', async () => {
@@ -126,28 +115,21 @@ test('highlights pasted code with a language, once, and drops a linked highlight
   assert.equal((await bakePage(html, { root: dir })).html, html, 'baking again changes nothing');
 });
 
-test('clips ranges past the end, reads whole files, and keeps baked excerpts', async () => {
-  const { html } = await bakePage(page('<c-code file="src/a.ts" lines="4-40"></c-code><c-code file="src/a.ts"></c-code>'), { root: dir });
-  assert.match(html, /<span>4–5<\/span>/);
-  assert.match(html, /<span>1–5<\/span>/);
-  const again = await bakePage(html, { root: dir });
-  assert.equal(again.html, html, 'baking a baked page changes nothing');
-  assert.equal([...again.html.matchAll(/<style data-c-kit>/g)].length, 1);
-});
-
-test('reports excerpts it cannot read, and stays inside the root', async () => {
-  const body = '<c-code file="src/missing.ts" lines="1-2"></c-code><c-code file="../outside.ts"></c-code><c-code lines="1"></c-code>';
+test('reports files it cannot read, and stays inside the root', async () => {
+  const body = '<c-visual><Code file="src/missing.ts" line="1">a</Code><Code file="../outside.ts" line="1">b</Code><Image src="file:../outside.png" /></c-visual>';
   const { html, warnings } = await bakePage(page(body), { root: dir });
-  assert.equal(warnings.length, 3);
+  assert.equal(warnings.length, 3, JSON.stringify(warnings));
   assert.match(warnings[0], /src\/missing\.ts.*Not found/);
   assert.match(warnings[1], /\.\.\/outside\.ts.*may not contain/);
-  assert.match(warnings[2], /no file attribute/);
-  assert.equal([...html.matchAll(/data-error>Could not read/g)].length, 3);
+  assert.match(warnings[2], /\.\.\/outside\.png/);
+  assert.deepEqual(bakedData(html).images, {});
 });
 
 test('a custom reader replaces the root', async () => {
-  const { html } = await bakePage(page('<c-code file="x.js" lines="2" mark="2"></c-code>'), { readFile: async () => 'a\nb\nc' });
-  assert.match(html, /<div data-line="2" data-mark><i>2<\/i><span>b<\/span><\/div>/);
+  const read = [];
+  const { warnings } = await bakePage(page('<c-visual><Code file="x.js" line="2">b</Code></c-visual>'), { readFile: async (file) => { read.push(file); return 'a\nb\nc'; } });
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(read, ['x.js']);
 });
 
 test('a page without a head still gets the kit', async () => {
@@ -165,13 +147,13 @@ test('the demo page bakes without warnings', async () => {
 });
 
 test('answers are written into the copy as data, before the kit, and only when there are some', async () => {
-  const body = '<c-decision key="cache"><h2>Where?</h2><c-option key="memory" title="Memory"></c-option></c-decision>';
+  const body = '<c-visual><Ask key="cache" title="Where?"><Choice key="memory" title="Memory" /></Ask></c-visual>';
   const answers = [{ key: 'cache', question: 'Where?', choices: [{ key: 'memory', title: 'Memory' }], other: null, remarks: { memory: 'ends </script><script>x()</script> here $& $1' } }];
   const { html } = await bakePage(page(body), { root: dir, answers });
   const data = /<script type="application\/json" data-c-kit data-c-answers>([\s\S]*?)<\/script>/.exec(html);
   assert.deepEqual(JSON.parse(data[1]), answers, 'a remark cannot end the element, and comes back as typed');
   assert.ok(data.index < html.indexOf('window.CenturionKit = Kit'), 'the kit finds it when it starts');
-  assert.doesNotMatch(bodyOf(html), /data-c-answers|settled/, 'the page itself is as written: still changeable');
+  assert.doesNotMatch(bodyOf(html), /data-c-answers|settled=/, 'the page itself is as written: still changeable');
   assert.doesNotMatch((await bakePage(page(body), { root: dir, answers: [] })).html, /<script[^>]*data-c-answers>/);
   assert.equal((await bakePage(html, { root: dir, answers })).html, html, 'baking a copy again changes nothing');
   assert.doesNotMatch((await bakePage(html, { root: dir })).html, /<script[^>]*data-c-answers>/, "another bake doesn't keep old answers");
@@ -224,7 +206,7 @@ test('page Ask restores, changes and copies answers, and contents follow its sta
   for (const exportAnswers of [undefined, saved]) {
     const { html } = await bakePage(source, { answers: exportAnswers });
     const { document, window, kit, clipboard } = runKit(html);
-    const contents = () => [...document.querySelectorAll('c-contents .c-state')].map((n) => n.textContent);
+    const contents = () => [...document.querySelectorAll('c-contents .v-state')].map((n) => n.textContent);
     assert.deepEqual(plain(kit.decisions()), [{ key: 'cache', question: 'Where?' }]);
     assert.deepEqual(contents(), [exportAnswers ? 'Answered' : 'Open', 'Settled']);
     const changes = [];
@@ -252,19 +234,33 @@ test('page Ask restores, changes and copies answers, and contents follow its sta
   }
 });
 
-test('the four legacy tags still render and keep their interactions in a copy', async () => {
-  const source = page(`<c-decision key="old"><h2>Where?</h2><c-option key="a" title="Here"></c-option></c-decision>
-<c-steps><p data-step="1">First</p><p data-step="2">Second</p><c-step>Start</c-step><c-step>End</c-step></c-steps>
-<c-linked><span data-link="a">A</span><c-code file="src/a.ts" lines="2" links="2=a"></c-code></c-linked>`);
-  const { document, window, kit } = runKit((await bakePage(source, { root: dir })).html);
-  const pick = document.querySelector('c-option[key="a"] input');
-  pick.checked = true;
-  pick.dispatchEvent(new window.Event('change', { bubbles: true }));
-  assert.equal(kit.answers()[0].choices[0].title, 'Here');
-  const next = [...document.querySelectorAll('c-steps button')].find((b) => b.textContent === 'Next');
-  next.click();
-  assert.ok(document.querySelector('c-steps [data-step="2"]').hasAttribute('data-current'));
-  assert.equal(document.querySelector('c-linked c-code [data-line="2"]').getAttribute('data-link'), 'a');
+test('State and Assumes draw in a copy; a table cell can hold a State, and the old tags stay inert', async () => {
+  const source = page(`<h1>Round</h1><p>Two of three tracks are done.</p>
+<table><tbody><tr><th>auth</th><td><c-visual><State state="done">Merged</State></c-visual></td></tr></tbody></table>
+<c-visual><Assumes><Assume>One API process.</Assume></Assumes></c-visual>
+<c-decision key="old"><h2>Where?</h2><c-option key="a" title="Here"></c-option></c-decision><c-code file="src/a.ts"></c-code>`);
+  const { html, warnings } = await bakePage(source, { root: dir });
+  assert.deepEqual(warnings, []);
+  assert.match(bodyOf(html), /<c-code file="src\/a\.ts"><\/c-code>/, 'left as written');
+  const { document, kit } = runKit(html);
+  const state = document.querySelector('td c-visual > .visual.states > .v-state');
+  assert.deepEqual([state.getAttribute('data-state'), state.textContent], ['done', 'Merged']);
+  assert.equal(document.querySelector('td button'), null);
+  assert.deepEqual([...document.querySelectorAll('.v-assumes li')].map((li) => li.textContent), ['One API process.']);
+  assert.equal(document.querySelector('c-decision input'), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(kit.decisions())), []);
+  const css = document.querySelector('style[data-c-visual]').textContent;
+  assert.match(css, /\.v-state::before/);
+  assert.match(css, /c-visual:has\(> \.visual\.states\) \{\s*display: inline;/);
+});
+
+test('page.css styles plain HTML without kit classes, with the lede after the h1', async () => {
+  const css = readFileSync(path.join(kitDir, 'page.css'), 'utf8');
+  assert.doesNotMatch(css, /c-(lede|facts|risks|compare|assume|state|decision|option|fact|sketch|steps?|linked|code)\b/);
+  assert.match(css, /:where\(html:not\(\[data-c-embed\]\)\) h1 \+ p \{ font-size: 18px;/);
+  for (const selector of ['table {', 'ins {', 'del {', 'dl {', 'dt {', 'dd {', 'ul, ol {', 'blockquote {', 'figure {', 'figcaption:where']) {
+    assert.ok(css.includes(selector), selector);
+  }
 });
 
 test('a page without <c-visual> gets no renderer, and a linked one is dropped', async () => {

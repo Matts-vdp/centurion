@@ -73,8 +73,8 @@
     return;
   }
   const STORE = 'c-notes:' + location.pathname;
-  const TARGETS = 'h1, h2, h3, h4, h5, h6, p, li, dt, dd, th, td, pre, blockquote, figure, figcaption, img, summary, label, ' +
-    'c-option, c-fact, c-step, c-code, [data-link], [data-step], [data-note]';
+  const TARGETS = 'h1, h2, h3, h4, h5, h6, p, li, dt, dd, th, td, caption, pre, blockquote, figure, figcaption, img, summary, label, ' +
+    '[data-link], [data-step], [data-note]';
   const CONTROLS = 'input, textarea, select, button, summary, [contenteditable]';
 
   let notes = []; // { kind, section, label, quote, selector, line, text, el }
@@ -243,7 +243,7 @@
       const el = n.parentElement;
       if (!el || !own(el) || !visible(el)) continue;
       range.selectNodeContents(n);
-      const block = el.closest('text, p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, label, button, figcaption, summary, c-fact, c-step, pre, div, span') ?? el;
+      const block = el.closest('text, p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, label, button, figcaption, summary, pre, div, span') ?? el;
       for (const r of range.getClientRects()) if (r.width > 1 && r.height > 1) boxes.push({ r, el, block });
     }
     boxes.sort((a, b) => a.r.top - b.r.top);
@@ -284,8 +284,6 @@
       const part = el.closest('[data-link], [data-step], [data-note]');
       return part && svg.contains(part) ? part : svg;
     }
-    const line = el.closest('.c-code-body > div');
-    if (line) return line;
     const hit = el.closest(TARGETS);
     if (hit) return hit;
     for (let n = el; n && n !== document.body; n = n.parentElement) {
@@ -312,11 +310,7 @@
   }
 
   function labelOf(el) {
-    const code = el.closest('c-code');
-    if (code && el.matches('.c-code-body > div')) {
-      return `${code.getAttribute('file')}:${el.dataset.line} “${firstWords(el.querySelector('span')?.textContent)}”`;
-    }
-    const text = el.localName === 'c-option' ? el.getAttribute('title') || 'Other' : el.innerText || el.textContent;
+    const text = el.innerText || el.textContent;
     const w = firstWords(text || el.getAttribute('aria-label') || el.getAttribute('alt') || el.getAttribute('title') || '');
     return w ? `<${el.localName}> “${w}”` : `<${el.localName}>`;
   }
@@ -326,13 +320,13 @@
     return w.slice(0, 6).join(' ') + (w.length > 6 ? '…' : '');
   }
 
-  // A selector that matches the page as written: kit-made wrappers (data-kit) are left out, siblings are counted
-  // without them, and keyed components use their key.
-  const isKit = (n) => n.hasAttribute('data-kit') && !(n.localName === 'c-option' && n.hasAttribute('data-other'));
+  // A selector that matches the page as written: kit-made wrappers (data-kit) are left out, and siblings are counted
+  // without them.
+  const isKit = (n) => n.hasAttribute('data-kit');
   function nthOf(n) {
     let i = 0;
     for (const s of n.parentElement.children) {
-      if (s.localName === n.localName && !s.hasAttribute('data-kit')) i++;
+      if (s.localName === n.localName && !isKit(s)) i++;
       if (s === n) return i;
     }
     return i;
@@ -342,17 +336,11 @@
     let joiner = ' > ';
     for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
       if (isKit(n) && n !== el) { joiner = ' '; continue; }
-      let seg;
-      let stop = false;
-      if (/^[A-Za-z][\w-]*$/.test(n.id) && !n.id.startsWith('c-')) { seg = '#' + n.id; stop = true; }
-      else if (n.localName === 'c-decision' && n.getAttribute('key')) { seg = `c-decision[key=${JSON.stringify(n.getAttribute('key'))}]`; stop = true; }
-      else if (n.localName === 'c-option' && n.getAttribute('key')) seg = `c-option[key=${JSON.stringify(n.getAttribute('key'))}]`;
-      else if (n.localName === 'c-fact' && n.hasAttribute('name')) seg = `c-fact[name=${JSON.stringify(n.getAttribute('name'))}]`;
-      else if (n.matches('.c-code-body > div')) seg = `[data-line="${n.dataset.line}"]`;
-      else seg = `${n.localName}:nth-of-type(${nthOf(n)})`;
+      const id = /^[A-Za-z][\w-]*$/.test(n.id) && !n.id.startsWith('c-');
+      const seg = id ? '#' + n.id : `${n.localName}:nth-of-type(${nthOf(n)})`;
       parts.unshift(parts.length ? seg + joiner : seg);
       joiner = ' > ';
-      if (stop) break;
+      if (id) break;
     }
     return parts.join('');
   }
@@ -360,7 +348,7 @@
   // Finds the element a selector from selectorOf names, counting siblings the same way.
   function resolve(selector) {
     if (!selector) return null;
-    const tokens = selector.match(/\s>\s|\s|(?:[^\s>[]|\[[^\]]*\])+/g) ?? [];
+    const tokens = selector.match(/\s>\s|\s|[^\s>]+/g) ?? [];
     let current = [document.body];
     let joiner = ' > ';
     for (const tok of tokens) {
@@ -369,24 +357,19 @@
       if (tok.startsWith('#')) {
         const found = document.getElementById(tok.slice(1));
         current = found ? [found] : [];
-      } else if ((m = /^([\w-]*)\[([\w-]+)(?:=(".*"))?\]$/.exec(tok))) {
-        const [, tag, attr, raw] = m;
-        const value = raw ? JSON.parse(raw) : null;
-        const ok = (n) => (!tag || n.localName === tag) && (value == null ? n.hasAttribute(attr) : n.getAttribute(attr) === value);
-        current = pick(current, joiner, ok, tag === 'c-decision');
       } else if ((m = /^([\w-]+):nth-of-type\((\d+)\)$/.exec(tok))) {
         const [, tag, nth] = m;
-        current = pick(current, joiner, (n) => n.localName === tag && !n.hasAttribute('data-kit') && nthOf(n) === Number(nth));
+        current = pick(current, joiner, (n) => n.localName === tag && !isKit(n) && nthOf(n) === Number(nth));
       } else return null;
       if (!current.length) return null;
       joiner = ' > ';
     }
     return current[0] ?? null;
   }
-  function pick(from, joiner, ok, anywhere = false) {
+  function pick(from, joiner, ok) {
     const out = [];
-    for (const c of anywhere ? [document.body] : from) {
-      if (joiner === ' > ' && !anywhere) {
+    for (const c of from) {
+      if (joiner === ' > ') {
         // A direct child, looking through kit-made wrappers.
         const walk = (p) => { for (const n of p.children) { if (isKit(n)) walk(n); else if (ok(n)) out.push(n); } };
         walk(c);
