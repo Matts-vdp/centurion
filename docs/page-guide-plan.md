@@ -160,11 +160,11 @@ Guide changes are prompt engineering, so they are measured, not guessed.
 
 ## 6. Steps
 
-1. **Eval set and baseline.** Write the tasks and the rubric, run them on the current guide, and score them.
-2. **Kit and components.** Add `State` and `Assumes` to `src/visual.ts` (parser, renderer, `visual.css`, the generated reference). Lede and plain-HTML defaults go in `page.css`. Remove the legacy components from `kit.js` and `bridge.js` and the dropped classes from `page.css`. Update `pagecheck-text.ts` (4.8) and the tests (`test:visual`, `test:pages`, `test:bake`).
-3. **Principles and choosing a form.** Rework `writing.md` (4.3), add the ladder and the shapes table (4.1, 4.4), and reword `html.md`'s opening and `prompts/visuals.md` to match.
+1. **Eval set and baseline** (done). Write the tasks and the rubric, run them on the current guide, and score them.
+2. **Kit and components** (done). Add `State` and `Assumes` to `src/visual.ts` (parser, renderer, `visual.css`, the generated reference). Lede and plain-HTML defaults go in `page.css`. Remove the legacy components from `kit.js` and `bridge.js` and the dropped classes from `page.css`. Update `pagecheck-text.ts` (4.8) and the tests (`test:visual`, `test:pages`, `test:bake`).
+3. **Principles and choosing a form** (done; the ladder and the shapes table went into `writing.md` instead of a new part, to keep the size down). Rework `writing.md` (4.3), add the ladder and the shapes table (4.1, 4.4), and reword `html.md`'s opening and `prompts/visuals.md` to match.
 4. **Recipes.** Write the first set (4.6) and wire them into `visual_guide`.
-5. **Patterns.** Rewrite the page sections (4.7) and move the page frame to `page.md`.
+5. **Patterns** (done, with step 3; `scripts/guide-size.mjs` measures the result). Rewrite the page sections (4.7) and move the page frame to `page.md`.
 6. **Second eval round.** Run and score again. Adjust, and repeat on the weakest pattern if needed.
 7. **Docs.** `docs/ui-design.md` gets the label/value and claim-first rules. CLAUDE.md's pages and visual sections lose the removed classes and gain recipes.
 
