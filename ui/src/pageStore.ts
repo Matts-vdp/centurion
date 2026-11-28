@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, apiFile } from './api';
+import { renderMermaid, type DiagramTheme } from './Mermaid';
 
 /**
  * Pages (docs/pages-research.md 5): the Page panel's per-pane state, the notes and answers each page collected
@@ -12,18 +13,22 @@ export type PageVersion = { n: number; mtime: number };
 export type PageInfo = { path: string; name: string; port: number; key: string; versions: PageVersion[]; current: number | null };
 export type LayoutIssue = { kind: 'overflow' | 'clipped' | 'overlap'; label: string; selector: string; line?: number; detail?: string };
 
+const pageQuery = (path: string, version?: number | null) => `?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`;
+
 export const pageApi = {
   info: (id: string, path: string, version?: number | null) =>
-    api<PageInfo>(`/api/agents/${id}/page?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
+    api<PageInfo>(`/api/agents/${id}/page${pageQuery(path, version)}`),
   /** The document the panel shows (served through the API, loaded as srcdoc: see docs/pages-research.md 5.3). */
   document: (id: string, path: string, version?: number | null) =>
-    api<{ html: string; warnings: string[] }>(`/api/agents/${id}/page/document?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
+    api<{ html: string; warnings: string[]; diagramKeys: string[] }>(`/api/agents/${id}/page/document${pageQuery(path, version)}`),
   /** The answers the panel shows, which standalone copies carry (the manager has no other way to know them). */
   answers: (id: string, path: string, answers: PageAnswer[]) =>
-    api<{ kept: number }>(`/api/agents/${id}/page/answers?path=${encodeURIComponent(path)}`, { method: 'POST', body: { answers } }),
+    api<{ kept: number }>(`/api/agents/${id}/page/answers${pageQuery(path)}`, { method: 'POST', body: { answers } }),
+  diagram: (id: string, path: string, body: { key: string; light: string; dark: string }) =>
+    api<{ kept: true }>(`/api/agents/${id}/page/diagrams${pageQuery(path)}`, { method: 'POST', body }),
   /** The page as a standalone HTML file. */
   export: (id: string, path: string, version?: number | null) =>
-    apiFile(`/api/agents/${id}/page/export?path=${encodeURIComponent(path)}${version ? `&version=${version}` : ''}`),
+    apiFile(`/api/agents/${id}/page/export${pageQuery(path, version)}`),
   layout: (id: string, body: { request: string; width: number; height: number; issues: LayoutIssue[]; narrow?: { width: number; height: number; issues: LayoutIssue[] } }) =>
     api<{ taken: boolean }>(`/api/agents/${id}/page/layout`, { method: 'POST', body }),
 };
@@ -297,6 +302,58 @@ export function formatPageInput(input: PageInput, cwd: string): string {
 
 // ---------- the standalone copy ----------
 
+type DiagramResult = { svg: string } | { error: string };
+type PendingDiagram = {
+  source: string;
+  renders: Partial<Record<DiagramTheme, Promise<DiagramResult>>>;
+  visible?: Promise<void[]>;
+  report?: Promise<void>;
+};
+
+/** One loaded document's diagrams. The visible frame and the layout probe can reuse the same renders. */
+export function pageDiagramRenders(agentId: string, path: string, keys: string[]) {
+  const allowed = new Set(keys);
+  const entries = new Map<string, PendingDiagram>();
+  const render = (key: string, entry: PendingDiagram, theme: DiagramTheme) => entry.renders[theme] ??= (
+    entry.source.length > 50_000
+      ? Promise.resolve({ error: 'The diagram source exceeds Mermaid’s size limit.' })
+      : renderMermaid(entry.source, { theme, key }).then(
+        (svg): DiagramResult => ({ svg }),
+        (err: unknown): DiagramResult => ({ error: (err instanceof Error ? err.message : String(err)).slice(0, 500) }),
+      )
+  );
+  const report = (key: string, entry: PendingDiagram) => entry.report ??= entry.visible!.then(async () => {
+    const [light, dark] = await Promise.all([render(key, entry, 'light'), render(key, entry, 'dark')]);
+    if ('svg' in light && 'svg' in dark) await pageApi.diagram(agentId, path, { key, light: light.svg, dark: dark.svg });
+  }).catch((err: unknown) => {
+    // Save as HTML can retry a report that failed in the background.
+    delete entry.report;
+    throw err;
+  });
+
+  return {
+    draw(theme: DiagramTheme, diagrams: unknown[], main: boolean, reply: (key: string, result: DiagramResult) => void) {
+      const requested = new Map<string, PendingDiagram>();
+      for (const diagram of diagrams) {
+        const { key, source } = (diagram ?? {}) as { key?: unknown; source?: unknown };
+        if (typeof key !== 'string' || !allowed.has(key) || typeof source !== 'string') continue;
+        const entry = entries.get(key) ?? { source, renders: {} };
+        entries.set(key, entry);
+        requested.set(key, entry);
+      }
+      const visible = Promise.all([...requested].map(([key, entry]) => render(key, entry, theme).then((result) => reply(key, result))));
+      // Draw the active theme first so the panel and the layout check do not wait for the export variants.
+      if (main) for (const [key, entry] of requested) {
+        entry.visible = visible;
+        void report(key, entry).catch(() => {});
+      }
+    },
+    async report() {
+      await Promise.all([...entries].flatMap(([key, entry]) => entry.visible ? [report(key, entry)] : []));
+    },
+  };
+}
+
 const reports = new Map<string, number>();
 
 /** Tells the manager a page's answers once typing pauses, for `export_page`. */
@@ -310,11 +367,9 @@ export function reportAnswers(agentId: string, path: string, answers: PageAnswer
  * Saves the version shown as a standalone HTML file. `answers`: what the page shows now (the current version), or
  * null for an earlier version, which has none.
  */
-export async function saveCopy(agentId: string, path: string, version: number | null, answers: PageAnswer[] | null, name: string): Promise<void> {
-  if (answers) {
-    window.clearTimeout(reports.get(requestKey(agentId, path)));
-    await pageApi.answers(agentId, path, answers);
-  }
+export async function saveCopy(agentId: string, path: string, version: number | null, answers: PageAnswer[] | null, diagrams: ReturnType<typeof pageDiagramRenders>, name: string): Promise<void> {
+  if (answers) window.clearTimeout(reports.get(requestKey(agentId, path)));
+  await Promise.all([diagrams.report(), answers && pageApi.answers(agentId, path, answers)]);
   const url = URL.createObjectURL(await pageApi.export(agentId, path, version));
   const link = Object.assign(document.createElement('a'), { href: url, download: name });
   link.click();

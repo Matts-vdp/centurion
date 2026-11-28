@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { resolveInside } from './confine.js';
 import { IMAGE_EXTENSIONS } from './files.js';
 import { packageRoot } from './paths.js';
+import { mapPageDiagrams, type PageDiagram } from './pagemermaid.js';
 import { blankVisuals, mapPageVisuals, pageVisualSource, wrapVisuals } from './pagevisual.js';
 export { wrapVisuals } from './pagevisual.js';
 import { parseVisual, walkVisual } from './visual.js';
@@ -46,6 +47,9 @@ export interface BakeOptions {
    * decisions show them as current choices, still changeable.
    */
   answers?: PageAnswer[];
+  /** The panel asks the app to draw these; tabs and standalone copies use the saved SVGs. */
+  drawDiagrams?: boolean;
+  diagrams?: ReadonlyMap<string, PageDiagram>;
 }
 
 /** One answer on a page: a decision's, or a page widget's (`text`). */
@@ -62,6 +66,10 @@ export interface BakeResult {
   html: string;
   /** Referenced assets that could not be read. */
   warnings: string[];
+  /** Diagrams left as source because there is no saved rendering. */
+  undrawnDiagrams: number;
+  /** Keys a panel may send through the page bridge. */
+  diagramKeys: string[];
 }
 
 interface CodeSpec {
@@ -273,6 +281,26 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
     return visual.html;
   }, highlightPasted);
 
+  let undrawnDiagrams = 0;
+  const diagramKeys: string[] = [];
+  out = mapPageDiagrams(out, ({ open, body, close, key }) => {
+    if (options.drawDiagrams) {
+      diagramKeys.push(key);
+      return `${open.slice(0, -1)} data-c-mermaid-key="${key}">${body}${close}`;
+    }
+    const pair = options.diagrams?.get(key);
+    if (!pair) {
+      undrawnDiagrams++;
+      return open + body + close;
+    }
+    const variant = (theme: keyof PageDiagram) => {
+      const svg = pair[theme];
+      const width = Number(/viewBox="[-\d.]+\s+[-\d.]+\s+([\d.]+)/.exec(svg)?.[1]) || 0;
+      return `<div class="c-mermaid-viewport" data-c-mermaid-${theme} style="--natural:${Math.ceil(width)}px">${svg}</div>`;
+    };
+    return `<div${open.slice(4, -1)} data-c-mermaid data-note>${variant('light')}${variant('dark')}</div>`;
+  });
+
   const script = (js: string) => `<script data-c-kit>\n${js.replace(/<\/(script)/gi, '<\\/$1')}\n</script>\n`;
   // Before kit.js. Every "<" is escaped, so no remark can end the element.
   const answers = options.answers?.length
@@ -286,7 +314,7 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
     script(kit.js) +
     (options.hosted ? script(kit.bridge) : '');
   out = injectHead(out, inject);
-  return { html: out, warnings: problems.filter((p): p is string => !!p) };
+  return { html: out, warnings: problems.filter((p): p is string => !!p), undrawnDiagrams, diagramKeys };
 }
 
 /** Removes the kit's links and scripts (a page that loads them itself, or one the server injected them into). */

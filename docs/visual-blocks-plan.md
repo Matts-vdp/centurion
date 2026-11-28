@@ -4,7 +4,7 @@ Agents have two ways to show things: `show_visual` (a small visual in the transc
 
 This plan brings the two together. An explanation is prose with visual blocks where they help, written in the reply itself. A page is a document beside the chat, built from the same components. Replies and pages share a parser, renderer, guide and answer controls. The reply sends through the turn's question set and the page sends through its chips. Two smaller features belong with it: Mermaid diagrams drawn in the app's own style (3.9), and saving a page as a standalone HTML file (3.10). Sections 1 and 2 give the reasons and the decisions, section 3 the design, section 4 the steps and their status.
 
-Status: steps 0 (folded into 2), 1 (the Stop hook works), 2 (`visual_guide`), 3 (blocks in the reply), 4 (one renderer), 5 (inline questions and card chips), 6 (`Steps` and `Linked`), 7 (HTML blocks), 8 (shared components on pages), 9 (styled Mermaid diagrams) and 10 (exporting a page) are done. Step 11 remains.
+Status: steps 0 (folded into 2), 1 (the Stop hook works), 2 (`visual_guide`), 3 (blocks in the reply), 4 (one renderer), 5 (inline questions and card chips), 6 (`Steps` and `Linked`), 7 (HTML blocks), 8 (shared components on pages), 9 (styled Mermaid diagrams), 10 (exporting a page) and 11 (Mermaid on pages) are done.
 
 ## 1. Where we are
 
@@ -173,11 +173,11 @@ Files: `guide/pages/` becomes `guide/writing.md`, `guide/components.md` (generat
 
 ### 3.11 Mermaid on pages
 
-Pages have no Mermaid today, so agents draw sequences, state machines and larger flows by hand in SVG. Inlining Mermaid into every page (and every standalone copy) costs about 2 MB, and the panel can't load it as a linked file (the frame is sandboxed with an opaque origin, `docs/pages-research.md` 5.4). So the app draws, and the page only holds the source.
+Pages can use Mermaid for sequences, state machines and larger flows. The page holds the source and the app draws it across the bridge. The panel's opaque-origin sandbox and offline copies need only the rendered SVG.
 
 - **In the page:** `<pre class="mermaid">` with the diagram's source (the same syntax as a ` ```mermaid ` block in a reply). `kit.js` finds them, shows a quiet placeholder of the right width, and asks the host through the bridge to draw each one.
 - **In the panel:** `PagePanel` hands the source to the app's Mermaid module (`ui/src/Mermaid.tsx`, lazy loaded, `securityLevel: 'strict'`, with the theme and the styling of step 9) and posts the SVG back; the kit puts it in place and redraws when the theme changes. A diagram that fails to parse shows its source as a code block with the error, as in replies. `show_page`'s layout check waits until the page's diagrams are drawn, so it measures the real page.
-- **Opened in a browser tab** (the pages origin, no app to draw): the page shows the SVG the panel drew last for that source, kept by the manager in memory like the answers in 3.10, else the source as a code block.
+- **Opened in a browser tab** (the pages origin, no app to draw): the page shows the last cached SVGs for its diagram source in the browser's colour scheme. The manager keeps the SVGs in memory like the answers in 3.10. Without a rendering, the page shows the source as a code block.
 - **Export:** the copy carries the drawn SVGs as static markup, in a light and a dark version that switch with the reader's colour scheme, so it needs no Mermaid either. The panel reports the SVGs with the answers before **Save as HTML**. `export_page` uses the SVGs the manager knows; diagrams it doesn't know stay as source, and its result says so (open the page once to draw them).
 - **The guide** (`visual_guide` with `target: "page"`): Mermaid where layout is the hard part (sequences, states, data models, flows with more than about 8 nodes or loops). Hand-drawn SVG or components stay for small comparison sketches, such as the decision pattern's same nodes in the same place for each option. `pagecheck` reports a `<pre class="mermaid">` it can't parse the first line of (an unknown diagram type).
 - **Depends on step 9**, so it reuses the styled Mermaid; independent of the other steps. It touches `kit.js`, `bridge.js`, `PagePanel.tsx`, `pageStore.ts`, the bake and the page guide.
@@ -199,7 +199,7 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 | 8 | **Pages on the shared components** (3.8), the bake included | done. Shared validation and guide, page Ask answers and contents states, offline Code and Image, and compatibility for saved kit pages. |
 | 9 | **Mermaid in the app's style** (3.9). Apply Soft cards through CSS overrides. Independent | done. `buildMermaidConfig()` styles the generated SVG in both themes and is ready for reuse in step 11. |
 | 10 | **Export a page** (3.10): the route, Save as HTML in the panel, `export_page`. Independent; can go any time | done: `GET .../page/export`, the panel's button (below 480 px its title bar takes two rows to fit it) and `export_page`; answers reported to the manager and written into the copy, still changeable |
-| 11 | **Mermaid on pages** (3.11): drawn by the app through the bridge, kept for tabs and exports, the guide. After step 9 | todo |
+| 11 | **Mermaid on pages** (3.11): drawn by the app through the bridge, kept for tabs and exports, the guide. After step 9 | done. The panel and layout probe use the shared renderer. Tabs and exports use both themes' cached SVGs, with a source fallback. The page guide and pagecheck cover diagram authoring. |
 
 ## 5. Risks
 

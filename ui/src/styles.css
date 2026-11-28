@@ -4,7 +4,7 @@
  * can act on (selection, focus, send, links), and soft identity hues that tell repos apart on expert marks.
  * Light is the default; dark follows the system unless data-theme pins one.
  */
-:root {
+:root, .mermaid-theme {
   color-scheme: light;
   --font: 'IBM Plex Sans', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', 'Cascadia Code', Consolas, monospace;
@@ -107,7 +107,7 @@
   }
 }
 
-:root[data-theme='dark'] {
+:root[data-theme='dark'], .mermaid-theme[data-theme='dark'] {
   color-scheme: dark;
   --canvas: #131211;
   --sunken: #0b0a09;

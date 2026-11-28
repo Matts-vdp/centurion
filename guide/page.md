@@ -13,6 +13,17 @@ A page is an HTML document beside the chat that the user reads, answers and comm
 
 Put the markup from the visual components reference directly inside `<c-visual>…</c-visual>`. The server wraps the markup for the browser. Use `Code` with a verbatim excerpt and its starting line. The server checks file links, excerpts and images against your folders.
 
+Use Mermaid when layout is the hard part, such as a sequence, a state machine, a data model, or a flow with loops or more than about eight nodes. Use components or hand-drawn SVG for small comparisons where the same parts should line up across options.
+
+Write the Mermaid source in `<pre class="mermaid">`. Use a diagram type on the first line of the source and escape HTML characters in the diagram text, including `&lt;` for `<` and `&amp;` for `&`. The Page panel draws it. Open the page there before exporting so the copy can include the SVGs.
+
+```html
+<pre class="mermaid">sequenceDiagram
+  Browser-&gt;&gt;API: Request order
+  API-&gt;&gt;Cache: Look up order
+  Cache--&gt;&gt;API: Return order</pre>
+```
+
 Keep each `Ask` key unique across the page and stable across versions. Answers and notes come back through the page chips. The kit adds Other and a remark field for each selected choice. When an answer is settled, keep the question in place and add `settled="memory"`, `settled="memory,redis"` or the answer in words. The question becomes a Settled line.
 
 ## `<c-contents>`: what the page holds

@@ -13,11 +13,28 @@ const load = (): Promise<MermaidApi> => (loading ??= import('mermaid').then((m) 
 let queue: Promise<unknown> = Promise.resolve();
 let counter = 0;
 
-function render(code: string): Promise<string> {
+export type DiagramTheme = 'light' | 'dark';
+
+/** An explicit theme is for a page rendering, including the export variant opposite to the app's theme. */
+export function renderMermaid(code: string, page?: { theme: DiagramTheme; key: string }): Promise<string> {
   const job = queue.then(async () => {
     const mermaid = await load();
-    mermaid.initialize(buildMermaidConfig());
-    const id = `mermaid-${++counter}`;
+    const id = page ? `mermaid-page-${page.key}-${page.theme}` : `mermaid-${++counter}`;
+    if (page) {
+      const tokens = Object.assign(document.createElement('div'), { className: 'mermaid-theme', hidden: true });
+      tokens.dataset.theme = page.theme;
+      document.body.append(tokens);
+      const config = buildMermaidConfig(tokens);
+      tokens.remove();
+      mermaid.initialize({
+        ...config,
+        suppressErrorRendering: true,
+        // Keep page directives from changing the app's styling, security or portable SVG references.
+        secure: [...(mermaid.mermaidAPI.defaultConfig.secure ?? []), ...Object.keys(config), 'arrowMarkerAbsolute'],
+      });
+    } else {
+      mermaid.initialize(buildMermaidConfig());
+    }
     try {
       return (await mermaid.render(id, code)).svg;
     } finally {
@@ -74,7 +91,7 @@ export function MermaidBlock({ code, fallback }: { code: string; fallback: React
 
   useEffect(() => {
     let live = true;
-    render(code).then(
+    renderMermaid(code).then(
       (svg) => live && setResult({ svg }),
       (err: unknown) => live && setResult({ error: (err instanceof Error ? err.message : String(err)).split('\n')[0] }),
     );

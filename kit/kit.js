@@ -804,6 +804,63 @@
     return lang ? highlight(text, lang) : null;
   }
 
+  /* ---------- Mermaid (the panel draws; tabs and exports already have static markup) ---------- */
+  const diagrams = new Map();
+  const pendingDiagrams = new Set();
+  const drawnFns = [];
+  let diagramTheme;
+  let diagramRequest;
+
+  function upgradeDiagram(pre) {
+    const key = pre.dataset.cMermaidKey;
+    const root = document.createElement('div');
+    for (const { name, value } of pre.attributes) {
+      if (name !== 'data-c-mermaid-key') root.setAttribute(name, value);
+    }
+    root.setAttribute('data-c-mermaid', '');
+    root.setAttribute('data-note', '');
+    const status = Object.assign(document.createElement('p'), { className: 'c-mermaid-status', textContent: 'Drawing the diagram…' });
+    status.setAttribute('role', 'status');
+    const viewport = Object.assign(document.createElement('div'), { className: 'c-mermaid-viewport', hidden: true });
+    const code = Object.assign(document.createElement('code'), { textContent: pre.textContent });
+    pre.replaceWith(root);
+    pre.removeAttribute('data-c-mermaid-key');
+    pre.removeAttribute('id');
+    pre.replaceChildren(code);
+    pre.hidden = true;
+    root.append(status, viewport, pre);
+    diagrams.set(key, { source: code.textContent.trim(), status, viewport, pre });
+    pendingDiagrams.add(key);
+  }
+
+  function requestDiagrams(theme) {
+    if (!diagrams.size || diagramTheme === theme || (theme !== 'light' && theme !== 'dark')) return null;
+    diagramTheme = theme;
+    diagramRequest = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    for (const key of diagrams.keys()) pendingDiagrams.add(key);
+    return { request: diagramRequest, theme, diagrams: [...diagrams].map(([key, { source }]) => ({ key, source })) };
+  }
+
+  function receiveDiagram({ request, key, svg, error }) {
+    if (request !== diagramRequest || !pendingDiagrams.delete(key)) return;
+    const { status, viewport, pre } = diagrams.get(key);
+    if (typeof svg === 'string') {
+      viewport.innerHTML = svg;
+      const width = viewport.firstElementChild?.viewBox?.baseVal.width ?? 0;
+      viewport.style.setProperty('--natural', `${Math.ceil(width)}px`);
+      viewport.hidden = false;
+      status.hidden = true;
+      pre.hidden = true;
+    } else {
+      viewport.replaceChildren();
+      viewport.hidden = true;
+      status.textContent = `Could not draw the diagram. ${error || ''}`.trim();
+      status.hidden = false;
+      pre.hidden = false;
+    }
+    if (!pendingDiagrams.size) for (const fn of drawnFns.splice(0)) fn();
+  }
+
   /* ---------- Identity hues on the page's own elements ---------- */
   /**
    * data-repo="auth" (a folder name or path) gets the repo's hue as the app shows it; data-option="memory" (or
@@ -830,6 +887,7 @@
     for (const n of fresh('c-steps')) { n.setAttribute('data-kit-ready', ''); upgradeSteps(n); }
     for (const n of fresh('c-linked')) { n.setAttribute('data-kit-ready', ''); upgradeLinked(n); }
     for (const n of fresh('c-visual')) { n.setAttribute('data-kit-ready', ''); upgradeVisual(n); }
+    for (const n of fresh('pre.mermaid[data-c-mermaid-key]')) upgradeDiagram(n);
     const anchor = (d) => d.heading ?? d.root;
     decisions.sort((a, b) => anchor(a).compareDocumentPosition(anchor(b)) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
     for (const n of fresh('c-contents')) { n.setAttribute('data-kit-ready', ''); upgradeContents(n); }
@@ -864,6 +922,12 @@
     decisions: () => decisions.map((d) => ({ key: d.key, question: d.question })),
     bar,
     upgrade,
+    mermaid: {
+      any: () => diagrams.size > 0,
+      request: requestDiagrams,
+      receive: receiveDiagram,
+      whenDrawn(fn) { if (pendingDiagrams.size) drawnFns.push(fn); else fn(); },
+    },
     /** Runs fn once the page is upgraded. */
     whenReady(fn) { if (ready) fn(); else readyFns.push(fn); },
   };

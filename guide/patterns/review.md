@@ -60,7 +60,7 @@ One `<article>` per finding with an `h3` that carries its ID, a Code excerpt wit
 
 ### Visuals that fit
 
-**Where on the path it goes wrong**, for a finding about flow: the request path as a row of nodes, the finding marked where it happens, with its ID.
+For a finding about a short request path, mark the affected edge with the finding ID. Use Mermaid in `<pre class="mermaid">` when the finding depends on a loop, a more complex flow, or the order of messages in a sequence.
 
 ```html
 <svg class="path" viewBox="0 0 600 72" role="img" aria-label="R1: the retry skips the token refresh between API and Auth">

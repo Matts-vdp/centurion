@@ -6,7 +6,7 @@
  * only listens to window.parent and only sends to it. Nothing else crosses: no calls, no page script.
  *
  *   page → host
- *     ready    { title, decisions: [{ key, question }], mode }   once, after the kit upgraded the page
+ *     ready    { title, decisions: [{ key, question }], mode, hasDiagrams }  after the kit upgraded the page
  *     mode     { mode: 'use' | 'comment' }                       the user switched inside the page (Ctrl+I)
  *     notes    { notes: Note[] }                                 the whole list, after every change
  *     answers  { answers: Answer[] }                             the answered decisions, after every change
@@ -14,8 +14,10 @@
  *     scroll   { y }                                             where the reader is, after scrolling stops
  *     layout   { request, width, height, issues: Issue[] }       the answer to measure
  *     link     { link }                                          a file:, expert: or web link the reader clicked
+ *     mermaid  { request, theme, diagrams: [{ key, source }] }   draw each source for the current theme
  *   host → page
- *     theme    { theme: 'light' | 'dark' | null }                sets data-theme on <html>; null follows the system
+ *     theme    { theme: 'light' | 'dark' }                       sets the resolved app theme on <html>
+ *     mermaid  { request, key, svg?, error? }                    one finished render (or its error)
  *     mode     { mode: 'use' | 'comment' }                       switches the mode (the panel's Use | Comment)
  *     notes    { notes: Note[] }                                 restores notes after a reload (not echoed back)
  *     answers  { answers: Answer[] }                             restores answers after a reload
@@ -132,6 +134,10 @@
     if (!m || m.channel !== CHANNEL) return;
     if (m.type === 'theme') {
       setTheme(m.theme);
+      const request = kit.mermaid.request(m.theme);
+      if (request) post('mermaid', request);
+    } else if (m.type === 'mermaid') {
+      kit.mermaid.receive(m);
     } else if (m.type === 'mode') {
       setMode(m.mode === 'comment' ? 'comment' : 'use', true);
     } else if (m.type === 'notes' && Array.isArray(m.notes)) {
@@ -166,9 +172,11 @@
         if (done) return;
         if (document.documentElement.clientWidth === 0 && tries++ < 8) { setTimeout(run, 400); return; }
         done = true;
-        let issues;
-        try { issues = measure(); } catch (err) { issues = []; }
-        post('layout', { request, width: document.documentElement.clientWidth, height: document.documentElement.scrollHeight, issues });
+        kit.mermaid.whenDrawn(() => {
+          let issues;
+          try { issues = measure(); } catch (err) { issues = []; }
+          post('layout', { request, width: document.documentElement.clientWidth, height: document.documentElement.scrollHeight, issues });
+        });
       };
       fonts.then(() => {
         requestAnimationFrame(() => requestAnimationFrame(run));
@@ -608,7 +616,7 @@
 
   kit.whenReady(() => {
     kit.onChange((answers) => post('answers', { answers }));
-    post('ready', { title: document.title || clip(document.querySelector('h1')?.textContent, 80), decisions: kit.decisions(), mode });
+    post('ready', { title: document.title || clip(document.querySelector('h1')?.textContent, 80), decisions: kit.decisions(), mode, hasDiagrams: kit.mermaid.any() });
     placeMarkers();
   });
 

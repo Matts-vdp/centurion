@@ -61,7 +61,7 @@ Put one `Ask` inside `<c-visual>` per question, with the reasons and assumptions
 
 ### Visuals that fit
 
-Use a small Row inside each Choice if the options differ in where something travels. Keep the same sequence of nodes in each option and label the edges that differ. Use Bars on one scale above the Ask if the options differ in cost, latency or size.
+Use a small Row inside each Choice if the options differ in where something travels. Keep the same sequence of nodes in each option and label the edges that differ. Hand-draw an SVG if the comparison needs the same parts at the same coordinates. Use Mermaid in `<pre class="mermaid">` for a larger flow with loops or a sequence that needs its own layout. Use Bars on one scale above the Ask if the options differ in cost, latency or size.
 
 ### Skeleton
 

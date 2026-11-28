@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { bakePage, wrapVisuals, type BakeResult, type PageAnswer } from './bake.js';
 import { FileError, isInside, resolveInside, toPosix } from './confine.js';
+import { mapPageDiagrams, type PageDiagram } from './pagemermaid.js';
 
 /**
  * Pages (docs/pages-research.md 5): HTML files an agent writes and opens beside the chat with `show_page`.
@@ -40,7 +41,7 @@ export const NARROW_PAGE_WIDTH = 520;
 export type PageShown = { agentId: string; path: string; title: string | null; version: number; request: string };
 
 /** A file and the folders its <c-code> excerpts may read from (the agent's roots, its own folder first). */
-type Grant = { file: string; roots: string[] };
+type Grant = { file: string; roots: string[]; page: string };
 
 export function versionsDir(file: string): string {
   return path.join(path.dirname(file), VERSIONS_DIR);
@@ -117,11 +118,19 @@ export function markLines(html: string): string {
   const start = body ? body.index + body[0].length : 0;
   let line = 1 + (html.slice(0, start).match(/\n/g)?.length ?? 0);
   let out = html.slice(0, start);
+  const diagrams = new Map<number, string>();
+  mapPageDiagrams(html, ({ open, body, close, offset }) => {
+    const whole = open + body + close;
+    diagrams.set(offset, whole);
+    return whole;
+  });
   const token = /<!--[\s\S]*?-->|<(script|style|textarea|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w-]*)(?=[\s/>])|[^<]+|</g;
   token.lastIndex = start;
   for (let m = token.exec(html); m; m = token.exec(html)) {
-    const raw = m[0];
-    if (m[2] && !/^(html|head|body)$/i.test(m[2])) out += `${raw} data-c-line="${line}"`;
+    const diagram = diagrams.get(m.index);
+    const raw = diagram ?? m[0];
+    if (diagram) token.lastIndex = m.index + raw.length;
+    if (m[2] && !/^(html|head|body)$/i.test(m[2])) out += `${m[0]} data-c-line="${line}"${raw.slice(m[0].length)}`;
     else out += raw;
     for (let i = raw.indexOf('\n'); i >= 0; i = raw.indexOf('\n', i + 1)) line++;
   }
@@ -145,24 +154,24 @@ const CSP = [
 ].join('; ');
 
 /** The page as the panel shows it: line marks, then the kit inlined and <c-code> baked from the agent's roots. */
-export async function servePage(file: string, roots: string[]): Promise<{ html: string; warnings: string[] }> {
+export async function servePage(file: string, roots: string[], options: { drawDiagrams?: boolean; diagrams?: ReadonlyMap<string, PageDiagram> } = {}): Promise<{ html: string; warnings: string[]; diagramKeys: string[] }> {
   const size = (await stat(file)).size;
   if (size > MAX_PAGE_BYTES) throw new FileError(413, `The page is larger than ${MAX_PAGE_BYTES / 1024} KB`);
   const source = await readFile(file, 'utf8');
-  const baked = await bakePage(markLines(wrapVisuals(source)), { hosted: true, roots });
+  const baked = await bakePage(markLines(wrapVisuals(source)), { hosted: true, roots, ...options });
   // The same policy as a meta tag, for the panel's srcdoc frame (a meta CSP can't sandbox; the frame's attribute does).
   const meta = `<meta http-equiv="Content-Security-Policy" content="${CSP.split('; ').filter((d) => !d.startsWith('sandbox')).join('; ')}">\n`;
   const head = /<head\b[^>]*>(\s*<meta\b[^>]*\bcharset\b[^>]*>)?/i.exec(baked.html);
   const at = head ? head.index + head[0].length : 0;
-  return { html: `${baked.html.slice(0, at)}\n${meta}${baked.html.slice(at)}`, warnings: baked.warnings };
+  return { html: `${baked.html.slice(0, at)}\n${meta}${baked.html.slice(at)}`, warnings: baked.warnings, diagramKeys: baked.diagramKeys };
 }
 
 // ---------- the standalone copy (docs/visual-blocks-plan.md 3.10) ----------
 
 /** The page (or one of its versions) as a file of its own: no bridge, no line marks, `answers` as current choices. */
-export async function exportPage(file: string, roots: string[], answers: PageAnswer[] = []): Promise<BakeResult> {
+export async function exportPage(file: string, roots: string[], answers: PageAnswer[] = [], diagrams?: ReadonlyMap<string, PageDiagram>): Promise<BakeResult> {
   if ((await stat(file)).size > MAX_PAGE_BYTES) throw new FileError(413, `The page is larger than ${MAX_PAGE_BYTES / 1024} KB`);
-  return bakePage(await readFile(file, 'utf8'), { roots, answers });
+  return bakePage(await readFile(file, 'utf8'), { roots, answers, diagrams });
 }
 
 /**
@@ -212,6 +221,7 @@ export class PageHost extends EventEmitter<{ shown: [PageShown] }> {
   private readonly keyOf = new Map<string, string>();
   private readonly waits = new Map<string, (report: LayoutReport) => void>();
   private readonly answers = new Map<string, PageAnswer[]>();
+  private readonly diagrams = new Map<string, Map<string, PageDiagram>>();
   private server: http.Server | null = null;
   port = 0;
   /** How many UIs are connected (set by the API server); with none, nothing can render a page. */
@@ -250,15 +260,26 @@ export class PageHost extends EventEmitter<{ shown: [PageShown] }> {
     return this.answers.get(pageKey(file)) ?? [];
   }
 
+  keepDiagram(file: string, key: string, diagram: PageDiagram): void {
+    const id = pageKey(file);
+    let diagrams = this.diagrams.get(id);
+    if (!diagrams) this.diagrams.set(id, diagrams = new Map());
+    diagrams.set(key, diagram);
+  }
+
+  diagramsFor(file: string): ReadonlyMap<string, PageDiagram> | undefined {
+    return this.diagrams.get(pageKey(file));
+  }
+
   /** The capability key for one file (a page or one of its kept versions). */
-  keyFor(file: string, roots: string[]): string {
+  keyFor(file: string, roots: string[], page = file): string {
     const id = path.resolve(file);
     let key = this.keyOf.get(id);
     if (!key) {
       key = randomBytes(18).toString('base64url');
       this.keyOf.set(id, key);
     }
-    this.grants.set(key, { file: id, roots });
+    this.grants.set(key, { file: id, roots, page });
     return key;
   }
 
@@ -301,7 +322,7 @@ export class PageHost extends EventEmitter<{ shown: [PageShown] }> {
     }
     try {
       if (!grant.roots.some((r) => isInside(path.resolve(r), grant.file))) throw new FileError(403, 'Outside the agent’s folders');
-      const { html } = await servePage(grant.file, grant.roots);
+      const { html } = await servePage(grant.file, grant.roots, { diagrams: this.diagramsFor(grant.page) });
       res
         .writeHead(200, {
           'content-type': 'text/html; charset=utf-8',

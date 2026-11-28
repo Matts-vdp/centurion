@@ -6,6 +6,7 @@ import { CloseIcon, DownloadIcon, OpenIcon, RefreshIcon } from './icons';
 import {
   layoutRequests,
   pageApi,
+  pageDiagramRenders,
   pageInputs,
   pagePanels,
   pageScroll,
@@ -30,7 +31,7 @@ function readQuestions(value: unknown): PageQuestion[] {
 }
 
 /**
- * The Page panel (docs/pages-research.md 5.2): a page an agent showed, in a sandboxed frame from the pages origin.
+ * The Page panel (docs/pages-research.md 5.2): a page an agent showed, in a sandboxed srcdoc frame.
  * It takes the right slot instead of Files. Notes and answers come from the page's bridge (kit/bridge.js) over
  * postMessage and go to the composer's chips; a reload (the agent edited the page) restores them, and the scroll.
  */
@@ -53,6 +54,14 @@ const readMeasure = (m: Record<string, unknown>): Measure => ({
 
 type Props = { agent: AgentRecord; pane: number; state: PagePanelState; onSelect: (id: string) => void };
 type Mode = 'use' | 'comment';
+type PageDocument = { html: string; info: PageInfo; version: number | null; reload: number; diagrams: ReturnType<typeof pageDiagramRenders> };
+const darkScheme = '(prefers-color-scheme: dark)';
+
+function themeMessage() {
+  const theme = document.documentElement.getAttribute('data-theme');
+  const dark = theme === 'dark' || (theme !== 'light' && matchMedia(darkScheme).matches);
+  return { type: 'theme', theme: dark ? 'dark' : 'light' };
+}
 
 export function PagePanel({ agent, pane, state, onSelect }: Props) {
   const path = state.path!;
@@ -60,8 +69,10 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
   const ref = useRef<HTMLElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [compact, setCompact] = useState(false);
-  const [info, setInfo] = useState<PageInfo | null>(null);
-  const [doc, setDoc] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<PageDocument | null>(null);
+  const [savable, setSavable] = useState<PageDocument | null>(null);
+  const doc = loaded?.version === state.version ? loaded : null;
+  const info = doc?.info ?? null;
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [reload, setReload] = useState(0);
@@ -69,8 +80,8 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
   const [title, setTitle] = useState<string | null>(state.title);
   const scrollKey = `${requestKey(agent.id, path)}\n${state.version ?? ''}`;
 
-  const now = useRef({ info, title, live, mode, scrollKey });
-  now.current = { info, title, live, mode, scrollKey };
+  const now = useRef({ doc, title, live, mode, scrollKey });
+  now.current = { doc, title, live, mode, scrollKey };
 
   useLayoutEffect(() => {
     const host = ref.current?.parentElement;
@@ -91,9 +102,10 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
     Promise.all([pageApi.info(agent.id, path, state.version), pageApi.document(agent.id, path, state.version)]).then(
       ([i, d]) => {
         if (cancelled) return;
-        setInfo(i);
-        // A new string each time, so the frame reloads even when the file is unchanged.
-        setDoc(`${d.html}\n<!-- ${reload} -->`);
+        setLoaded({
+          html: d.html, info: i, version: state.version, reload,
+          diagrams: pageDiagramRenders(agent.id, path, d.diagramKeys),
+        });
       },
       (err) => !cancelled && setError(err instanceof Error ? err.message : String(err)),
     );
@@ -156,29 +168,43 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
     if (pending.main && pending.narrow !== undefined) sendLayout();
   };
   useEffect(() => () => window.clearTimeout(measuring.current?.timer), []);
-  const theme = () => document.documentElement.getAttribute('data-theme');
-
   // The page's bridge talks only through these messages; anything else from the frame is ignored.
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       const m = e.data as { channel?: string; type?: string; [k: string]: unknown };
       if (!m || m.channel !== CHANNEL) return;
-      // The hidden narrow render only answers the layout check.
-      if (probe.current && e.source === probe.current.contentWindow) {
+      const narrow = probe.current?.contentWindow;
+      const main = frame.current?.contentWindow;
+      const isMain = !!main && e.source === main;
+      const target = isMain ? main : narrow;
+      const active = now.current.doc;
+      if (!target || e.source !== target || !active) return;
+      if (m.type === 'mermaid') {
+        const { request, theme, diagrams } = m;
+        if (typeof request !== 'string' || request.length > 64 || (theme !== 'light' && theme !== 'dark') || !Array.isArray(diagrams)) return;
+        active.diagrams.draw(theme, diagrams, isMain, (key, result) => target.postMessage({ channel: CHANNEL, type: 'mermaid', request, key, ...result }, '*'));
+        if (isMain) setSavable(active);
+        return;
+      }
+      // The hidden narrow render only draws diagrams and answers the layout check.
+      if (!isMain) {
         const request = measuring.current?.request;
-        if (m.type === 'ready' && request) probe.current.contentWindow?.postMessage({ channel: CHANNEL, type: 'measure', request }, '*');
+        if (m.type === 'ready' && request) {
+          target.postMessage({ channel: CHANNEL, ...themeMessage() }, '*');
+          target.postMessage({ channel: CHANNEL, type: 'measure', request }, '*');
+        }
         if (m.type === 'layout') measured('narrow', m);
         return;
       }
-      if (!frame.current || e.source !== frame.current.contentWindow) return;
-      const { info: i, live: isLive, title: t } = now.current;
-      const version = i?.current ?? i?.versions.at(-1)?.n ?? null;
+      const { live: isLive, title: t } = now.current;
+      const version = active.info.current ?? active.info.versions.at(-1)?.n ?? null;
       switch (m.type) {
         case 'ready': {
           questions.current = readQuestions(m.decisions);
           const shown = t || (typeof m.title === 'string' && m.title ? m.title : null);
           setTitle(shown);
-          post({ type: 'theme', theme: theme() });
+          post(themeMessage());
+          if (!m.hasDiagrams) setSavable(active);
           if (isLive) {
             const input = pageInputs.find(agent.id, path);
             if (input?.notes.length) post({ type: 'notes', notes: input.notes });
@@ -228,9 +254,19 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
 
   // The app's theme follows into the page.
   useEffect(() => {
-    const observer = new MutationObserver(() => post({ type: 'theme', theme: theme() }));
+    const update = () => {
+      const m = themeMessage();
+      post(m);
+      probe.current?.contentWindow?.postMessage({ channel: CHANNEL, ...m }, '*');
+    };
+    const observer = new MutationObserver(update);
+    const scheme = matchMedia(darkScheme);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
+    scheme.addEventListener('change', update);
+    return () => {
+      observer.disconnect();
+      scheme.removeEventListener('change', update);
+    };
   }, []);
 
   // The input went out with a message: the page drops its notes (answers stay, as the page shows them).
@@ -264,10 +300,11 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
 
   /** The version shown, as a file of its own; the current one with the answers the page shows. */
   const save = () => {
+    if (!doc || savable !== doc || doc.reload !== reload) return;
     setSaveError('');
     const answers = live ? (pageInputs.find(agent.id, path)?.answers ?? []) : null;
     const file = info?.name ?? path.replace(/\\/g, '/').split('/').pop()!;
-    saveCopy(agent.id, path, state.version, answers, file).catch((err) => setSaveError(err instanceof Error ? err.message : String(err)));
+    saveCopy(agent.id, path, state.version, answers, doc.diagrams, file).catch((err) => setSaveError(err instanceof Error ? err.message : String(err)));
   };
 
   // The panel loads the document as srcdoc: the desktop app's browser blocks frames from another port. The pages
@@ -316,7 +353,7 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
             <OpenIcon size={15} />
           </a>
         )}
-        <button className="icon-button" title="Save as HTML: a standalone copy that opens without Centurion" aria-label="Save the page as HTML" disabled={doc === null || !!error} onClick={save}>
+        <button className="icon-button" title="Save as HTML: a standalone copy that opens without Centurion" aria-label="Save the page as HTML" disabled={!doc || savable !== doc || doc.reload !== reload || !!error} onClick={save}>
           <DownloadIcon size={15} />
         </button>
         <button className="icon-button page-close" title="Close the page" aria-label="Close the page" onClick={() => pagePanels.close(pane)}>
@@ -328,12 +365,12 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
       {error ? (
         <p className="page-note error">{error}</p>
       ) : doc !== null ? (
-        <iframe key={`${path}\n${state.version ?? ''}`} ref={frame} className="page-frame" srcDoc={doc} title={name} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
+        <iframe key={`${state.version ?? ''}\n${doc.reload}`} ref={frame} className="page-frame" srcDoc={doc.html} title={name} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       ) : (
         <p className="page-note">Loading…</p>
       )}
       {probeRequest && doc !== null && (
-        <iframe ref={probe} className="page-probe" style={{ width: NARROW }} srcDoc={doc} title="Layout check" aria-hidden="true" tabIndex={-1} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
+        <iframe key={probeRequest} ref={probe} className="page-probe" style={{ width: NARROW }} srcDoc={doc.html} title="Layout check" aria-hidden="true" tabIndex={-1} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       )}
     </aside>
   );

@@ -1,8 +1,8 @@
 import type { MermaidConfig } from 'mermaid';
 
 /** The app's Mermaid theme. Embed resolved token values so the SVG carries its own styles. */
-export function buildMermaidConfig(): MermaidConfig {
-  const css = getComputedStyle(document.documentElement);
+export function buildMermaidConfig(root = document.documentElement): MermaidConfig {
+  const css = getComputedStyle(root);
   const v = (name: string) => css.getPropertyValue(name).trim();
   const fontFamily = v('--font');
   const canvas = v('--canvas');

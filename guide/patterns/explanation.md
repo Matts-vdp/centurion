@@ -65,7 +65,7 @@ Use Steps inside `<c-visual>` for the mechanism, Code for the evidence and a `dl
 
 ### Visuals that fit
 
-Step through a request in one figure. Use Linked when a card and a line of code explain each other.
+Step through a short request in one figure. Use Linked when a card and a line of code explain each other. Put a sequence diagram, state machine or data model in `<pre class="mermaid">` when the relationships need their own layout.
 
 ```html
 <c-visual>

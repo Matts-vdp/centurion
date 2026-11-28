@@ -46,6 +46,8 @@ Rows as a grid with `span.c-state` for the state and `data-repo` on repo names; 
 
 ### Visuals that fit
 
+Use Mermaid in `<pre class="mermaid">` if the report needs to explain a branching dependency flow or state transitions. Use a component or small SVG to compare a few tracks in the same layout.
+
 **Tracks on a time axis, to scale**, when the round's story is its timing: each bar from the track's start to its end in the repo's hue, the state as a dot with a word on the right, and a gap before a bar for what it waited for.
 
 ```html

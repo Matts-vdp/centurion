@@ -68,7 +68,7 @@ Steps as an `ol`, risks in a `dl.c-risks`, open questions as Ask in `<c-visual>`
 
 ### Visuals that fit
 
-**Before and after in words** fit a `table.c-compare` (one row per property). **Before and after drawn, side by side,** in the same layout: new parts outlined in the accent, removed parts dashed.
+**Before and after in words** fit a `table.c-compare` (one row per property). For a small before-and-after drawing, use the same layout on both sides, with new parts outlined in the accent and removed parts dashed. Use a Mermaid flowchart in `<pre class="mermaid">` when a proposed workflow has loops or more than about eight nodes.
 
 ```html
 <figure class="ba">

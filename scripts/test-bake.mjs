@@ -37,6 +37,37 @@ function runKit(html) {
   return { document, window, kit: context.CenturionKit, clipboard };
 }
 
+test('Mermaid bakes both themes as static SVG and keeps undrawn or edited diagrams as source', async () => {
+  const flow = '<pre id="flow" class="mermaid">\nflowchart LR\nA[&quot;A &amp; B&quot;] --&gt; C\n</pre>';
+  const sequence = '<pre class=mermaid>sequenceDiagram\nA-&gt;&gt;B: Hi</pre>';
+  const source = page(`${flow}\n${sequence}\n${flow.replace('id="flow"', 'id="duplicate"')}`);
+  const panel = await bakePage(source, { hosted: true, drawDiagrams: true });
+  assert.equal(panel.diagramKeys.length, 3);
+  assert.equal(new Set(panel.diagramKeys).size, 3, 'duplicates have their own SVG IDs');
+  assert.match(bodyOf(panel.html), /<pre id="flow" class="mermaid" data-c-mermaid-key=/);
+
+  const plain = await bakePage(source);
+  assert.equal(plain.undrawnDiagrams, 3);
+  assert.ok(bodyOf(plain.html).includes(flow));
+  assert.ok(bodyOf(plain.html).includes(sequence));
+  assert.doesNotMatch(bodyOf(plain.html), /<svg|data-c-mermaid-key/);
+
+  const diagrams = new Map([[panel.diagramKeys[0], {
+    light: '<svg id="light-flow" viewBox="0 0 130 80"><text>Light</text></svg>',
+    dark: '<svg id="dark-flow" viewBox="0 0 130 80"><text>Dark</text></svg>',
+  }]]);
+  const copy = await bakePage(source, { diagrams });
+  assert.equal(copy.undrawnDiagrams, 2);
+  assert.deepEqual(copy.warnings, []);
+  assert.match(bodyOf(copy.html), /<div id="flow" class="mermaid" data-c-mermaid data-note>/);
+  assert.match(bodyOf(copy.html), /data-c-mermaid-light style="--natural:130px"><svg id="light-flow"/);
+  assert.match(bodyOf(copy.html), /data-c-mermaid-dark style="--natural:130px"><svg id="dark-flow"/);
+  assert.match(copy.html, /@media \(prefers-color-scheme: dark\)\s*\{\s*\.c-mermaid-viewport\[data-c-mermaid-light\] \{ display: none; \}/);
+  assert.ok(bodyOf(copy.html).includes(sequence));
+  assert.doesNotMatch(copy.html, /CenturionBridge|centurion-page/);
+  assert.equal((await bakePage(source.replaceAll('A &amp; B', 'A &amp; D'), { diagrams })).undrawnDiagrams, 3);
+});
+
 test('inlines the kit with fonts as data URIs and leaves the bridge out', async () => {
   const head = `<meta name="c-root" content="../..">
 <link rel="stylesheet" href="../../kit/page.css">

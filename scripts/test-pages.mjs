@@ -119,6 +119,31 @@ test('warnings carry source lines', async () => {
   assert.equal(issue.line, html.split('\n').findIndex((l) => l.includes('<c-card>')) + 1);
 });
 
+test('pagecheck names unknown Mermaid headers at their pre and skips non-diagram examples', async () => {
+  const html = page(`<!-- <pre class="mermaid">example</pre> -->
+<script>const example = '<pre class="mermaid">example</pre>';</script>
+<template><pre class="mermaid">example</pre></template>
+<pre class="mermaid-sample">ordinary code</pre>
+<pre title='class="mermaid"'>ordinary code</pre>
+<pre class="sample mermaid">
+%% A comment
+flowchart LR
+A --&gt; B
+</pre>
+<pre class=mermaid>
+---
+title: Reply
+---
+sequenceDiagram
+A-&gt;&gt;B: Hello
+</pre>
+<pre class='mermaid'>flowchartish LR</pre>`);
+  const issues = await checkPage(html);
+  assert.equal(issues.length, 1, JSON.stringify(issues));
+  assert.equal(issues[0].line, html.split('\n').findIndex((line) => line.includes('flowchartish')) + 1);
+  assert.match(issues[0].message, /known Mermaid diagram type/);
+});
+
 test('visual checks point at page source lines and check references in order across roots', async () => {
   const html = page(`<!-- <c-visual><Bogus /></c-visual> -->
 <c-visual title="A > B">
@@ -247,7 +272,7 @@ test('the export route downloads the version shown, with the reported answers on
   const file = path.join(dir, '.centurion', 'pages', 'plan é.html');
   writeFileSync(file, decision('first draft'));
   await recordVersion(file);
-  writeFileSync(file, decision('second draft'));
+  writeFileSync(file, decision('second draft').replace('</body>', '<pre class="mermaid">flowchart LR\nA --&gt; B</pre></body>'));
   await recordVersion(file);
 
   const pages = new PageHost();
@@ -275,6 +300,21 @@ test('the export route downloads the version shown, with the reported answers on
     assert.match(html, /<script type="application\/json" data-c-code>/);
     assert.doesNotMatch(html, /CenturionBridge|centurion-page|data-c-line="/, 'the standalone copy, not the hosted one');
     assert.equal(savedAnswers(html), null);
+
+    const info = await (await fetch(`${base}?${query}`, { headers: auth })).json();
+    const tab = `http://127.0.0.1:${info.port}/p/${info.key}`;
+    assert.match(await (await fetch(tab)).text(), /<pre[^>]*class="mermaid">flowchart/);
+    const document = await (await fetch(`${base}/document?${query}`, { headers: auth })).json();
+    assert.equal(document.diagramKeys.length, 1);
+    const key = document.diagramKeys[0];
+    const pair = { key, light: '<svg id="cached-light"></svg>', dark: '<svg id="cached-dark"></svg>' };
+    const reportDiagram = (diagram) => fetch(`${base}/diagrams?${query}`, { method: 'POST', headers: auth, body: JSON.stringify(diagram) });
+    assert.equal((await reportDiagram({ ...pair, dark: '<script></script>' })).status, 400);
+    assert.deepEqual(await (await reportDiagram(pair)).json(), { kept: true });
+    assert.match(await (await fetch(tab)).text(), /data-c-mermaid-dark[^>]*><svg id="cached-dark"/);
+    assert.match(await (await get()).text(), /data-c-mermaid-light[^>]*><svg id="cached-light"/);
+    assert.match(await (await get('&version=2')).text(), /cached-light/, 'a kept version can use the same source rendering');
+    assert.doesNotMatch(await (await get('&version=1')).text(), /cached-light/);
 
     assert.deepEqual(await (await report([{ ...picked, extra: 'dropped' }])).json(), { kept: 1 });
     assert.deepEqual(savedAnswers(await (await get()).text()), [picked]);
@@ -378,4 +418,10 @@ test('export_page writes only .html files inside the roots, outside .centurion/p
   const warned = await run('docs/broken.html', false, '.centurion/pages/broken.html');
   assert.equal(warned.failed, false);
   assert.match(warned.text, /Warnings[\s\S]*src\/none\.ts/);
+
+  writeFileSync(path.join(pagesDir, 'diagram.html'), page('<pre class="mermaid">flowchart LR\nA --&gt; B</pre>'));
+  const undrawn = await run('docs/diagram.html', false, '.centurion/pages/diagram.html');
+  assert.equal(undrawn.failed, false);
+  assert.match(undrawn.text, /1 diagram remains as source/);
+  assert.match(readFileSync(path.join(own, 'docs', 'diagram.html'), 'utf8'), /<pre class="mermaid">flowchart/);
 });

@@ -30,7 +30,7 @@ const PAGE_DESCRIPTION = `Opens an HTML page you wrote in a panel beside the cha
 
 const GUIDE_DESCRIPTION = `Returns the guide for explaining with visuals and pages: the writing rules and the components reference (the visual markup), plus what you ask for. Call it before your first visual or page in a conversation, and again for a pattern or a page. The shared parts come only on the first call in a conversation; pass full: true when you no longer have them.`;
 
-const EXPORT_DESCRIPTION = `Writes a standalone copy of a page to keep or share, such as a plan to commit in docs/: one HTML file that opens in any browser without Centurion (the kit inlined, Code excerpts baked as the lines are now). The answers the user has given on the page go along as current choices a reader can still change; notes and earlier versions stay out. The copy is generated: to change it, edit the page and export again.`;
+const EXPORT_DESCRIPTION = `Writes a standalone copy of a page to keep or share, such as a plan to commit in docs/: one HTML file that opens in any browser without Centurion. The kit, Code excerpts, rendered Mermaid diagrams and the user's editable answers go into the copy. Open the page in the panel to draw its Mermaid diagrams before exporting. To change the copy, edit the page and export again.`;
 
 /** `show_page`, `visual_guide` and `export_page` (the `display` server's tools). Links are checked against that agent's experts and folders. */
 export function displayTools(manager: Manager, agentId: string) {
@@ -127,7 +127,7 @@ async function writeCopy(manager: Manager, agentId: string, given: string, to: s
       if (!overwrite) return text(exists, true);
     }
     const answers = manager.pages.answersFor(file);
-    const { html, warnings } = await exportPage(file, roots, answers);
+    const { html, warnings, undrawnDiagrams } = await exportPage(file, roots, answers, manager.pages.diagramsFor(file));
     await mkdir(path.dirname(target.file), { recursive: true });
     await writeFile(target.file, html, { flag: overwrite ? 'w' : 'wx' });
     const parts = [
@@ -137,6 +137,7 @@ async function writeCopy(manager: Manager, agentId: string, given: string, to: s
         : "Exported without answers: Centurion knows none for this page. It learns them from a page panel that shows the page, and forgets them when it restarts. If the user has answered, they can open the page and use Save as HTML, or open it so you can export again.",
     ];
     if (warnings.length) parts.push(`Warnings (the copy shows an error line in their place):\n${warnings.map((w) => `- ${w}`).join('\n')}`);
+    if (undrawnDiagrams) parts.push(`Mermaid: ${undrawnDiagrams} ${undrawnDiagrams === 1 ? 'diagram remains' : 'diagrams remain'} as source. Open the page in the panel to render them or see the drawing errors before exporting again.`);
     return text(parts.join('\n\n'));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') return text(exists, true);
