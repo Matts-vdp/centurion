@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { commands, type AgentRecord, type CommandOption, type ImageData, type QueuedMessage } from './api';
 import { useNow } from './hooks';
-import { AttachImageIcon, CloseIcon, MicIcon, SendIcon } from './icons';
+import { AttachImageIcon, ChatIcon, CloseIcon, MicIcon, SendIcon } from './icons';
 import { createDictation, dictationSupported } from './dictation';
 import { agentState, deliverable, isHeld } from './status';
 import { composerFill, lastSeen, pendingFor, transcriptPin, useManager } from './store';
@@ -10,7 +10,7 @@ import { continueList, indentList } from './listInput';
 import { btwQuestion, sideChats } from './sideChatStore';
 import { baseName, dirName, filterPaths, filesApi, type Root } from './fileStore';
 import { promptHistory, type Recalled } from './promptHistory';
-import { chipLabel, formatPageInput, pageInputs, pageLinks, pageName, usePageChips, useVisualChips, type PageInput } from './pageStore';
+import { formatPageInput, pageCountLabel, pageCounts, pageInputs, pageLinks, pageName, plural, usePageChips, useVisualChips, type PageInput } from './pageStore';
 import { clearQuestionDrafts, sendAnswerChips, useAnswerChips, useAnswerSends, type AnswerChip } from './questionDrafts';
 
 type Props = {
@@ -209,18 +209,6 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     box.current?.focus();
   };
 
-  // Send answers leaves the typed draft in the box.
-  const sendAnswers = async () => {
-    if ((!pages.length && !answers.length) || sending || answersBusy) return;
-    setSending(true);
-    transcriptPin.set({ agentId: agent.id, at: Date.now() });
-    await run(() => sendAnswerChips(answers, async () => {
-      await commands.send(agent.id, pages.map((p) => formatPageInput(p, agent.cwd)).join('\n\n'), [], answers.map((chip) => chip.payload));
-      for (const p of pages) pageInputs.clear(agent.id, p.path);
-    }));
-    setSending(false);
-  };
-
   return (
     <div className="composer-dock">
       <div className="composer-column">
@@ -249,7 +237,6 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
           {agent.notificationsPaused && <Paused agent={agent} run={run} />}
           {deliverable(agent).length > 0 && <Queue agent={agent} run={run} />}
           <div className="composer-body">
-            {(pages.length > 0 || answers.length > 0 || topics.length > 0) && <ComposerChips pages={pages} answers={answers} topics={topics} agentId={agent.id} sending={sending || answersBusy} onSend={() => void sendAnswers()} />}
             {images.list.length > 0 && (
               <div className="attachments" aria-label="Images to send">
                 {images.list.map((a) => (
@@ -367,6 +354,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
                 </button>
               )}
               {images.input}
+              {(pages.length > 0 || answers.length > 0 || topics.length > 0) && <ContextSummary pages={pages} answers={answers} topics={topics} agentId={agent.id} />}
               <span className={`composer-hint${images.error || dictating.error ? ' error' : ''}`}>
                 {images.error ||
                   dictating.error ||
@@ -376,7 +364,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
                     ? `Earlier prompt${recalledFrom ? ` to ${recalledFrom}` : ''} · ${history.index + 1} of ${history.list.length} · ↑ older, ↓ newer`
                     : running
                       ? 'Enter queues it for after this turn'
-                      : answers.length ? 'Enter sends your message and the selected answers' : decision?.hint)}
+                      : decision?.hint)}
               </span>
               {running && (
                 <button className="round-button stop" aria-label="Interrupt the turn (Esc). The queue stays." title="Interrupt the turn (Esc). The queue stays." onClick={onInterrupt}>
@@ -420,42 +408,93 @@ function scrollToQuestionSet(button: HTMLButtonElement, { setId, answers }: Answ
   target?.scrollIntoView({ block: 'nearest' });
 }
 
-function ComposerChips({ pages, answers, topics, agentId, sending, onSend }: { pages: PageInput[]; answers: AnswerChip[]; topics: string[]; agentId: string; sending: boolean; onSend: () => void }) {
+/** One chip in the footer for everything the next message carries; a click lists it, with a way to find or drop each part. */
+function ContextSummary({ pages, answers, topics, agentId }: { pages: PageInput[]; answers: AnswerChip[]; topics: string[]; agentId: string }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const items = pages.length + answers.length + topics.length;
+  useEffect(() => {
+    if (items === 0) setOpen(false);
+  }, [items]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    // Capture phase, so Esc closes the list before it can interrupt the turn.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+
+  const answerCount = answers.reduce((n, chip) => n + chip.payload.answers.length, 0) + pages.reduce((n, p) => n + pageCounts(p).answers, 0);
+  const noteCount = answers.reduce((n, chip) => n + chip.payload.corrections.length, 0) + pages.reduce((n, p) => n + p.notes.length, 0);
+  const label = [answerCount > 0 && plural(answerCount, 'answer'), noteCount > 0 && plural(noteCount, 'note'), topics.length > 0 && plural(topics.length, 'topic')].filter(Boolean).join(' · ');
+
+  const clearAll = () => {
+    for (const chip of answers) clearQuestionDrafts(chip.payload.setId);
+    for (const p of pages) pageInputs.clear(agentId, p.path);
+    if (topics.length) pageInputs.removeTopics(agentId, topics);
+  };
+
   return (
-    <div className="page-chips" aria-label="Composer context">
-      {topics.map((title) => (
-        <span key={`about:${title}`} className="page-chip">
-          <span className="page-chip-open visual-topic-label" title={title}>about: {title}</span>
-          <button type="button" className="icon-button" aria-label={`Remove about: ${title}`} onClick={() => pageInputs.removeTopics(agentId, [title])}>
-            <CloseIcon size={12} />
-          </button>
-        </span>
-      ))}
-      {pages.map((c) => (
-        <span key={`page:${c.path}`} className="page-chip">
-          <button className="page-chip-open" title={`Open ${c.path}\nEnter sends these with your message`} onClick={() => pageLinks.open({ agentId, path: c.path, title: c.title })}>
-            {chipLabel(c)}
-          </button>
-          <button className="icon-button" aria-label={`Remove the notes and answers of ${pageName(c)}`} title="Leave these out" onClick={() => pageInputs.clear(agentId, c.path)}>
-            <CloseIcon size={12} />
-          </button>
-        </span>
-      ))}
-      {answers.map((chip) => (
-        <span key={`answers:${chip.payload.setId}`} className="page-chip">
-          <button type="button" className="page-chip-open answer-chip-open" title={`Find ${chip.title} in the transcript`} onClick={(e) => scrollToQuestionSet(e.currentTarget, chip.payload)}>
-            <span className="answer-chip-title">{chip.title}</span>
-            <span>· {answerChipCounts(chip)}</span>
-          </button>
-          <button type="button" className="icon-button" aria-label={`Remove answers to ${chip.title}`} title="Clear these drafts" onClick={() => clearQuestionDrafts(chip.payload.setId)}>
-            <CloseIcon size={12} />
-          </button>
-        </span>
-      ))}
-      {(pages.length > 0 || answers.length > 0) && <button className="button send-answers" disabled={sending} title="Send the notes and answers on their own" onClick={onSend}>
-        Send answers
-      </button>}
-    </div>
+    <span className="context-chip" ref={root}>
+      <button type="button" className="context-open" aria-expanded={open} aria-haspopup="true" title="Enter sends these with your message" onClick={() => setOpen(!open)}>
+        <ChatIcon size={12} />
+        <span>{label}</span>
+      </button>
+      <button type="button" className="icon-button" aria-label="Leave out all notes and answers" title="Leave these out" onClick={clearAll}>
+        <CloseIcon size={12} />
+      </button>
+      {open && (
+        <div className="context-pop" role="group" aria-label="Sent with your next message">
+          {answers.map((chip) => (
+            <div key={`answers:${chip.payload.setId}`} className="context-row">
+              <div className="context-text">
+                <b>{chip.title}</b>
+                <small>{answerChipCounts(chip)}</small>
+              </div>
+              <button type="button" className="context-act" onClick={(e) => { scrollToQuestionSet(e.currentTarget, chip.payload); setOpen(false); }}>Show</button>
+              <button type="button" className="icon-button" aria-label={`Remove answers to ${chip.title}`} title="Clear these drafts" onClick={() => clearQuestionDrafts(chip.payload.setId)}>
+                <CloseIcon size={12} />
+              </button>
+            </div>
+          ))}
+          {pages.map((p) => (
+            <div key={`page:${p.path}`} className="context-row">
+              <div className="context-text">
+                <b>{pageName(p)}</b>
+                <small>{pageCountLabel(p)}</small>
+              </div>
+              <button type="button" className="context-act" title={`Open ${p.path}`} onClick={() => { pageLinks.open({ agentId, path: p.path, title: p.title }); setOpen(false); }}>Open</button>
+              <button type="button" className="icon-button" aria-label={`Remove the notes and answers of ${pageName(p)}`} title="Leave these out" onClick={() => pageInputs.clear(agentId, p.path)}>
+                <CloseIcon size={12} />
+              </button>
+            </div>
+          ))}
+          {topics.map((title) => (
+            <div key={`about:${title}`} className="context-row">
+              <div className="context-text">
+                <b>{title}</b>
+                <small>Topic from a reply</small>
+              </div>
+              <button type="button" className="icon-button" aria-label={`Remove about: ${title}`} onClick={() => pageInputs.removeTopics(agentId, [title])}>
+                <CloseIcon size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </span>
   );
 }
 

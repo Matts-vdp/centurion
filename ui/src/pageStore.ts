@@ -246,23 +246,22 @@ export function useVisualChips(agentId: string): string[] {
   return useSyncExternalStore(pageInputs.subscribe, () => pageInputs.getTopics(agentId));
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function pageName(input: Pick<PageInput, 'title' | 'path'>): string {
   return input.title?.trim() || input.path.replace(/\\/g, '/').split('/').pop() || input.path;
 }
 
-/** "Auth options · 2 notes · 1 answer" */
-export function chipLabel(input: PageInput): string {
-  const parts = [pageName(input)];
-  if (input.notes.length) parts.push(plural(input.notes.length, 'note'));
+/** What a page waits to send: its notes, its answers that changed, and the questions still open. */
+export function pageCounts(input: PageInput): { notes: number; answers: number; open: number } {
   const answers = pendingAnswers(input).length;
-  if (answers) {
-    parts.push(plural(answers, 'answer'));
-    const open = openQuestions(input).length;
-    if (open) parts.push(`${open} open`);
-  }
-  return parts.join(' · ');
+  return { notes: input.notes.length, answers, open: answers ? openQuestions(input).length : 0 };
+}
+
+/** "2 notes · 1 answer · 3 open" */
+export function pageCountLabel(input: PageInput): string {
+  const { notes, answers, open } = pageCounts(input);
+  return [notes > 0 && plural(notes, 'note'), answers > 0 && plural(answers, 'answer'), open > 0 && `${open} open`].filter(Boolean).join(' · ');
 }
 
 function quoteText(s: string): string {
