@@ -357,7 +357,7 @@ export const routes: Route[] = [
   {
     method: 'GET',
     path: '/api/agents/:id/page/document',
-    summary: "The page as the panel shows it: one self-contained document (the kit and bridge inlined, <c-code> baked, data-c-line marks, a CSP meta tag). Load it as the srcdoc of a frame sandboxed with `allow-scripts allow-forms`",
+    summary: "The page as the panel shows it: one self-contained document (the kit and bridge inlined, the visuals' code and images baked, data-c-line marks, a CSP meta tag). Load it as the srcdoc of a frame sandboxed with `allow-scripts allow-forms`",
     query: '`path`, `version?` (as `GET .../page`)',
     result: '`{ html, warnings, diagramKeys }`: the bridge may request a rendering for these diagram keys',
     handler: async (ctx) => {

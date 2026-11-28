@@ -8,7 +8,7 @@ import { resolveInside } from './confine.js';
 import { IMAGE_EXTENSIONS } from './files.js';
 import { packageRoot } from './paths.js';
 import { mapPageDiagrams, type PageDiagram } from './pagemermaid.js';
-import { blankVisuals, mapPageVisuals, pageVisualSource, wrapVisuals } from './pagevisual.js';
+import { mapPageVisuals, pageVisualSource, wrapVisuals } from './pagevisual.js';
 export { wrapVisuals } from './pagevisual.js';
 import { parseVisual, walkVisual } from './visual.js';
 import { findFile } from './visualcheck.js';
@@ -17,9 +17,9 @@ import { codeHtml, visualCodeKey } from './visualrender.js';
 /**
  * The standalone copy of a page (docs/pages-research.md 5.4): one HTML file that opens in any browser without
  * Centurion, the repo or the network. The kit's stylesheet (with its fonts as data URIs) and kit.js are inlined,
- * <c-code> excerpts are baked to the lines as they are now, syntax highlighted like pasted
- * <pre><code class="language-…"> blocks, and the bridge and the highlighter are left out. A page with <c-visual>
- * elements also gets the visual renderer (kit/visual.js), and their Code elements their highlighted lines.
+ * pasted <pre><code class="language-…"> blocks are syntax highlighted, and the bridge and the highlighter are left
+ * out. A page with <c-visual> elements also gets the visual renderer (kit/visual.js); their Code elements get their
+ * highlighted lines, from the files as they are now, and their images are embedded.
  */
 
 /**
@@ -29,11 +29,11 @@ import { codeHtml, visualCodeKey } from './visualrender.js';
 export const kitDir = path.join(packageRoot, 'kit');
 
 export interface BakeOptions {
-  /** The folder <c-code file="…"> paths are relative to; they must resolve inside it. */
+  /** The folder Code and Image paths in <c-visual> are relative to; they must resolve inside it. */
   root?: string;
   /** The agent's roots for served and exported pages, searched in order. */
   roots?: string[];
-  /** Reads a <c-code> file instead of reading it inside `root`. */
+  /** Reads a Code element's file instead of reading it inside `root`. */
   readFile?: (file: string) => Promise<string>;
   /** Another kit folder (tests). */
   kitDir?: string;
@@ -72,14 +72,7 @@ export interface BakeResult {
   diagramKeys: string[];
 }
 
-interface CodeSpec {
-  lines?: string | null;
-  mark?: string | null;
-  links?: string | null;
-}
-
 interface KitHelpers {
-  codeMarkup(file: string, text: string, spec: CodeSpec): string;
   highlight(text: string, lang: string): string | null;
   highlightCode(text: string, hint: { lang?: string; file?: string }): string | null;
 }
@@ -193,32 +186,6 @@ export async function bakePage(html: string, options: BakeOptions = {}): Promise
     });
 
   let out = mapPageVisuals(wrapVisuals(html), ({ open, body, close }) => open + body + close, stripKit);
-
-  // <c-code> to static lines. Excerpts are leaves, so a non-greedy match to the closing tag is enough.
-  const codes = [...blankVisuals(out).matchAll(/<c-code\b([^>]*)>([\s\S]*?)<\/c-code\s*>/gi)];
-  const baked = await Promise.all(
-    codes.map(async (m, index) => {
-      const attrs = parseAttrs(m[1]);
-      if ('data-baked' in attrs) return out.slice(m.index, m.index + m[0].length);
-      const file = attrs.file ?? '';
-      const spec: CodeSpec = { lines: attrs.lines, mark: attrs.mark, links: attrs.links };
-      let inner: string;
-      try {
-        if (!file) throw new Error('no file attribute');
-        inner = kit.helpers.codeMarkup(file, await read(file), spec);
-      } catch (err) {
-        const why = err instanceof Error ? err.message : String(err);
-        problems[index] = `<c-code file="${file}">: ${why}`;
-        inner =
-          `<div class="c-code-head" data-kit><code>${escapeHtml(file)}</code></div>` +
-          `<div class="c-code-note" data-kit data-error>Could not read ${escapeHtml(file)}</div>`;
-      }
-      return `<c-code${m[1].replace(/\s*\/?\s*$/, '')} data-baked>${inner}</c-code>`;
-    }),
-  );
-  for (const [i, m] of [...codes.entries()].reverse()) {
-    out = out.slice(0, m.index) + baked[i] + out.slice(m.index + m[0].length);
-  }
 
   // Pasted code with a language and plain text only (highlighted code has tags, so baking twice changes nothing).
   const highlightPasted = (html: string) => html.replace(/(<pre\b[^>]*>\s*<code\b([^>]*)>)([^<]*)(<\/code\s*>)/gi, (whole, open: string, attrs: string, text: string, close: string) => {
@@ -361,8 +328,4 @@ function decodeEntities(s: string): string {
     .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' })[e] ?? _);
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
 }

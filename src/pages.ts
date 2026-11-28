@@ -11,8 +11,9 @@ import { mapPageDiagrams, type PageDiagram } from './pagemermaid.js';
  * Pages (docs/pages-research.md 5): HTML files an agent writes and opens beside the chat with `show_page`.
  * - Versions: `show_page` keeps every shown version as `.versions/<name>.v<n>.html` next to the page.
  * - Serving: a second origin (another port on 127.0.0.1). A capability key per page and version grants reading
- *   only that page, never the API. Each response is one self-contained document: the kit is inlined, <c-code> is
- *   baked from the agent's folder, and elements carry `data-c-line` source lines. The file on disk stays as written.
+ *   only that page, never the API. Each response is one self-contained document: the kit is inlined, the Code and
+ *   images of <c-visual> are baked from the agent's folder, and elements carry `data-c-line` source lines. The file
+ *   on disk stays as written.
  * - Layout checks: after `show_page`, the tool waits briefly for an open panel to render the page and report what
  *   it measured.
  * - Export: a standalone copy of a page (`exportPage`), downloaded from the panel or written by `export_page`, with
@@ -40,7 +41,7 @@ export const NARROW_PAGE_WIDTH = 520;
 /** The `page` event: an agent showed a page; open panels showing that agent open it, and one answers `request`. */
 export type PageShown = { agentId: string; path: string; title: string | null; version: number; request: string };
 
-/** A file and the folders its <c-code> excerpts may read from (the agent's roots, its own folder first). */
+/** A file and the folders its Code and images may be read from (the agent's roots, its own folder first). */
 type Grant = { file: string; roots: string[]; page: string };
 
 export function versionsDir(file: string): string {
@@ -153,7 +154,7 @@ const CSP = [
   'sandbox allow-scripts allow-forms',
 ].join('; ');
 
-/** The page as the panel shows it: line marks, then the kit inlined and <c-code> baked from the agent's roots. */
+/** The page as the panel shows it: line marks, then the kit inlined and its visuals baked from the agent's roots. */
 export async function servePage(file: string, roots: string[], options: { drawDiagrams?: boolean; diagrams?: ReadonlyMap<string, PageDiagram> } = {}): Promise<{ html: string; warnings: string[]; diagramKeys: string[] }> {
   const size = (await stat(file)).size;
   if (size > MAX_PAGE_BYTES) throw new FileError(413, `The page is larger than ${MAX_PAGE_BYTES / 1024} KB`);
