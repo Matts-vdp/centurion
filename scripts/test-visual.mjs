@@ -10,6 +10,7 @@ const { checkReplyVisuals } = await import('../src/display.ts');
 const { MAX_HTML_BLOCK_BYTES } = await import('../src/pagecheck-text.ts');
 const { Manager } = await import('../src/manager.ts');
 const { managerTools } = await import('../src/tools.ts');
+const { routes } = await import('../src/server.ts');
 
 const strict = (m) => parseVisual(m).errors.map((e) => e.message);
 const lenient = (m) => parseVisual(m, { lenient: true });
@@ -317,4 +318,57 @@ test('a successful turn opens one persisted question set from its checked reply 
   const { questionSets } = JSON.parse(readFileSync(stateFile, 'utf8'));
   assert.equal(questionSets[0].promptUuid, '3ac1b995-700c-4c85-97f2-54ec80276da1');
   assert.deepEqual(questionSets[0].questions[0].answer.choices, ['lint', 'types']);
+});
+
+test('the messages route validates all sets before queuing one message and keeps partial sets open', () => {
+  const stateFile = path.join(dir, 'composer-question-state.json');
+  const manager = new Manager({ stateFile, orchestratorFolder: dir, schedules: false, idleMinutes: 0 });
+  try {
+    const chat = manager.createOrchestrator({ name: 'Composer' });
+    const other = manager.createOrchestrator({ name: 'Other' });
+    manager.runtimes.get(chat.id).pump = () => {};
+    const send = (body) => routes.find((route) => route.method === 'POST' && route.path === '/api/agents/:id/messages')
+      .handler({ manager, params: { id: chat.id }, body });
+    const choice = { id: 'pick', question: 'A or B?', options: [{ label: 'A' }, { label: 'B' }] };
+    const followUp = { id: 'why', question: 'Why?' };
+    const partial = manager.askUser(chat.id, { title: 'Partial', questions: [choice, followUp] });
+    const complete = manager.askUser(chat.id, {
+      title: 'Complete', questions: [choice], resolved: [{ id: 'old', question: 'When?', answer: 'Tomorrow' }],
+    });
+    const aside = manager.askUser(chat.id, { title: 'Aside', questions: [choice] });
+    const foreign = manager.askUser(other.id, { title: 'Foreign', questions: [choice] });
+    const first = { setId: partial.id, answers: [{ questionId: 'pick', choices: ['A'] }] };
+    const second = (answers) => ({ setId: complete.id, answers });
+    for (const [input, error] of [
+      [second([{ questionId: 'missing', text: 'Yes' }]), /Unknown question/],
+      [second([{ questionId: 'pick', text: ' ' }]), /is empty/],
+      [second([{ questionId: 'pick', choices: ['A', 'B'] }]), /takes one choice/],
+      [{ ...first, setId: foreign.id }, /belongs to another agent/],
+      [first, /Duplicate question set/],
+    ]) {
+      assert.throws(() => send({ text: 'Hello', answers: [first, input] }), error);
+      assert.equal(chat.queue.length, 0);
+      assert.equal(partial.questions[0].answer, undefined);
+      assert.equal(aside.status, 'open');
+    }
+
+    const context = 'Hello\n\nabout: Option A\n\n[Page example.html]';
+    const message = send({ text: context, answers: [first, {
+      ...second([{ questionId: 'pick', choices: ['B'] }]), corrections: [{ questionId: 'old', text: 'Today' }],
+    }] });
+    assert.deepEqual(chat.queue, [message]);
+    assert.ok(message.text.startsWith(`${context}\n\nAnswers to "Partial"`));
+    assert.match(message.text, /Answers to "Complete"[\s\S]*Correction: Today/);
+    assert.deepEqual([partial.status, complete.status, aside.status, foreign.status], ['open', 'answered', 'chat', 'open']);
+    assert.equal(complete.resolved[0].correction.text, 'Today');
+
+    const change = send({ text: '', answers: [{ setId: partial.id, answers: [{ questionId: 'pick', choices: ['B'] }] }] });
+    assert.equal(chat.queue.length, 2);
+    assert.match(change.text, /^Answers to "Partial"[\s\S]*pick \(changed\)/);
+    assert.equal(partial.status, 'open');
+    assert.equal(send({ text: 'Plain message' }).text, 'Plain message');
+    assert.equal(partial.status, 'chat');
+  } finally {
+    manager.shutdown();
+  }
 });

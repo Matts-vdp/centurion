@@ -103,6 +103,7 @@ export function inlineQuestions(asks: VisualAsk[]): AskInput {
 
 export type AnswerInput = { questionId: string; choices?: string[]; text?: string };
 export type CorrectionInput = { questionId: string; text: string };
+export type QuestionSetAnswers = { setId: string; answers: AnswerInput[]; corrections?: CorrectionInput[] };
 
 /** Store the answers and corrections; returns the message for the orchestrator. */
 export function applyAnswers(set: QuestionSet, answers: AnswerInput[], corrections: CorrectionInput[]): string {

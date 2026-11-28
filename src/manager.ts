@@ -32,6 +32,7 @@ import {
   type AskInput,
   type CorrectionInput,
   type ProposeInput,
+  type QuestionSetAnswers,
 } from './decisions.js';
 import { KeepWarm, active as keepWarmActive } from './keepwarm.js';
 import { Scheduler } from './schedule.js';
@@ -585,6 +586,23 @@ export class Manager extends EventEmitter<ManagerEvents> {
     return message;
   }
 
+  /** Send the composer's text and attachments with any question sets as one user message. */
+  sendUserMessage(id: string, text: string, notify: boolean, images: ImageData[], answers: QuestionSetAnswers[]): QueuedMessage {
+    const answeredIds = answers.map((answer) => answer.setId);
+    checkUniqueIds(answeredIds, 'question set');
+    const prepared = answers.map(({ setId, answers, corrections = [] }) => {
+      const set = this.questionSet(setId);
+      if (set.orchestratorId !== id) throw new Error(`Question set ${setId} belongs to another agent`);
+      return this.prepareAnswers(set, answers, corrections);
+    });
+    const body = prepared.length ? [text, ...prepared.map((answer) => answer.text)].filter((part) => part.trim()).join('\n\n') : text;
+    const message = this.sendMessage(id, body, 'user', notify, {}, images);
+    for (const { set, updated } of prepared) Object.assign(set, updated);
+    this.setAsideQuestions(id, new Set(answeredIds));
+    for (const { set } of prepared) this.questionsChanged(set);
+    return message;
+  }
+
   /** Keep a queued message's images as files until it is delivered (the state file only names them). */
   private saveImages(agentId: string, messageId: string, images: ImageData[]): QueuedImage[] {
     mkdirSync(path.join(this.uploadsDir, agentId), { recursive: true });
@@ -1131,22 +1149,29 @@ export class Manager extends EventEmitter<ManagerEvents> {
   /** Send: only the answers and corrections, as one message to the orchestrator. */
   answerQuestions(setId: string, answers: AnswerInput[], corrections: CorrectionInput[]): QuestionSet {
     const set = this.questionSet(setId);
-    if (set.status === 'dropped') throw new Error('This question set was rewound away');
-    if (answers.length === 0 && corrections.length === 0) throw new Error('Nothing to send');
-    const text = applyAnswers(set, answers, corrections);
+    const { updated, text } = this.prepareAnswers(set, answers, corrections);
     this.sendMessage(set.orchestratorId, text, 'user', false);
+    Object.assign(set, updated);
     this.questionsChanged(set);
     return set;
+  }
+
+  private prepareAnswers(set: QuestionSet, answers: AnswerInput[], corrections: CorrectionInput[]) {
+    if (set.status === 'dropped') throw new Error('This question set was rewound away');
+    if (answers.length === 0 && corrections.length === 0) throw new Error('Nothing to send');
+    const updated = structuredClone(set);
+    const text = applyAnswers(updated, answers, corrections);
+    return { set, updated, text };
   }
 
   /**
    * The user wrote in the chat instead of answering: the chat's open question sets stop waiting
    * (the UI folds them; they can still be answered).
    */
-  setAsideQuestions(orchestratorId: string): void {
+  setAsideQuestions(orchestratorId: string, answeredIds: ReadonlySet<string> = new Set()): void {
     const now = new Date().toISOString();
     for (const set of this.questionSets) {
-      if (set.orchestratorId !== orchestratorId || set.status !== 'open') continue;
+      if (set.orchestratorId !== orchestratorId || set.status !== 'open' || answeredIds.has(set.id)) continue;
       set.status = 'chat';
       set.updatedAt = now;
       this.questionsChanged(set);

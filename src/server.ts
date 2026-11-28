@@ -18,6 +18,7 @@ import { currentVersion, exportPage, listVersions, servePage, versionFile, type 
 import { isPageDiagramKey } from './pagemermaid.js';
 import { EFFORT_LEVELS, IMAGE_TYPES, type EffortLevel, type ImageData, type PermissionDecision } from './types.js';
 import { preview } from './cron.js';
+import type { AnswerInput, CorrectionInput } from './decisions.js';
 
 const MAX_BODY = 1024 * 1024;
 /** Messages can carry images: up to MAX_IMAGES of at most 5 MB of base64 each (the API's limit). */
@@ -288,18 +289,7 @@ export const routes: Route[] = [
     summary: 'Answers a question set',
     body: '`{ answers: [{ questionId, choices?, text? }], corrections?: [{ questionId, text }] }`',
     result: 'The question set',
-    handler: ({ manager, params, body }) => {
-      const answers = list(body.answers, 'answers').map((a) => ({
-        questionId: str(a.questionId, 'questionId'),
-        choices: a.choices === undefined ? [] : strings(a.choices, 'choices'),
-        text: typeof a.text === 'string' ? a.text : '',
-      }));
-      const corrections = list(body.corrections ?? [], 'corrections').map((c) => ({
-        questionId: str(c.questionId, 'questionId'),
-        text: str(c.text, 'text'),
-      }));
-      return manager.answerQuestions(params.id, answers, corrections);
-    },
+    handler: ({ manager, params, body }) => manager.answerQuestions(params.id, answersOf(body.answers), correctionsOf(body.corrections)),
   },
   {
     method: 'GET',
@@ -778,17 +768,21 @@ export const routes: Route[] = [
   {
     method: 'POST',
     path: '/api/agents/:id/messages',
-    summary: "Queues a message from the user and sets the agent's open question sets aside (status `chat`)",
+    summary: "Queues one user message with any submitted question-set answers. Open sets without submitted answers are set aside (status `chat`)",
     body:
-      "`{ text, images?, notify? }`. `images`: up to 10 of `{ mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp', data }` (base64, at most 5 MB each); `text` may be empty when there are images",
+      "`{ text, images?, notify?, answers?: [{ setId, answers: [{ questionId, choices?, text? }], corrections?: [{ questionId, text }] }] }`. " +
+      "`images`: up to 10 of `{ mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp', data }` (base64, at most 5 MB each). `text` may be empty when there are images or submitted answers.",
     result: 'The queued message',
     maxBody: MAX_MESSAGE_BODY,
     handler: ({ manager, params, body }) => {
       const images = imagesOf(body.images);
-      const text = images.length ? (typeof body.text === 'string' ? body.text : '') : str(body.text, 'text');
-      const sent = manager.sendMessage(params.id, text, 'user', body.notify === true, {}, images);
-      manager.setAsideQuestions(params.id);
-      return sent;
+      const answers = body.answers === undefined ? [] : list(body.answers, 'answers').map((set) => ({
+        setId: str(set.setId, 'setId'),
+        answers: answersOf(set.answers),
+        corrections: correctionsOf(set.corrections),
+      }));
+      const text = images.length || answers.length ? (typeof body.text === 'string' ? body.text : '') : str(body.text, 'text');
+      return manager.sendUserMessage(params.id, text, body.notify === true, images, answers);
     },
   },
   {
@@ -1141,6 +1135,21 @@ function strings(value: unknown, field: string): string[] {
 function list(value: unknown, field: string): Record<string, any>[] {
   if (!Array.isArray(value) || !value.every((v) => v && typeof v === 'object')) throw new HttpError(400, `"${field}" must be a list`);
   return value;
+}
+
+function answersOf(value: unknown): AnswerInput[] {
+  return list(value, 'answers').map((answer) => ({
+    questionId: str(answer.questionId, 'questionId'),
+    choices: answer.choices === undefined ? [] : strings(answer.choices, 'choices'),
+    text: typeof answer.text === 'string' ? answer.text : '',
+  }));
+}
+
+function correctionsOf(value: unknown): CorrectionInput[] {
+  return list(value ?? [], 'corrections').map((correction) => ({
+    questionId: str(correction.questionId, 'questionId'),
+    text: str(correction.text, 'text'),
+  }));
 }
 
 function imagesOf(value: unknown): ImageData[] {
