@@ -49,7 +49,7 @@ Inside an element with one of these attributes, `var(--hue-bg)` fills shapes and
 
 - **One column:** a reply figure fits the available width. On a page use `main { max-width: 760px; margin: 0 auto; }`. The panel is about 500 to 600 px wide, and `show_page` checks at 520 px too.
 - **Side by side only for a direct comparison** (before and after, two sketches, a picture next to the lines it explains), with `repeat(auto-fit, minmax(240px, 1fr))` so pairs stack when narrow. Three columns only for very short items.
-- **Code, tables and diagrams take the full column.** Nothing scrolls sideways except pasted `<pre>`; `<c-code>` wraps.
+- **Code, tables and diagrams take the full column.** Nothing scrolls sideways except pasted `<pre>`; `Code` in a `<c-visual>` wraps.
 - `minmax(0, 1fr)` in grids, so long words and code can't widen the layout.
 
 ## Diagrams
