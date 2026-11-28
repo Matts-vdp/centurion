@@ -187,7 +187,7 @@ test('each removed tag gets one warning that names its replacement, at its first
 
 test('each removed class gets one warning that names its replacement', async () => {
   const uses = {
-    'c-lede': ['<p class="c-lede">x</p>', /first paragraph after the <h1>/],
+    'c-lede': ['<p class="c-lede">x</p>', /first paragraph after the <h1> is styled/],
     'c-facts': ['<dl class="facts c-facts"><dt>Why</dt><dd>' + 'One process serves every request, so a map in memory sees every token it issued. '.repeat(2) + '</dd></dl>', /Card row.*plain <dl> is for short attributes/],
     'c-risks': ['<dl class="c-risks"><dt>A</dt><dd>B. Then C.</dd></dl>', /Card row with tone="warn"/],
     'c-compare': ['<table class="c-compare"></table>', /plain <table>.*<ins>.*<del>/],

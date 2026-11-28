@@ -1507,6 +1507,13 @@ c-visual > .visual.bare > .visual-head {
 .v-state[data-state='waiting'] { --c-dot: var(--waiting); }
 .v-state[data-state='failed'] { --c-dot: var(--failed); }
 
+/* In running text the dot stays nearer to its own word than to the one before it. */
+:is(.v-text, .v-more p, .v-tree-note, .v-assumes li) > .v-state,
+p c-visual > .visual.states > .v-state {
+  gap: 4px;
+  margin-inline-start: 2px;
+}
+
 /* On its own in a column, only as wide as its word. */
 :is(.visual-body, .v-column, .v-children, .v-steps-parts, .v-linked, .v-choice-detail) > .v-state {
   align-self: flex-start;

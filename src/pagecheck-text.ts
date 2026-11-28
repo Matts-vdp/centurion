@@ -23,7 +23,7 @@ const REMOVED_TAGS: Record<string, string> = {
 
 /** Classes the kit styled and no longer does, with what to use instead. */
 const REMOVED_CLASSES: Record<string, string> = {
-  'c-lede': 'the first paragraph after the <h1> is styled as the lede, so drop the class.',
+  'c-lede': 'drop the class. The first paragraph after the <h1> is styled as the lede.',
   'c-facts': 'a claim with its evidence is a Card row (a nested <Card> in <c-visual>: the claim as the title, the evidence as the text); a plain <dl> is for short attributes.',
   'c-risks': 'a risk is a Card row with tone="warn" in <c-visual>, with what you would do about it as the text.',
   'c-compare': 'use a plain <table>, with <ins> around what changed and <del> around what goes.',
