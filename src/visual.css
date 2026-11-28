@@ -1480,7 +1480,7 @@ c-visual > .visual.bare > .visual-head {
 }
 .visual .v-chip-title,
 .visual .v-chip-fold,
-.visual .v-answer-edit {
+.v-ask .v-answer-edit {
   border: 0;
   padding: 0;
   background: none;
@@ -1497,7 +1497,7 @@ c-visual > .visual.bare > .visual-head {
 .visual .v-chip-surface { cursor: pointer; }
 .visual .v-chip-surface:hover > .v-head > .v-chip-title,
 .visual .v-chip-title:hover,
-.visual .v-answer-edit:hover { text-decoration: underline; text-underline-offset: 3px; }
+.v-ask .v-answer-edit:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .v-ask {
   position: relative;
@@ -1552,7 +1552,15 @@ c-visual > .visual.bare > .visual-head {
   overflow-wrap: anywhere;
 }
 
-.visual .v-choice-detail > .v-text { margin: 0; }
+.v-ask .v-choice-detail > .v-text { margin: 0; }
+
+.v-ask .v-ask-context {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.v-ask textarea.v-answer-text { resize: vertical; }
 
 .v-ask .v-answer-text {
   width: 100%;
@@ -1599,9 +1607,15 @@ button.v-answer-result:hover { background: var(--fill); }
 .v-answer-state svg { vertical-align: -2px; }
 .v-answer-result[data-answer-state="answered"] .v-answer-state { color: var(--done); }
 .v-answer-question { color: var(--text-2); }
-.v-answer-summary { grid-area: 2 / 2; font-size: 12px; }
+.v-answer-summary {
+  grid-area: 2 / 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12px;
+}
 .v-answer-action { grid-area: 1 / 3; color: var(--accent-text); }
-.v-answer-state .c-state[data-state="done"]::before { background: var(--done); }
 
 .v-ask .v-answer-edit { color: var(--accent-text); justify-self: start; }
 .visual :is(.v-chip-title, .v-chip-fold):focus-visible,

@@ -95,22 +95,26 @@ export function clearQuestionDrafts(setId: string): void {
   save(setId, empty);
 }
 
-export function inlineQuestionState(set: QuestionSet | undefined, state: Drafts, key: string): VisualQuestionState | undefined {
+export function inlineQuestionState(set: QuestionSet | undefined, state: Drafts, key: string, setAsideOpen = false): VisualQuestionState | undefined {
   const question = set?.questions.find((q) => q.id === key);
-  if (!set || !question || set.status === 'dropped') return;
+  if (!set || !question) return;
+  if (set.status === 'dropped') return { ...emptyDraft, mode: 'dropped' };
   const draft = getDraft(state, key);
   if (draft && isEditing(set, draft)) return { ...draft, other: draft.other ?? !!draft.text, mode: 'open' };
   const sent = state.submitted?.before === set ? state.submitted.answers.find((answer) => answer.questionId === key) : undefined;
   const answer = sent ?? question.answer;
-  if (answer) return { choices: answer.choices ?? [], text: answer.other ?? '', other: answer.other != null, remarks: answer.remarks, mode: 'answered' };
-  if (set.status === 'chat') return { ...emptyDraft, mode: 'chat' };
+  if (answer) {
+    const other = sent && sent.other === undefined ? sent.text : answer.other;
+    return { choices: answer.choices ?? [], text: other ?? '', other: other != null, remarks: answer.remarks, mode: 'answered' };
+  }
+  if (set.status === 'chat' && !setAsideOpen) return { ...emptyDraft, mode: 'chat' };
   return { ...(draft ?? emptyDraft), other: draft?.other ?? !!draft?.text, mode: 'open' };
 }
 
-export function editInlineQuestion(set: QuestionSet, event: Extract<VisualEvent, { type: 'answer' | 'edit-answer' }>): void {
+export function editInlineQuestion(set: QuestionSet, event: Extract<VisualEvent, { type: 'answer' | 'edit-answer' }>, setAsideOpen = false): void {
   const state = read(set.id);
-  const current = inlineQuestionState(set, state, event.key);
-  if (!current) return;
+  const current = inlineQuestionState(set, state, event.key, setAsideOpen);
+  if (!current || current.mode === 'dropped') return;
   if (event.type === 'edit-answer') {
     const draft = current.mode === 'chat' ? getDraft(state, event.key) ?? current : current;
     setQuestionDraft(set.id, event.key, { choices: draft.choices, text: draft.text, other: draft.other, remarks: draft.remarks, editing: true });
@@ -138,7 +142,12 @@ export function answerChip(set: QuestionSet, source: Drafts): AnswerChip | undef
       if (sameChoices && other === q.answer.other && sameRemarks) continue;
       changed += 1;
     }
-    answers.push({ questionId: q.id, choices: draft.choices, other, remarks } satisfies Answer & { questionId: string });
+    // Older reply drafts could have a single choice and free text at the same time.
+    const legacyText = q.kind === 'single' && draft.other === undefined && draft.choices.length && other;
+    const answer: Answer = { choices: draft.choices, other, remarks };
+    answers.push(legacyText
+      ? { questionId: q.id, choices: answer.choices, text: legacyText, remarks }
+      : { questionId: q.id, ...answer });
   }
   const corrections = set.resolved.flatMap((q) => {
     const text = Object.hasOwn(source.corrections, q.id) ? source.corrections[q.id].trim() : '';

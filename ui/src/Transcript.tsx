@@ -37,7 +37,7 @@ import { AgentMark } from './Mark';
 import { MermaidBlock } from './Mermaid';
 import { PlanView } from './Plan';
 import { QuestionSetView } from './Questions';
-import { VisualView, type VisualCtx } from './Visual';
+import { questionAnchor, VisualView, type VisualCtx } from './Visual';
 import { HtmlBlock } from './HtmlBlock';
 import { findVisualBlocks } from '../../src/visualblocks';
 import { clock, duration, money } from './status';
@@ -68,7 +68,7 @@ export function Transcript({ transcript, loading, loadError, agent, agents, focu
   const inlineSets = useMemo(() => {
     const sets = new Map<string, string>();
     for (const set of questionSets.values()) {
-      if (set.orchestratorId === agent.id && set.promptUuid && set.status !== 'dropped') sets.set(set.promptUuid, set.id);
+      if (set.orchestratorId === agent.id && set.promptUuid) sets.set(set.promptUuid, set.id);
     }
     return sets;
   }, [agent.id, questionSets]);
@@ -1093,7 +1093,7 @@ function TurnFooter({ block, questionSetId }: { block: Extract<RenderBlock, { ki
         {!reply.isError && !reply.interrupted && <CheckIcon size={13} className="done-check" aria-hidden="true" />}
         {parts.join(' · ')}
       </span>
-      {set && set.questions.length > 1 && <TurnQuestionProgress set={set} />}
+      {set && set.status !== 'dropped' && set.questions.length > 1 && <TurnQuestionProgress set={set} />}
       {reply.isError && <span className="turn-error">{reply.text}</span>}
     </div>
   );
@@ -1105,12 +1105,14 @@ function TurnQuestionProgress({ set }: { set: QuestionSet }) {
     <span className="turn-questions">
       <span>{set.questions.length - open.length} of {set.questions.length} answered</span>
       {open.map((q) => (
-        <button key={q.id} className="link-button" onClick={(event) => {
+        <a key={q.id} className="link-button" href={`#${encodeURIComponent(questionAnchor(set.id, q.id))}`} onClick={(event) => {
           const target = event.currentTarget.closest('.transcript')?.querySelector<HTMLElement>(
             `[data-question-set="${CSS.escape(set.id)}"] [data-question-key="${CSS.escape(q.id)}"]`,
           );
-          target?.scrollIntoView({ block: 'nearest' });
-        }}>{q.question}</button>
+          if (!target) return;
+          event.preventDefault();
+          target.scrollIntoView({ block: 'nearest' });
+        }}>{q.question}</a>
       ))}
     </span>
   );

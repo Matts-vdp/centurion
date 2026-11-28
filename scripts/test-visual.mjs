@@ -329,7 +329,7 @@ test('question sets and page input format choices, Other and remarks the same wa
   const previousLocation = globalThis.location;
   globalThis.location = { search: '' };
   t.after(() => { globalThis.location = previousLocation; });
-  const { formatPageInput } = await import('../ui/src/pageStore.ts');
+  const { formatPageInput, pageInputs, pendingAnswers } = await import('../ui/src/pageStore.ts');
 
   const q = { id: 'where', question: 'Where?', kind: 'multi', options: [{ key: 'local', label: 'Local' }] };
   const set = { id: 'set', title: 'Decision', questions: [q], resolved: [], status: 'open' };
@@ -340,10 +340,45 @@ test('question sets and page input format choices, Other and remarks the same wa
   });
   const pageAnswer = { key: q.id, question: q.question, ...answer, choices: [{ key: 'local', title: 'Local' }] };
   const formatted = formatAnswer(q.id, q.question, pageAnswer);
-  assert.equal(formatted, '- where: Where?\n  Answer: Local (choice key "local"); Other: “Also staging”\n  Remark on Local: “Use dev first”');
+  assert.equal(formatted, '- where: Where?\n  Answer: Local (choice key "local"); Other: “Also\n   staging”\n  Remark on Local: “Use dev  first”');
   assert.equal(message.split('\n').slice(1).join('\n'), formatted);
-  assert.equal(formatPageInput({ path: 'test.html', notes: [], answers: [pageAnswer], sent: {} }, dir).split('\n').slice(2).join('\n'), formatted);
+  const input = { path: 'test.html', notes: [], answers: [pageAnswer], sent: {} };
+  assert.equal(formatPageInput(input, dir).split('\n').slice(2).join('\n'), formatted);
+  const draft = { ...pageAnswer, other: 'Newer answer' };
+  pageInputs.update('format-test', input.path, { ...input, answers: [draft] });
+  pageInputs.clear('format-test', input.path, input);
+  const afterSend = pageInputs.find('format-test', input.path);
+  assert.deepEqual(pendingAnswers(afterSend), [draft]);
+  assert.equal(afterSend.submitted[pageAnswer.key], JSON.stringify(pageAnswer));
+  pageInputs.clear('format-test', input.path);
+  const afterLeavingOut = pageInputs.find('format-test', input.path);
+  assert.deepEqual(pendingAnswers(afterLeavingOut), []);
+  assert.equal(afterLeavingOut.submitted[pageAnswer.key], JSON.stringify(pageAnswer));
   assert.match(applyAnswers(set, [{ questionId: q.id, choices: [], other: 'Staging' }], []), /^- where \(changed\): Where\?/m);
+});
+
+test('composer chips reflect changed Other and remarks, and ignore cleared choices', async (t) => {
+  const previousLocation = globalThis.location;
+  globalThis.location = { search: '' };
+  t.after(() => { globalThis.location = previousLocation; });
+  const { answerChip, inlineQuestionState } = await import('../ui/src/questionDrafts.ts');
+  const q = { id: 'q', kind: 'multi', answer: { choices: ['a'], other: null, remarks: {} } };
+  const set = { id: 'chip', title: 'Chip test', status: 'open', questions: [q], resolved: [] };
+  const source = (draft) => ({ drafts: { q: { editing: true, ...draft } }, corrections: {} });
+  assert.equal(answerChip(set, source({ choices: [], text: 'Hidden', other: false, remarks: { a: 'Hidden' } })), undefined);
+  assert.equal(answerChip(set, source({ choices: ['a'], text: 'Hidden', other: false })), undefined);
+  const changed = answerChip(set, source({ choices: ['a'], text: 'Extra', other: true, remarks: { a: 'New', b: 'Hidden' } }));
+  assert.equal(changed.changed, 1);
+  assert.deepEqual(changed.payload.answers, [{ questionId: 'q', choices: ['a'], other: 'Extra', remarks: { a: 'New' } }]);
+  const onlyRemark = answerChip(set, source({ choices: ['a'], text: '', other: false, remarks: { a: 'New' } }));
+  assert.equal(onlyRemark.changed, 1);
+
+  const prior = { ...set, questions: [{ id: 'q', kind: 'single' }] };
+  const accepted = { drafts: {}, corrections: {}, submitted: { before: prior, answers: changed.payload.answers } };
+  assert.equal(inlineQuestionState(prior, accepted, 'q').mode, 'answered');
+  assert.equal(inlineQuestionState({ ...prior, status: 'chat' }, accepted, 'q').mode, 'chat');
+  const legacy = answerChip(prior, source({ choices: ['a'], text: 'Saved draft' }));
+  assert.deepEqual(legacy.payload.answers, [{ questionId: 'q', choices: ['a'], text: 'Saved draft', remarks: {} }]);
 });
 
 test('existing question-set text answers load as Other with their original choices and time', () => {

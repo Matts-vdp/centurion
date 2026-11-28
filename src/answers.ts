@@ -22,7 +22,7 @@ export function answerRemarks(choices: string[], input: Record<string, string> =
 
 /** The message lines an agent receives for either a page answer or a question-set answer. */
 export function formatAnswer(key: string, question: string, answer: Answer<AnswerChoice>, changed = false): string {
-  const quote = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const quote = (text: string) => text.replace(/\r\n?/g, '\n').trim().replace(/\n/g, '\n  ');
   const parts = answer.choices.map((choice) => choice.key ? `${choice.title} (choice key "${choice.key}")` : choice.title);
   if (answer.other) parts.push(`Other: “${quote(answer.other)}”`);
   const lines = [`- ${key}${changed ? ' (changed)' : ''}: ${question || key}`, `  Answer: ${parts.join('; ') || 'no choice'}`];

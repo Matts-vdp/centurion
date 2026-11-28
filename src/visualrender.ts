@@ -25,7 +25,7 @@ export type VisualEvent =
   | { type: 'answer'; key: string; choices: string[]; text: string; other?: boolean; remarks?: Record<string, string> }
   | { type: 'edit-answer'; key: string };
 
-export type VisualQuestionState = { mode: 'open' | 'answered' | 'chat'; choices: string[]; text: string; other?: boolean; remarks?: Record<string, string> };
+export type VisualQuestionState = { mode: 'open' | 'answered' | 'chat' | 'dropped'; choices: string[]; text: string; other?: boolean; remarks?: Record<string, string> };
 
 export interface VisualHost {
   /** How a link reads; null draws it as plain text (an expert that isn't there, a file the page can't open). */
@@ -35,6 +35,8 @@ export interface VisualHost {
   cardChips?: boolean;
   /** Current question state. An unregistered question is a read-only figure. */
   question?(key: string): VisualQuestionState | undefined;
+  /** The transcript footer uses a stable link to each Ask. */
+  questionAnchor?(key: string): string | undefined;
   /** Registers a page question and its heading for answers and the table of contents. */
   pageQuestion?(ask: VisualAsk, heading: HTMLElement): void;
   /** Highlighted HTML for code in a language (`lang`, else the file's), or null for plain text. */
@@ -301,6 +303,14 @@ export function renderVisual(markup: string, options: VisualOptions = {}): HTMLE
 
 const questionUpdates = new WeakMap<HTMLElement, (() => void)[]>();
 
+/** Mount an ask_user question without going through markup or adding the reply figure frame. */
+export function renderAsk(ask: VisualAsk, options: Pick<VisualOptions, 'document' | 'host'> & { context?: string } = {}): HTMLElement {
+  const ctx = new Ctx(options.document ?? document, options.host ?? {});
+  const control = drawAsk(ask, ctx, options.context);
+  questionUpdates.set(control, ctx.questions);
+  return control;
+}
+
 /** Sync after the host changes a draft or a set's status, keeping focus and the visual's folds. */
 export function syncVisualQuestions(figure: HTMLElement): void {
   questionUpdates.get(figure)?.forEach((update) => update());
@@ -382,18 +392,26 @@ function foldedAnswer(ask: VisualAsk, ctx: Ctx) {
 function allowRadioClear(input: HTMLInputElement, label: HTMLLabelElement, answer: () => void): void {
   if (input.type !== 'radio') return;
   let wasChecked = false;
+  const clear = () => {
+    input.checked = false;
+    answer();
+  };
   label.addEventListener('pointerdown', () => { wasChecked = input.checked; });
-  input.addEventListener('keydown', (event) => { wasChecked = event.key === ' ' && input.checked; });
+  label.addEventListener('pointercancel', () => { wasChecked = false; });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== ' ') return;
+    wasChecked = false;
+    // Chromium does not dispatch a click when Space activates an already-checked radio.
+    if (input.checked || event.repeat) event.preventDefault();
+    if (input.checked && !event.repeat) clear();
+  });
   input.addEventListener('click', () => {
-    if (wasChecked) {
-      input.checked = false;
-      answer();
-    }
+    if (wasChecked) clear();
     wasChecked = false;
   });
 }
 
-function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
+function drawAsk(ask: VisualAsk, ctx: Ctx, context?: string): HTMLElement {
   const id = `visual-question-${++questionId}`;
   const page = !!ctx.host.pageQuestion;
   const title = ctx.h('div', { class: 'v-ask-title', id, ...(page ? { role: 'heading', 'aria-level': '3' } : {}) }, ...ctx.inline(ask.title));
@@ -409,16 +427,19 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
     return el;
   }
 
-  const choices = ctx.h('div', { class: 'v-choices', role: ask.multiple ? 'group' : 'radiogroup', 'aria-labelledby': id });
-  const other = ctx.h('input', { type: 'text', class: 'v-answer-text', placeholder: 'Something else…', 'aria-label': `Other answer for ${ask.title}` });
+  const textOnly = ask.children.length === 0;
+  const choices = ctx.h('div', { class: 'v-choices', ...(textOnly ? {} : { role: ask.multiple ? 'group' : 'radiogroup', 'aria-labelledby': id }) });
+  const other = textOnly
+    ? ctx.h('textarea', { class: 'v-answer-text', rows: 2, placeholder: 'Your answer', 'aria-labelledby': id })
+    : ctx.h('input', { type: 'text', class: 'v-answer-text', placeholder: 'Something else…', 'aria-label': `Other answer for ${ask.title}` });
   const inputType = ask.multiple ? 'checkbox' : 'radio';
-  const otherPick = ctx.h('input', { type: inputType, name: id });
+  const otherPick = textOnly ? null : ctx.h('input', { type: inputType, name: id });
   const options = ask.children.map((choice, i) => {
     const input = ctx.h('input', { type: inputType, name: id, value: choice.key });
     const head = ctx.h('label', { class: 'v-choice-head' }, input,
       ctx.h('span', { class: 'v-choice-letter', 'aria-hidden': 'true' }, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] ?? String(i + 1)),
       ctx.h('span', { class: 'v-choice-title' }, ...ctx.inline(choice.title)),
-      choice.key === ask.recommend ? ctx.h('span', { class: 'v-choice-recommend' }, 'Recommended') : null);
+      (choice.suggested || choice.key === ask.recommend) ? ctx.h('span', { class: 'v-choice-recommend' }, 'Recommended') : null);
     const detail = choice.text || choice.children.length ? ctx.h('div', { class: 'v-choice-detail' },
       choice.text ? ctx.h('p', { class: 'v-text' }, ...ctx.inline(choice.text)) : null,
       ...choice.children.map((child) => drawNode(child, true, ctx))) : null;
@@ -435,11 +456,15 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
     choices.append(row);
     return { choice, input, head, row, remark, addRemark, comment };
   });
-  const otherHead = ctx.h('label', { class: 'v-choice-head' }, otherPick, ctx.h('span', { 'aria-hidden': 'true' }), ctx.h('span', { class: 'v-choice-title' }, 'Other'));
-  const otherDetail = ctx.h('div', { class: 'v-choice-detail' }, other);
-  const otherRow = ctx.h('div', { class: 'v-choice' }, otherHead, otherDetail);
-  choices.append(otherRow);
-  el.append(choices, result.row);
+  const otherDetail = ctx.h('div', { class: 'v-choice-detail' });
+  const otherHead = otherPick && ctx.h('label', { class: 'v-choice-head' }, otherPick, ctx.h('span', { 'aria-hidden': 'true' }), ctx.h('span', { class: 'v-choice-title' }, 'Other'));
+  const otherRow = otherHead && ctx.h('div', { class: 'v-choice' }, otherHead, otherDetail);
+  if (otherRow) {
+    otherDetail.append(other);
+    choices.append(otherRow);
+  } else choices.append(other);
+  const description = context ? ctx.h('p', { class: 'v-ask-context' }, ...ctx.inline(context)) : null;
+  el.append(...(description ? [description] : []), choices, result.row);
 
   const syncSelections = () => {
     for (const { input, row, remark, addRemark, comment } of options) {
@@ -449,16 +474,21 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
       remark.hidden = !show;
       addRemark.hidden = show;
     }
-    otherRow.classList.toggle('selected', otherPick.checked);
-    otherDetail.hidden = !otherPick.checked;
+    if (otherPick && otherRow) {
+      otherRow.classList.toggle('selected', otherPick.checked);
+      otherDetail.hidden = !otherPick.checked;
+    }
   };
   const update = () => {
+    const anchor = ctx.host.questionAnchor?.(ask.key);
+    if (anchor) el.id = anchor;
     const state = ctx.host.question?.(ask.key);
     const mode = state?.mode;
     const folded = mode === 'answered' || mode === 'chat';
     const focusChoice = state?.mode === 'open' && ctx.doc.activeElement === result.row;
     title.classList.toggle('v-ask-heading-hidden', folded);
-    choices.hidden = folded;
+    choices.hidden = folded || mode === 'dropped';
+    if (description) description.hidden = folded;
     result.row.hidden = !folded;
     for (const { choice, input, remark } of options) {
       input.checked = state?.choices.includes(choice.key) ?? false;
@@ -466,36 +496,53 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
       const value = state?.remarks && Object.hasOwn(state.remarks, choice.key) ? state.remarks[choice.key] : '';
       if (remark.value !== value) remark.value = value;
     }
-    otherPick.checked = !!state?.other;
-    otherPick.disabled = !state;
+    if (otherPick) {
+      otherPick.checked = !!state?.other;
+      otherPick.disabled = !state;
+    }
+    other.disabled = !state;
     const text = state?.text ?? '';
     if (other.value !== text) other.value = text;
     syncSelections();
     if (folded) {
-      const selected = options.filter(({ input }) => input.checked).map(({ choice, remark }) => {
+      const selected = options.filter(({ choice }) => state?.choices.includes(choice.key)).map(({ choice, remark }) => {
         const note = remark.value.trim();
         return note ? `${choice.title} — ${note}` : choice.title;
       });
-      if (otherPick.checked && text.trim()) selected.push(`Other: ${text.trim()}`);
+      if ((textOnly || state?.other) && text.trim()) selected.push(textOnly ? text.trim() : `Other: ${text.trim()}`);
       result.update(mode, selected.join(' · '));
     }
-    if (focusChoice) (options.find(({ input }) => input.checked)?.input ?? (otherPick.checked ? other : options[0]?.input ?? otherPick)).focus();
+    if (focusChoice) (options.find(({ input }) => input.checked)?.input ?? (otherPick?.checked ? other : options[0]?.input ?? other)).focus();
   };
   const answer = () => {
     syncSelections();
     const selected = options.filter(({ input }) => input.checked);
     const remarks = Object.fromEntries(options.flatMap(({ choice, remark }) => remark.value ? [[choice.key, remark.value]] : []));
     ctx.host.onEvent?.({ type: 'answer', key: ask.key, choices: selected.map(({ choice }) => choice.key), text: other.value,
-      other: otherPick.checked, remarks });
+      other: textOnly || !!otherPick?.checked, remarks });
   };
-  choices.addEventListener('change', (event) => { if ((event.target as HTMLInputElement).type !== 'text') answer(); });
+  choices.addEventListener('change', (event) => {
+    const type = (event.target as HTMLInputElement).type;
+    if (type === 'radio' || type === 'checkbox') answer();
+  });
+  el.addEventListener('keydown', (event) => {
+    const target = event.target as HTMLElement;
+    if (event.ctrlKey || event.metaKey || event.altKey || target.closest('.v-ask') !== el || target.matches('textarea, input[type="text"]')) return;
+    const option = options[Number(event.key) - 1];
+    if (!option || option.input.disabled || choices.hidden) return;
+    event.preventDefault();
+    if (!ask.multiple && option.input.checked) {
+      option.input.checked = false;
+      answer();
+    } else option.input.click();
+  });
   for (const { input, head, remark } of options) {
     allowRadioClear(input, head, answer);
     remark.addEventListener('input', answer);
   }
-  allowRadioClear(otherPick, otherHead, answer);
+  if (otherPick && otherHead) allowRadioClear(otherPick, otherHead, answer);
   other.addEventListener('input', () => {
-    if (other.value.trim()) {
+    if (otherPick && other.value.trim()) {
       otherPick.checked = true;
       if (!ask.multiple) for (const { input } of options) input.checked = false;
     }

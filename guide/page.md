@@ -24,7 +24,7 @@ Write the Mermaid source in `<pre class="mermaid">`. Use a diagram type on the f
   Cache--&gt;&gt;API: Return order</pre>
 ```
 
-Keep each `Ask` key unique across the page and stable across versions. Answers and notes come back through the page chips. When an answer is settled, keep the question in place and add `settled="memory"`, `settled="memory,redis"` or the answer in words. The question becomes a Settled line.
+Keep each `Ask` key unique across the page and stable across versions. Answers and notes come back through the page chips. Sent answers fold in the panel, and **Change** opens them again. When an answer is settled, keep the question in place and add `settled="memory"`, `settled="memory,redis"` or the answer in words. The question becomes a Settled line.
 
 ## `<c-contents>`: what the page holds
 

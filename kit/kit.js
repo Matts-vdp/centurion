@@ -275,6 +275,19 @@
     };
   }
 
+  let submittedAnswers = new Map();
+  const reopenedAnswers = new Set();
+
+  /** The host folds only the exact answers it sent. A newer draft in the frame stays open. */
+  function setSubmittedAnswers(submitted) {
+    const next = new Map(Object.entries(submitted ?? {}));
+    for (const [key, value] of next) {
+      if (submittedAnswers.get(key) !== value) reopenedAnswers.delete(key);
+    }
+    submittedAnswers = next;
+    for (const [figure, sync] of visualQuestions) sync(figure);
+  }
+
   /** The answered decisions in page order, then the page's own widgets' answers ({ key, question, text }). */
   function answers() {
     return [...decisions.map(answerOf).filter(Boolean), ...custom.values()];
@@ -766,6 +779,11 @@
           emit();
           return true;
         }
+        if (event.type === 'edit-answer' && questions.has(event.key)) {
+          reopenedAnswers.add(event.key);
+          V.syncVisualQuestions(figure);
+          return true;
+        }
         const e = new CustomEvent('c-visual', { detail: event, bubbles: true, cancelable: true });
         root.dispatchEvent(e);
         return e.defaultPrevented;
@@ -789,9 +807,12 @@
         }
       },
       question(key) {
-        if (!questions.has(key)) return undefined;
+        const d = questions.get(key);
+        if (!d) return undefined;
         const s = state.answers[key];
-        return { mode: 'open', choices: s.chosen, text: s.other, other: s.otherSelected, remarks: s.remarks };
+        const submitted = submittedAnswers.get(key);
+        const folded = submitted && !reopenedAnswers.has(key) && submitted === JSON.stringify(answerOf(d));
+        return { mode: folded ? 'answered' : 'open', choices: s.chosen, text: s.other, other: s.otherSelected, remarks: s.remarks };
       },
     };
     const figure = V.renderVisual(markup, { block: true, host });
@@ -914,6 +935,7 @@
     parseSet,
     answers,
     setAnswers,
+    setSubmittedAnswers,
     answer,
     /** fn(answers) after every change; returns an unsubscribe function. */
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },

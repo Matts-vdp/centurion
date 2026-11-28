@@ -316,13 +316,9 @@ Like `propose_tracks`, it stores the set and returns at once, and the orchestrat
 
 **What you see** (canvas: *Questions for you*). A question set is one object on `--raised`, with every question visible in one list:
 - Header: the title, `1 of 3 answered` and a segmented progress bar, one segment per question for you.
-- **For you**, in order. The expert who raised a question is shown above it with its mark (`foundation-sessions asks · decision`). Then the question in 15 px 600, one or two lines of context, and the answer controls:
-  - `single`: full-width option rows (label and one-line detail), a radio, and the key number (`1`–`4`). The orchestrator's suggestion is marked `suggested`, not pre-selected, so a quick Send never answers for you.
-  - `multi`: compact toggle chips that wrap.
-  - Every question ends with a "Something else…" field for a free answer; `text` questions have only that field.
-  - An answered question folds to one line: a filled check, the question in `--text-2` and the answer below it, with **Change**.
+- **For you**, in order. Each question uses the same Ask control as replies and pages, with the asking expert's mark and the question's context when supplied. Text-only questions open directly to a multiline field. Answered questions use the shared folded line with **Change**.
 - **Answered by the orchestrator** and **Sent to another repo**: two folded groups on a `--sunken` band below, so you can see every question without them competing with yours. Each answered one shows the answer and where it came from (`from notes/releases`, `you said so at 10:29`) with **Correct**, which opens it as a question for you. A routed question shows the expert, its repo and live status, then its answer when it replies.
-- Footer: `2 of 3 ready. Unanswered questions stay open here.`, the keyboard hint (`1`–`4` picks, `Tab` next question), and **Send 2 answers**.
+- Footer: `2 of 3 ready. Unanswered questions stay open here.`, the keyboard hint (`1`–`9` picks when a choice control has focus), and **Send 2 answers**.
 
 **Sending.** Ready answers, corrections, page notes and `about:` topics appear as one summary chip in the composer's footer, after the attach and mic icons (`2 answers · 1 note · 1 topic`). It replaces the footer hint and adds no row. Click it to list each part (a question set or page title with its counts, or a topic) with **Show** or **Open** and a ×; the chip's own × leaves everything out. Esc or a click outside closes the list. Picking an answer keeps focus at the question. Enter or the send arrow sends the typed message, `about:` lines, page input and question-set answers as one message, alone when the draft is empty. The **Send N answers** button in an `ask_user` block sends that set on its own.
 
@@ -330,7 +326,7 @@ A composer send sets aside open sets whose answers it did not include. Tool-base
 
 **Inline questions.** In a chat reply, each `Ask` stays beside the paragraph or visual it belongs to. Choices stack as raised rows with a letter, a radio button or checkbox, and a short explanation or small visual when supplied. **Recommended** marks a suggestion and the accent wash marks a selection. A second click or Space clears a selected radio. **Other** opens a text field, and **Add a remark** opens a field under a selected choice. Ready answers send through the composer. A turn with two or more Asks shows a quiet answered count in its footer and links to unanswered questions. Each sent answer folds to a line with a check, the question, and a summary of the choices, Other text, and remarks. Click **Change** to reopen it. An unanswered question in a set-aside reply folds to the same line with a chat icon, **Answered in the chat**, and **Answer here**.
 
-**Page questions.** An `Ask` inside `<c-visual>` uses the same selection controls. `<c-contents>` links to each question and shows Open, Answered or Settled. A settled question shows its answer on a quiet line. In the panel, notes and answers count in the composer's summary chip and send through Enter. An exported page starts with the saved choices and keeps them editable with a **Copy answers** bar.
+**Page questions.** An `Ask` inside `<c-visual>` uses the same selection controls. `<c-contents>` links to each question and shows Open, Answered or Settled. A settled question shows its answer on a quiet line. In the panel, notes and answers count in the composer's summary chip and send through Enter. Sent Asks fold to the shared line with **Change**. An exported page starts with the saved choices and keeps them editable with a **Copy answers** bar.
 
 **Card chips.** Click an unlinked Card or Item in a reply to add a removable `about: <title>` chip to that agent's composer. They count as topics in the composer's summary chip, and Enter includes them as context.
 

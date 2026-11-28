@@ -1,12 +1,13 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { commands, type AgentRecord, type UserQuestion } from './api';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { renderAsk, syncVisualQuestions, type VisualHost } from '../../src/visualrender';
+import { commands, type AgentRecord, type QuestionSet, type UserQuestion } from './api';
 import { expertStatus } from './Delegation';
 import { ChatIcon, CheckIcon, Chevron, OpenIcon } from './icons';
 import { AgentMark } from './Mark';
 import { agentState, clock, folderName } from './status';
 import { lastSeen, store, useManager } from './store';
 import { continueList, indentList } from './listInput';
-import { answerChip, emptyDraft, getDraft, isEditing, sendAnswerChips, setCorrection, setQuestionDraft, useAnswerSends, useQuestionDrafts, type Draft } from './questionDrafts';
+import { answerChip, editInlineQuestion, getDraft, inlineQuestionState, isEditing, sendAnswerChips, setCorrection, useAnswerSends, useQuestionDrafts } from './questionDrafts';
 
 type Props = {
   setId: string;
@@ -102,22 +103,15 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
       </div>
 
       <div className="question-list">
-        {set.questions.map((q, i) => {
-          const draft = getDraft(drafts, q.id);
-          const answer = q.answer;
-          return answer && !isEditing(set, draft) ? (
-            <AnsweredQuestion key={q.id} q={q} onChange={() => setQuestionDraft(setId, q.id, { choices: answer.choices, text: answer.other ?? '', other: answer.other !== null, remarks: answer.remarks, editing: true })} />
-          ) : (
-            <OpenQuestion
-              key={q.id}
-              q={q}
-              index={i}
-              draft={draft ?? emptyDraft}
-              onDraft={(d) => setQuestionDraft(setId, q.id, d)}
-              asker={q.from ? agents.get(q.from) : undefined}
-            />
-          );
-        })}
+        {set.questions.map((q) => (
+          <QuestionControl
+            key={`${set.id}:${q.id}`}
+            question={q}
+            set={set}
+            drafts={drafts}
+            asker={q.from ? agents.get(q.from) : undefined}
+          />
+        ))}
       </div>
 
       {set.resolved.length > 0 && (
@@ -179,9 +173,11 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
         <div className="plan-foot">
           <span className="plan-foot-text">
             {ready} of {open.length} ready.{ready < open.length ? ' Unanswered questions stay open here.' : ''}
-            <span className="questions-keys">
-              <kbd className="key">1</kbd>–<kbd className="key">4</kbd> picks · <kbd className="key">Tab</kbd> next question
-            </span>
+            {open.some((q) => q.kind !== 'text' && q.options.length) && (
+              <span className="questions-keys">
+                <kbd className="key">1</kbd>–<kbd className="key">9</kbd> picks
+              </span>
+            )}
           </span>
           <button className="button primary" disabled={sendCount === 0 || busy} onClick={() => void send()}>
             Send {sendCount} answer{sendCount === 1 ? '' : 's'}
@@ -192,127 +188,52 @@ export function QuestionSetView({ setId, orchestrator, agents, now, onSelect, ru
   );
 }
 
-function OpenQuestion({
-  q,
-  index,
-  draft,
-  onDraft,
-  asker,
-}: {
-  q: UserQuestion;
-  index: number;
-  draft: Draft;
-  onDraft: (d: Draft) => void;
-  asker: AgentRecord | undefined;
+function QuestionControl({ question, set, drafts, asker }: {
+  question: UserQuestion;
+  set: QuestionSet;
+  drafts: ReturnType<typeof useQuestionDrafts>;
+  asker?: AgentRecord;
 }) {
-  const questionId = useId();
-  const pick = (label: string) => {
-    if (q.kind === 'multi') {
-      const has = draft.choices.includes(label);
-      onDraft({ ...draft, choices: has ? draft.choices.filter((c) => c !== label) : [...draft.choices, label] });
-    } else {
-      // One choice: picking an option replaces a free answer, and the other way round.
-      onDraft({ choices: draft.choices[0] === label ? [] : [label], text: '' });
-    }
-  };
-
-  // 1–9 pick an option while focus is in this question (not in its text field).
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const t = e.target as HTMLElement;
-    if (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'text')) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const n = Number(e.key);
-    if (n >= 1 && n <= q.options.length) {
-      e.preventDefault();
-      pick(q.options[n - 1].label);
-    }
-  };
+  const ref = useRef<HTMLDivElement>(null);
+  const current = useRef({ question, set, drafts });
+  current.current = { question, set, drafts };
+  useLayoutEffect(() => {
+    const mount = ref.current;
+    if (!mount) return;
+    const q = current.current.question;
+    const host: VisualHost = {
+      question: (key) => inlineQuestionState(current.current.set, current.current.drafts, key, true),
+      onEvent: (event) => {
+        if (event.type === 'answer' || event.type === 'edit-answer') editInlineQuestion(current.current.set, event, true);
+      },
+    };
+    // The definition is fixed for the lifetime of the keyed question. Answer updates sync the same DOM.
+    mount.replaceChildren(renderAsk({
+      type: 'ask', key: q.id, title: q.question, line: 0, multiple: q.kind === 'multi',
+      children: (q.kind === 'text' ? [] : q.options).map((option) => ({
+        type: 'choice', key: option.key ?? option.label, title: option.label, text: option.detail,
+        suggested: option.suggested, line: 0, children: [],
+      })),
+    }, { host, context: q.context }));
+  }, []);
+  useLayoutEffect(() => {
+    const control = ref.current?.firstElementChild;
+    if (control instanceof HTMLElement) syncVisualQuestions(control);
+  }, [set, drafts]);
 
   return (
-    <div className="question" onKeyDown={onKey}>
+    <div className="question">
       {asker && (
         <div className="question-asker">
           <AgentMark agent={asker} size={18} />
           <span>{asker.name} asks</span>
         </div>
       )}
-      <div className="question-text" id={questionId}>
-        <span className="plan-num mono">{index + 1}</span>
-        {q.question}
-      </div>
-      {q.context && <div className="question-context">{q.context}</div>}
-      {q.kind === 'single' && q.options.length > 0 && (
-        <div className="options" role="radiogroup" aria-labelledby={questionId}>
-          {q.options.map((o, i) => {
-            const on = draft.choices.includes(o.label);
-            return (
-              <label key={o.label} className={`option${on ? ' on' : ''}`}>
-                <input type="radio" name={questionId} checked={on} onChange={() => pick(o.label)} onClick={() => on && pick(o.label)} />
-                <span className="option-text">
-                  <span className="option-label">
-                    {o.label}
-                    {o.suggested && <span className="suggested">suggested</span>}
-                  </span>
-                  {o.detail && <span className="option-detail">{o.detail}</span>}
-                </span>
-                {i < 9 && <kbd className="key">{i + 1}</kbd>}
-              </label>
-            );
-          })}
-        </div>
-      )}
-      {q.kind === 'multi' && q.options.length > 0 && (
-        <div className="chips" aria-labelledby={questionId}>
-          {q.options.map((o) => {
-            const on = draft.choices.includes(o.label);
-            return (
-              <button key={o.label} className={`chip-toggle${on ? ' on' : ''}`} aria-pressed={on} title={o.detail} onClick={() => pick(o.label)}>
-                {on && <CheckIcon size={13} />}
-                {o.label}
-                {o.suggested && <span className="suggested">suggested</span>}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {q.kind === 'text' ? (
-        <textarea
-          className="question-free"
-          rows={2}
-          placeholder="Your answer"
-          value={draft.text}
-          aria-labelledby={questionId}
-          onKeyDown={(e) => continueList(e) || indentList(e)}
-          onChange={(e) => onDraft({ ...draft, text: e.target.value })}
-        />
-      ) : (
-        <input
-          type="text"
-          className="question-free"
-          placeholder={q.kind === 'multi' ? 'Add something…' : 'Something else…'}
-          value={draft.text}
-          aria-label="Something else"
-          onChange={(e) => onDraft({ choices: q.kind === 'single' && e.target.value ? [] : draft.choices, text: e.target.value })}
-        />
-      )}
-    </div>
-  );
-}
-
-function AnsweredQuestion({ q, onChange }: { q: UserQuestion; onChange: () => void }) {
-  const answer = [...(q.answer?.choices ?? []), q.answer?.other ?? ''].filter(Boolean).join('; ');
-  return (
-    <div className="question answered">
-      <span className="answered-check">
-        <CheckIcon size={13} />
-      </span>
-      <span className="answered-text">
-        <span className="answered-q">{q.question}</span>
-        <span className="answered-a">{answer}</span>
-      </span>
-      <button className="link-button" onClick={onChange}>
-        Change
-      </button>
+      <div ref={ref} onKeyDown={(event) => {
+        if (!(event.target instanceof HTMLTextAreaElement)) return;
+        const edit = { ...event, currentTarget: event.target, preventDefault: () => event.preventDefault() };
+        continueList(edit) || indentList(edit);
+      }} />
     </div>
   );
 }

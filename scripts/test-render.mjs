@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseHTML } from 'linkedom';
 
-const { renderVisual, codeHtml, defaultLinkInfo, syncVisualQuestions } = await import('../src/visualrender.ts');
+const { renderAsk, renderVisual, codeHtml, defaultLinkInfo, syncVisualQuestions } = await import('../src/visualrender.ts');
 const { VISUAL_ICONS } = await import('../src/visual.ts');
 const { VISUAL_ICON_SVG } = await import('../src/visualicons.ts');
 
@@ -50,10 +50,10 @@ test('a checked reply radio clears on a second pointer or Space activation', () 
   assert.equal(input.checked, false);
   assert.deepEqual(events.at(-1).choices, []);
   input.checked = true;
-  const space = new window.Event('keydown', { bubbles: true });
+  const space = new window.Event('keydown', { bubbles: true, cancelable: true });
   space.key = ' ';
   input.dispatchEvent(space);
-  click(input, window);
+  assert.equal(space.defaultPrevented, true);
   assert.equal(input.checked, false);
   assert.deepEqual(events.at(-1).choices, []);
 });
@@ -110,6 +110,39 @@ test('a settled Ask shows its choice title in the shared folded line', () => {
   assert.equal(row.querySelector('.v-answer-summary').textContent, 'Here');
   assert.equal(row.tagName, 'DIV');
   assert.equal(fig.querySelector('input'), null);
+});
+
+test('a text-only tool question keeps its full draft and folds in place', () => {
+  const { document, window } = dom();
+  const events = [];
+  let state = { mode: 'open', choices: [], text: '' };
+  const control = renderAsk({ type: 'ask', key: 'why', title: 'Why?', multiple: false, children: [], line: 0 }, {
+    document, context: 'Explain the change.', host: { question: () => state, onEvent: (e) => events.push(e) },
+  });
+  document.body.append(control);
+  const text = control.querySelector('textarea');
+  assert.equal(control.querySelector('.v-ask-context').textContent, 'Explain the change.');
+  assert.equal(control.querySelector('input[type="radio"]'), null);
+  text.value = 'First line\nSecond line';
+  text.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.deepEqual(events.at(-1), { type: 'answer', key: 'why', choices: [], text: text.value, other: true, remarks: {} });
+
+  state = { ...events.at(-1), mode: 'answered' };
+  syncVisualQuestions(control);
+  const answer = control.querySelector('.v-answer-result');
+  assert.equal(answer.querySelector('.v-answer-summary').textContent, text.value);
+  assert.equal(control.querySelector('.v-ask-context').hidden, true);
+  click(answer, window);
+  assert.deepEqual(events.at(-1), { type: 'edit-answer', key: 'why' });
+
+  state.mode = 'open';
+  syncVisualQuestions(control);
+  assert.equal(control.querySelector('textarea'), text);
+  assert.equal(control.querySelector('.v-choices').hidden, false);
+  state.mode = 'dropped';
+  syncVisualQuestions(control);
+  assert.equal(control.querySelector('.v-choices').hidden, true);
+  assert.equal(answer.hidden, true);
 });
 
 test('unlinked cards and items emit chips without taking over linked clicks or folds', () => {

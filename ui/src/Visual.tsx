@@ -8,6 +8,8 @@ import { useManager } from './store';
 import { splitFileLink } from '../../src/visual';
 import { defaultLinkInfo, renderVisual, syncVisualQuestions, type VisualHost, type VisualLinkInfo } from '../../src/visualrender';
 
+export const questionAnchor = (setId: string, key: string) => `ask-${encodeURIComponent(setId)}:${encodeURIComponent(key)}`;
+
 /** What a visual needs from the transcript: links to experts and files. */
 export type VisualCtx = {
   agent: AgentRecord;
@@ -30,9 +32,10 @@ export function VisualView({ title, markup, block = false, live = false, questio
   const { questionSets } = useManager();
   const set = questionSetId ? questionSets.get(questionSetId) : undefined;
   const drafts = useQuestionDrafts(questionSetId);
-  const questionHost = useRef<Pick<VisualHost, 'question' | 'onEvent'>>({});
+  const questionHost = useRef<Pick<VisualHost, 'question' | 'questionAnchor' | 'onEvent'>>({});
   questionHost.current = {
     question: (key) => inlineQuestionState(set, drafts, key),
+    questionAnchor: (key) => questionSetId && questionAnchor(questionSetId, key),
     onEvent: (event) => {
       if (set && (event.type === 'answer' || event.type === 'edit-answer')) editInlineQuestion(set, event);
     },
@@ -43,6 +46,7 @@ export function VisualView({ title, markup, block = false, live = false, questio
   const host = useMemo(() => ({
     ...transcriptHost(() => now.current, (event) => questionHost.current.onEvent?.(event)),
     question: (key: string) => questionHost.current.question?.(key),
+    questionAnchor: (key: string) => questionHost.current.questionAnchor?.(key),
   }), []);
   const agentId = ctx.agent.id;
   // Expert links read the agent list when drawn: redraw when the chat's experts change.
@@ -58,7 +62,7 @@ export function VisualView({ title, markup, block = false, live = false, questio
   useEffect(() => {
     const figure = ref.current?.firstElementChild;
     if (figure instanceof HTMLElement) syncVisualQuestions(figure);
-  }, [set, drafts]);
+  }, [set, drafts, questionSetId]);
   return <div className="visual-mount" ref={ref} data-question-set={questionSetId} />;
 }
 

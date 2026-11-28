@@ -197,7 +197,7 @@ export function Composer({ agent, agents, focused, run, onInterrupt }: Props) {
     await run(() => sendAnswerChips(answers, async () => {
       const message = [value, topics.map((title) => `about: ${title}`).join('\n'), ...pages.map((p) => formatPageInput(p, agent.cwd))].filter(Boolean).join('\n\n');
       await commands.send(agent.id, message, attached.map(({ mediaType, data }) => ({ mediaType, data })), answers.map((chip) => chip.payload));
-      for (const p of pages) pageInputs.clear(agent.id, p.path);
+      for (const p of pages) pageInputs.clear(agent.id, p.path, p);
       if (topics.length) pageInputs.removeTopics(agent.id, topics);
       if (value) promptHistory.add(agent.id, value);
       setHistory(null);
