@@ -28,7 +28,7 @@ const PAGE_DESCRIPTION = `Opens an HTML page you wrote in a panel beside the cha
 
 **Then** fix what the result's warnings name, by editing the page in place. In your reply, say in one line what the page holds and what you need from the user; don't repeat the page.`;
 
-const GUIDE_DESCRIPTION = `Returns the guide for explaining with visuals and pages: the writing rules and the components reference (the visual markup), plus what you ask for. Call it before your first visual or page in a conversation, and again for a pattern or a page. The shared parts come only on the first call in a conversation; pass full: true when you no longer have them.`;
+const GUIDE_DESCRIPTION = `Returns the guide for explaining with visuals and pages: the writing rules and the components reference (the visual markup), plus what you ask for. Call it before your first visual or page in a conversation, and again for a pattern, a page or a recipe. The shared parts come only on the first call in a conversation; pass full: true when you no longer have them.`;
 
 const EXPORT_DESCRIPTION = `Writes a standalone copy of a page to keep or share, such as a plan to commit in docs/: one HTML file that opens in any browser without Centurion. The kit, Code excerpts, rendered Mermaid diagrams and the user's editable answers go into the copy. Open the page in the panel to draw its Mermaid diagrams before exporting. To change the copy, edit the page and export again.`;
 
@@ -56,6 +56,10 @@ export function displayTools(manager: Manager, agentId: string) {
       target: z.enum(GUIDE_TARGETS).optional().describe("reply (the default): visuals in your reply. page: a page for show_page; adds the design rules, the page rules and the page frame."),
       html: z.boolean().optional().describe('Adds rules for HTML blocks and the HTML design reference (typography, layout, colour, SVG and charts). Implied by target: "page".'),
       full: z.boolean().optional().describe('Send the shared parts again (after a summary, or in a subagent that never got them).'),
+      recipe: z
+        .union([z.string(), z.array(z.string())])
+        .optional()
+        .describe('Adds these recipes in full: worked figures and controls (an option switch, a state walkthrough, lanes…) to adapt. The HTML design part lists their names and when each fits.'),
     },
     async (args) => text(await visualGuide(manager, agentId, args)),
   ),

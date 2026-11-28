@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 
-const { assembleGuide, fillComponents, guideReader, partsFor, patternFor, GUIDE_PATTERNS } = await import('../src/guide.ts');
+const { assembleGuide, fillComponents, guideReader, partsFor, patternFor, recipeSummary, GUIDE_PATTERNS } = await import('../src/guide.ts');
 const { describeVisualElements, parseVisual, VISUAL_ELEMENTS } = await import('../src/visual.ts');
 const { guideDir } = await import('../src/paths.ts');
 const { checkPageText } = await import('../src/pagecheck-text.ts');
@@ -138,6 +138,60 @@ test("a chat's replacement wins, per file", async () => {
     assert.ok(out.text.includes('# Our house rules') && !out.text.includes('# Writing an explanation'));
     assert.ok(out.text.includes('# Visual components'), 'the packaged components');
     assert.ok(out.text.includes('Timelines.') && !out.text.includes('None.'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('every recipe says when it fits and what is cheaper, has working HTML and says what to adapt', async () => {
+  const names = await read.list('recipes');
+  assert.ok(names.length >= 5, `found ${names.length} recipes`);
+  for (const n of names) {
+    const text = await read(`recipes/${n}`);
+    assert.match(text, /^# .+/m, n);
+    assert.ok(recipeSummary(text), `${n}: a **Fits:** line`);
+    assert.match(text, /^\*\*Cheaper:\*\* .+/m, n);
+    assert.match(text, /^\*\*Adapt:\*\* .+/m, n);
+    const html = /^```html\n([\s\S]*?)^```$/m.exec(text)?.[1];
+    assert.ok(html, `${n}: an html example`);
+    assert.deepEqual(checkPageText(html, { inline: true }).map((i) => i.message), [], `${n} in a reply`);
+    const onPage = checkPageText(html).filter((i) => !/^No <(title|h1)>/.test(i.message));
+    assert.deepEqual(onPage.map((i) => i.message), [], `${n} on a page`);
+  }
+});
+
+test('the HTML part lists the recipes; recipe returns them in full', async () => {
+  const page = await assembleGuide({ task: 't', target: 'page' }, none, read);
+  const html = await assembleGuide({ task: 't', html: true }, none, read);
+  const plain = await assembleGuide({ task: 't' }, none, read);
+  for (const out of [page, html]) {
+    assert.match(out.text, /## Recipes/);
+    assert.match(out.text, /- `option-switch`: options that look different/);
+  }
+  assert.doesNotMatch(plain.text, /## Recipes/, 'a plain reply guide has no HTML part');
+  assert.doesNotMatch(page.text, /\*\*Adapt:\*\*/, 'only the list, not the recipes');
+
+  const one = await assembleGuide({ task: 't', recipe: 'lanes' }, new Set(['writing', 'components']), read);
+  assert.match(one.text, /^# Lanes$/m);
+  assert.match(one.text, /\*\*Adapt:\*\*/);
+  const two = await assembleGuide({ task: 't', recipe: ['lanes', 'option-switch.md'] }, new Set(['writing', 'components']), read);
+  assert.ok(two.text.includes('# Lanes') && two.text.includes('# Option switch'));
+  const unknown = await assembleGuide({ task: 't', recipe: 'gantt' }, new Set(['writing', 'components']), read);
+  assert.match(unknown.text, /No recipe named "gantt"\. Recipes: annotated-mockup, .*state-walkthrough\./);
+});
+
+test("a chat's recipes replace or add to the packaged ones", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'centurion-recipes-'));
+  try {
+    mkdirSync(path.join(dir, 'recipes'));
+    writeFileSync(path.join(dir, 'recipes', 'lanes.md'), '# Our lanes\n\n**Fits:** our own timelines.');
+    writeFileSync(path.join(dir, 'recipes', 'funnel.md'), '# Funnel\n\n**Fits:** drop-off between steps.');
+    const r = guideReader([dir, guideDir]);
+    const out = await assembleGuide({ task: 't', html: true, recipe: 'lanes' }, none, r);
+    assert.match(out.text, /- `lanes`: our own timelines\./);
+    assert.match(out.text, /- `funnel`: drop-off between steps\./);
+    assert.match(out.text, /- `option-switch`:/);
+    assert.ok(out.text.includes('# Our lanes') && !out.text.includes('# Lanes'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
