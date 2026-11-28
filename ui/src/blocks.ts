@@ -14,7 +14,7 @@ export type RenderBlock =
   | { kind: 'prose'; key: string; text: string; live: boolean; promptUuid?: string }
   | { kind: 'work'; key: string; steps: Step[]; live: boolean }
   | { kind: 'event'; key: string; text: string; level: 'info' | 'error'; at?: number; notification?: Notification }
-  | { kind: 'footer'; key: string; reply: Reply; tools: number; durationMs?: number }
+  | { kind: 'footer'; key: string; reply: Reply; tools: number; durationMs?: number; promptUuid?: string }
   | Delegation
   | { kind: 'plan'; key: string; planId: string; version: number }
   | { kind: 'questions'; key: string; setId: string }
@@ -173,7 +173,7 @@ export function toBlocks(items: Item[], replies: Reply[], running: boolean): Ren
     if (turn.reply && !silent) {
       const tools = turn.items.filter((i) => i.kind === 'tool').length;
       const durationMs = turn.reply.durationMs ?? (turn.prompt?.at ? Date.parse(turn.reply.at) - turn.prompt.at : undefined);
-      blocks.push({ kind: 'footer', key: `footer-${turn.prompt?.key ?? n}`, reply: turn.reply, tools, durationMs });
+      blocks.push({ kind: 'footer', key: `footer-${turn.prompt?.key ?? n}`, reply: turn.reply, tools, durationMs, promptUuid: turn.prompt?.uuid });
     }
   });
   return blocks;

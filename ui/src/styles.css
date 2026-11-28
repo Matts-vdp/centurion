@@ -3454,6 +3454,15 @@ button.tracker-row > svg:last-child {
   margin-bottom: 12px;
 }
 
+.turn-questions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.turn-questions .link-button { text-align: start; overflow-wrap: anywhere; }
+
 .turn-footer .done-check {
   color: var(--done);
   vertical-align: -2px;

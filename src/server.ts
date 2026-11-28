@@ -1106,18 +1106,24 @@ function layoutMeasure(body: Record<string, any>): LayoutMeasure {
   };
 }
 
+const cutAnswer = (value: unknown, max = 4000) => String(value ?? '').slice(0, max);
+
+function checkedRemarks(value: unknown): Record<string, string> {
+  const entries = value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value).slice(0, 50) : [];
+  return Object.fromEntries(entries.filter(([, remark]) => typeof remark === 'string').map(([key, remark]) => [cutAnswer(key, 200), cutAnswer(remark)]));
+}
+
 /** A page panel's answers, checked and trimmed: they end up inside exported files. */
 function pageAnswers(value: unknown): PageAnswer[] {
-  const cut = (v: unknown, max = 4000) => String(v ?? '').slice(0, max);
+  const cut = cutAnswer;
   return list(value, 'answers').slice(0, 100).map((a) => {
     const base = { key: cut(str(a.key, 'answers.key'), 200), question: cut(a.question) };
     if (typeof a.text === 'string') return { ...base, text: cut(a.text) };
-    const remarks = a.remarks && typeof a.remarks === 'object' ? Object.entries(a.remarks).slice(0, 50) : [];
     return {
       ...base,
       choices: list(a.choices ?? [], 'answers.choices').slice(0, 50).map((c) => ({ key: cut(c.key, 200), title: cut(c.title) })),
       other: typeof a.other === 'string' ? cut(a.other) : null,
-      remarks: Object.fromEntries(remarks.map(([k, v]) => [cut(k, 200), cut(v)])),
+      remarks: checkedRemarks(a.remarks),
     };
   });
 }
@@ -1141,7 +1147,8 @@ function answersOf(value: unknown): AnswerInput[] {
   return list(value, 'answers').map((answer) => ({
     questionId: str(answer.questionId, 'questionId'),
     choices: answer.choices === undefined ? [] : strings(answer.choices, 'choices'),
-    text: typeof answer.text === 'string' ? answer.text : '',
+    text: typeof answer.text === 'string' ? cutAnswer(answer.text) : '',
+    remarks: checkedRemarks(answer.remarks),
   }));
 }
 

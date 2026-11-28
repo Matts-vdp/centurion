@@ -139,6 +139,8 @@ What happens when, and a few numbers:
 
 Put an `Ask` where the reader needs to decide. Keep the keys stable. The user can pick options or answer in their own words. In a chat reply, the ready answers from the turn go out with the user's next message (Enter). On a page, answers go to the page chips and the standalone copy offers **Copy answers**.
 
+In both places, click a selected radio again or press Space to clear it. Choose **Other** to write a free answer, or **Add a remark** under a selected choice to explain the pick. Sent answers fold to a line with the question and its answer. Click **Change** to reopen it. If the reader replies without answering, **Answer here** reopens the question. A settled page question shows its recorded answer in the same folded style.
+
 ```visual id=cache-choice
 <Ask key="cache" title="Where should refreshed tokens be cached?" recommend="memory">
   <Choice key="memory" title="In memory">A restart drops the tokens.</Choice>

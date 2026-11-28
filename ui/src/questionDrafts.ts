@@ -1,12 +1,17 @@
 import { useSyncExternalStore } from 'react';
-import type { AnswerInput, CorrectionInput, QuestionSetAnswers } from '../../src/decisions';
+import { answerRemarks, type AnswerInput, type CorrectionInput, type QuestionSetAnswers } from '../../src/decisions';
 import type { VisualEvent, VisualQuestionState } from '../../src/visualrender';
 import type { QuestionSet } from './api';
-import { useManager } from './store';
+import { store, useManager } from './store';
 
 // Older inline drafts recorded the status when their answer control was opened.
-export type Draft = { choices: string[]; text: string; editing?: true | QuestionSet['status'] };
-type Drafts = { drafts: Record<string, Draft>; corrections: Record<string, string> };
+export type Draft = { choices: string[]; text: string; other?: boolean; remarks?: Record<string, string>; editing?: true | QuestionSet['status'] };
+type Drafts = {
+  drafts: Record<string, Draft>;
+  corrections: Record<string, string>;
+  // An accepted composer send can finish before its questions SSE event arrives.
+  submitted?: { before: QuestionSet; answers: AnswerInput[] };
+};
 export type AnswerChip = {
   title: string;
   changed: number;
@@ -46,7 +51,7 @@ function save(setId: string, state: Drafts): void {
   cache.set(setId, state);
   try {
     if (Object.keys(state.drafts).length || Object.keys(state.corrections).length) {
-      sessionStorage.setItem(key(setId), JSON.stringify(state));
+      sessionStorage.setItem(key(setId), JSON.stringify({ drafts: state.drafts, corrections: state.corrections }));
     } else sessionStorage.removeItem(key(setId));
   } catch {
     // Storage is a convenience only.
@@ -93,10 +98,12 @@ export function inlineQuestionState(set: QuestionSet | undefined, state: Drafts,
   const question = set?.questions.find((q) => q.id === key);
   if (!set || !question || set.status === 'dropped') return;
   const draft = getDraft(state, key);
-  if (draft && isEditing(set, draft)) return { ...draft, mode: 'open' };
-  if (question.answer) return { ...question.answer, mode: 'answered' };
+  if (draft && isEditing(set, draft)) return { ...draft, other: draft.other ?? !!draft.text, mode: 'open' };
+  const sent = state.submitted?.before === set ? state.submitted.answers.find((answer) => answer.questionId === key) : undefined;
+  if (sent) return { choices: sent.choices ?? [], text: sent.text ?? '', other: !!sent.text, remarks: sent.remarks, mode: 'answered' };
+  if (question.answer) return { ...question.answer, other: !!question.answer.text, mode: 'answered' };
   if (set.status === 'chat') return { ...emptyDraft, mode: 'chat' };
-  return { ...(draft ?? emptyDraft), mode: 'open' };
+  return { ...(draft ?? emptyDraft), other: draft?.other ?? !!draft?.text, mode: 'open' };
 }
 
 export function editInlineQuestion(set: QuestionSet, event: Extract<VisualEvent, { type: 'answer' | 'edit-answer' }>): void {
@@ -105,9 +112,9 @@ export function editInlineQuestion(set: QuestionSet, event: Extract<VisualEvent,
   if (!current) return;
   if (event.type === 'edit-answer') {
     const draft = current.mode === 'chat' ? getDraft(state, event.key) ?? current : current;
-    setQuestionDraft(set.id, event.key, { choices: draft.choices, text: draft.text, editing: true });
+    setQuestionDraft(set.id, event.key, { choices: draft.choices, text: draft.text, other: draft.other, remarks: draft.remarks, editing: true });
   } else if (current.mode === 'open') {
-    setQuestionDraft(set.id, event.key, { choices: event.choices, text: event.text });
+    setQuestionDraft(set.id, event.key, { choices: event.choices, text: event.text, other: event.other, remarks: event.remarks });
   }
 }
 
@@ -118,15 +125,19 @@ export function answerChip(set: QuestionSet, source: Drafts): AnswerChip | undef
   for (const q of set.questions) {
     const draft = getDraft(source, q.id);
     if (!draft) continue;
-    const text = draft.text.trim();
+    const text = draft.other === false ? '' : draft.text.trim();
+    const remarks = answerRemarks(draft.choices, draft.remarks);
     if (!draft.choices.length && !text) continue;
     if (q.answer) {
       if (!isEditing(set, draft)) continue;
       const sameChoices = draft.choices.length === q.answer.choices.length && q.answer.choices.every((choice, i) => choice === draft.choices[i]);
-      if (sameChoices && text === q.answer.text) continue;
+      const oldRemarks = answerRemarks(q.answer.choices, q.answer.remarks);
+      const sameRemarks = Object.keys(remarks).length === Object.keys(oldRemarks).length
+        && Object.keys(remarks).every((key) => Object.hasOwn(oldRemarks, key) && oldRemarks[key] === remarks[key]);
+      if (sameChoices && text === q.answer.text && sameRemarks) continue;
       changed += 1;
     }
-    answers.push({ questionId: q.id, choices: draft.choices, text });
+    answers.push({ questionId: q.id, choices: draft.choices, text, remarks });
   }
   const corrections = set.resolved.flatMap((q) => {
     const text = Object.hasOwn(source.corrections, q.id) ? source.corrections[q.id].trim() : '';
@@ -156,6 +167,7 @@ export async function sendAnswerChips(chips: AnswerChip[], send: () => Promise<v
   if (!chips.length) return send();
   const ids = chips.map((chip) => chip.payload.setId);
   if (ids.some((id) => sending.has(id))) return;
+  const before = store.getState().questionSets;
   sending = new Set([...sending, ...ids]);
   publish();
   try {
@@ -172,7 +184,11 @@ export async function sendAnswerChips(chips: AnswerChip[], send: () => Promise<v
       for (const { questionId } of payload.corrections) {
         if (corrections[questionId] === source.corrections[questionId]) delete corrections[questionId];
       }
-      save(payload.setId, { drafts, corrections });
+      const previous = before.get(payload.setId);
+      const submitted = previous && store.getState().questionSets.get(payload.setId) === previous
+        ? { before: previous, answers: payload.answers }
+        : undefined;
+      save(payload.setId, { drafts, corrections, submitted });
     }
   } finally {
     const next = new Set(sending);

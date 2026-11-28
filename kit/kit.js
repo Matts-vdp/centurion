@@ -260,7 +260,8 @@
     const s = state.answers[d.key] ?? {};
     const chosen = d.options.filter((o) => d.visual ? s.chosen.includes(o.key) : o.input.checked);
     const otherChosen = d.visual ? s.otherSelected : d.other.input.checked;
-    if (!chosen.length && !otherChosen) return null;
+    const other = otherChosen ? (d.visual ? s.other : d.otherText.value).trim() : null;
+    if (!chosen.length && (d.visual ? !other : !otherChosen)) return null;
     const remarks = Object.fromEntries(chosen.flatMap((o) => {
       const r = Object.hasOwn(s.remarks ?? {}, o.key) ? s.remarks[o.key].trim() : '';
       return r ? [[o.key, r]] : [];
@@ -269,7 +270,7 @@
       key: d.key,
       question: d.question,
       choices: chosen.map((o) => ({ key: o.key, title: o.title })),
-      other: otherChosen ? (d.visual ? s.other : d.otherText.value).trim() : null,
+      other: d.visual ? other || null : other,
       remarks,
     };
   }

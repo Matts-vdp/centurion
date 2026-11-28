@@ -1500,6 +1500,7 @@ c-visual > .visual.bare > .visual-head {
 .visual .v-answer-edit:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .v-ask {
+  position: relative;
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -1553,7 +1554,7 @@ c-visual > .visual.bare > .visual-head {
 
 .visual .v-choice-detail > .v-text { margin: 0; }
 
-.visual .v-answer-text {
+.v-ask .v-answer-text {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -1566,19 +1567,48 @@ c-visual > .visual.bare > .visual-head {
   font-size: 13px;
 }
 
-.v-answer-result {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 12px;
-  color: var(--text-2);
-  font-size: 13px;
+.v-ask-heading-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.visual .v-answer-edit { color: var(--accent-text); }
-.visual :is(.v-chip-title, .v-chip-fold, .v-answer-text, .v-answer-edit, .v-choice-head input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.v-answer-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  padding: 4px;
+  text-align: start;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 
-.inline-question-send .plan-foot-text { min-width: 0; }
+button.v-answer-result { cursor: pointer; }
+button.v-answer-result:hover { background: var(--fill); }
+.v-answer-state { grid-row: 1 / span 2; align-self: start; }
+.v-answer-state svg { vertical-align: -2px; }
+.v-answer-result[data-answer-state="answered"] .v-answer-state { color: var(--done); }
+.v-answer-question { color: var(--text-2); }
+.v-answer-summary { grid-area: 2 / 2; font-size: 12px; }
+.v-answer-action { grid-area: 1 / 3; color: var(--accent-text); }
+.v-answer-state .c-state[data-state="done"]::before { background: var(--done); }
+
+.v-ask .v-answer-edit { color: var(--accent-text); justify-self: start; }
+.visual :is(.v-chip-title, .v-chip-fold):focus-visible,
+.v-ask :is(.v-answer-text, .v-answer-edit, .v-answer-result, .v-choice-head input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 @container (max-width: 320px) {
   .v-choice-head { grid-template-columns: auto auto minmax(0, 1fr); }

@@ -304,11 +304,13 @@ test('a successful turn opens one persisted question set from its checked reply 
     assert.equal(set.status, 'chat');
     assert.throws(() => manager.answerQuestions(set.id, [{ questionId: 'checks', choices: ['lint'] }, { questionId: 'unknown', text: 'invalid' }], []), /Unknown question/);
     assert.equal(set.questions[0].answer, undefined);
-    manager.answerQuestions(set.id, [{ questionId: 'where', choices: ['hosted'] }], []);
+    manager.answerQuestions(set.id, [{ questionId: 'where', choices: ['hosted'], remarks: { hosted: 'Use staging', local: 'Ignore' } }], []);
     assert.equal(set.status, 'open');
     assert.equal(chat.queue.length, 1);
     assert.match(chat.queue[0].text, /where: Where should it run\?\n  Answer: Hosted \(choice key "hosted"\)/);
-    assert.doesNotMatch(chat.queue[0].text, /\bExplain\b/);
+    assert.match(chat.queue[0].text, /Remark on Hosted: “Use staging”/);
+    assert.deepEqual(set.questions[1].answer.remarks, { hosted: 'Use staging' });
+    assert.doesNotMatch(chat.queue[0].text, /\bExplain\b|Ignore/);
     manager.answerQuestions(set.id, [{ questionId: 'checks', choices: ['lint', 'types'] }], []);
     assert.equal(set.status, 'answered');
     assert.deepEqual(events.map((e) => e.status), ['open', 'chat', 'open', 'answered']);

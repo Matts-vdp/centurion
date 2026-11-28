@@ -296,7 +296,7 @@ export type Plan = {
 
 export type QuestionOption = { label: string; detail?: string; suggested?: boolean; key?: string };
 
-export type Answer = { choices: string[]; text: string; at: string };
+export type Answer = { choices: string[]; text: string; remarks?: Record<string, string>; at: string };
 
 export type UserQuestion = {
   id: string;
