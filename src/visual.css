@@ -1644,6 +1644,13 @@ c-visual > .visual.states {
 
 .v-ask .v-choice-detail > .v-text { margin: 0; }
 
+/* The choice is the box: cards inside it are bare rows, never tiles. */
+.v-choice-detail .v-tile {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
 .v-ask .v-ask-context {
   margin: 0;
   color: var(--text-2);

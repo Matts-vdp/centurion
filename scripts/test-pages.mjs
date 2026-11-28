@@ -480,3 +480,25 @@ test('export_page writes only .html files inside the roots, outside .centurion/p
   assert.match(undrawn.text, /1 diagram remains as source/);
   assert.match(readFileSync(path.join(own, 'docs', 'diagram.html'), 'utf8'), /<pre class="mermaid">flowchart/);
 });
+
+test('Mermaid colours come from classes, not style or classDef', async () => {
+  const classes = page('<pre class="mermaid">flowchart LR\n  A[Ping]:::ok --&gt; B[Stop]:::bad\n  class B warn</pre>');
+  assert.deepEqual(await messages(classes), []);
+  for (const line of ['style A fill:#f00', 'classDef hot fill:#f96', 'linkStyle 0 stroke:red']) {
+    const m = await messages(page(`<pre class="mermaid">flowchart LR\n  A --&gt; B\n  ${line}</pre>`));
+    assert.ok(m.some((x) => /sets colours by hand.*:::ok/.test(x)), m.join('\n'));
+  }
+});
+
+test('Cards inside a Choice parse as its content', async () => {
+  const html = page(`<c-visual>
+<Ask key="cache" title="Where?" recommend="mem">
+  <Choice key="mem" title="Memory">
+    <Card icon="check" tone="ok" title="Nothing new to run" />
+    <Card icon="x" tone="bad" title="A restart drops every token">Each restart.</Card>
+  </Choice>
+  <Choice key="redis" title="Redis" />
+</Ask>
+</c-visual>`);
+  assert.deepEqual(await messages(html), []);
+});

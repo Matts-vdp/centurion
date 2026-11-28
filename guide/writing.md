@@ -30,7 +30,7 @@ Readers scan: the first lines, then the first words of each block, down the left
 - **Claim first, evidence under it.** Each row, card, item and paragraph leads with what is true ("The bar read as a hole"), with its evidence as the quieter second line. Headings are claims too ("Resumed chats count their cost twice", not "Analysis"). Read alone, they tell the story.
 - **Label and value only for attributes** (`Branch`, `Took`, `Retry limit`), values under a line. A topic as a label ("Colour", "Why") with prose beside it hides the point.
 - **Tone shows the balance:** pros, cons and risks carry their tone and icon.
-- **A visual is a figure:** a sentence before it says what to look at, the text after it says what it means. One idea per figure, where the explanation needs it; the same picture per option, so only the difference changes. Never for decoration or a single fact.
+- **A visual is a figure:** a sentence before it says what to look at, the text after it says what it means. One idea per figure, where the explanation needs it; the same picture per option, so only the difference changes. Each option appears once: its reasons go inside its `Choice`, not in Cards before the question. Never for decoration or a single fact.
 - **Questions where they are asked:** each right after the explanation or options it depends on, never collected at the end. Only a question that belongs to no section, such as what to do next, goes last.
 
 ## Writing

@@ -10,11 +10,11 @@ What is being decided, and one line on why it needs deciding now and what it blo
 
 Per question:
 - Above the options, only what they don't already say: the constraint, the one fact that decides it.
-- The options with the same points in the same order under each, costs as visible as benefits, ending with what happens after that choice.
+- The options with the same points in the same order under each, costs as visible as benefits, ending with what happens after that choice. When you ask, the options are the question's Choices, each holding its own points: show each option once.
 - Recommend where you can, with the reasons and the case against right after, and the assumptions under it.
 - When the options differ in how something works, show it: the same picture per option, only the difference changed.
 - With more than about four options, group them or split the question.
-- The question comes right after its options and reasons, once. Several questions each sit in their own section.
+- The question comes right after what decides it, once. Several questions each sit in their own section.
 
 ## Ends with
 
@@ -27,7 +27,7 @@ Nothing after the last question but, at most, what happens once it is answered. 
 
 ## In a reply
 
-Show the options side by side when their trade-offs compare at a glance. Use the same points in the same order. Put the reasons, the case against and the assumptions where the reader needs them, then place the question beside the comparison.
+Show the options side by side when their trade-offs compare at a glance and you are not asking yet. Use the same points in the same order. When you ask, the same rows go inside each `Choice` instead (the components' Ask example), so each option appears once; the reasons for your pick, the case against and the assumptions go just before the question.
 
 ```visual id=options
 <Row>
@@ -62,18 +62,20 @@ One section per question, headed by the question as a claim ("Alerts belong in t
 
 ### Forms that fit
 
-**Reasons as rows next to the question**, when the options differ in what they cost and give:
+**Reasons as rows inside the Choices**, when the options differ in what they cost and give. The question is the comparison; nothing repeats the options above it:
 
 ```html
+<p>I recommend B: each switch sits where you already look. The case against: overrides spread across agents. A settings dialog planned anyway would favour C.</p>
 <c-visual>
-  <Card title="B: the same switches in the bell and each agent's menu" badge="Recommended" tone="accent">
-    <Card icon="check" tone="ok" title="Defaults and per-agent overrides in places you already look" />
-    <Card icon="x" tone="bad" title="Overrides spread across agents">Only the bell's "2 agents differ" line shows them together.</Card>
-    <Card icon="lightbulb" title="A settings dialog planned anyway would favour C" />
-  </Card>
   <Ask key="alerts" title="Where should the per-event switches live?" recommend="b">
-    <Choice key="a" title="A, more rows in the bell">One switch per agent, as today.</Choice>
-    <Choice key="b" title="B, the bell and each agent's menu">Default, On or Off per agent.</Choice>
+    <Choice key="a" title="A, more rows in the bell">
+      <Card icon="check" tone="ok" title="Everything in one place" />
+      <Card icon="x" tone="bad" title="The popover grows with every agent" />
+    </Choice>
+    <Choice key="b" title="B, the bell and each agent's menu">
+      <Card icon="check" tone="ok" title="Defaults and overrides where you already look" />
+      <Card icon="x" tone="bad" title="Overrides spread across agents">The bell's "2 agents differ" line names them.</Card>
+    </Choice>
   </Ask>
 </c-visual>
 ```

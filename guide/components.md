@@ -33,7 +33,7 @@ The second check is the one that fails after a restart.
 - **step="n"**, on any element inside `<Steps>`: it shows from step n (ghosted before). Number the steps from 1, one `<Step>` caption each. Use Steps for a sequence the reader should follow one move at a time (a request through the system, a migration); a plain flow reads at a glance.
 - **icon**: one of {{icons}}.
 - **Limits:** {{limits}}.
-- **Bigger diagrams** (many nodes, arrows that loop back, sequence diagrams, state machines, data models, charts with axes, gantt) are a ```mermaid block in the reply instead.
+- **Bigger diagrams** (many nodes, arrows that loop back, sequence diagrams, state machines, data models, charts with axes, gantt) are a ```mermaid block in the reply instead. Colour the nodes the point is about with a class, the same meanings as tone: `ok`, `bad`, `warn`, `accent` (the path or node that matters), or `hue0` to `hue5` to tell several parties or repos apart (`A[Ping]:::ok`, or `class done ok` in a state diagram). Leave the rest neutral, and never write `style`, `classDef` or colour values: the classes follow the theme.
 
 ## Examples
 
@@ -127,9 +127,19 @@ Put an `Ask` where the reader needs to decide. Keep the keys stable. The user ca
 
 The same control appears in `ask_user` question sets. A text-only `ask_user` question opens directly to a multiline answer field. Click a selected radio again or press Space to clear it. Choose **Other** to write a free answer, or **Add a remark** under a selected choice to explain the pick. Sent answers fold to a line with the question and its answer. Click **Change** to reopen it. If the reader replies without answering, **Answer here** reopens the question. A settled page question shows its recorded answer in the same folded style.
 
+Each option appears once, as its Choice. A line of text is enough when the options are simple. When they differ in what they cost and give, put the rows inside the Choice (they draw as bare rows) rather than in Cards before the Ask:
+
 ```visual id=cache-choice
 <Ask key="cache" title="Where should refreshed tokens be cached?" recommend="memory">
-  <Choice key="memory" title="In memory">A restart drops the tokens.</Choice>
-  <Choice key="redis" title="In Redis">The tokens survive a restart.</Choice>
+  <Choice key="memory" title="In memory">
+    <Card icon="check" tone="ok" title="Nothing new to run" />
+    <Card icon="x" tone="bad" title="A restart drops every token" />
+    <Card icon="arrow-right" title="Then: a map in auth/cache.ts" />
+  </Choice>
+  <Choice key="redis" title="In Redis">
+    <Card icon="check" tone="ok" title="Survives restarts, shared by every process" />
+    <Card icon="x" tone="bad" title="One more service to run and watch" />
+    <Card icon="arrow-right" title="Then: a Redis client in auth" />
+  </Choice>
 </Ask>
 ```
