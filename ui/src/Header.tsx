@@ -4,7 +4,7 @@ import { permissionNote } from './AlertsMenu';
 import { CacheTag } from './CacheTag';
 import { alertDefault, alertsOn, askPermission, setAgentAlerts, useAlertPermission, useAlertSettings } from './desktopNotify';
 import { useNow } from './hooks';
-import { CloseIcon, FolderIcon, MenuIcon, MoreIcon } from './icons';
+import { CloseIcon, FileIcon, FolderIcon, MenuIcon, MoreIcon } from './icons';
 import { AgentMark, StateDot } from './Mark';
 import { ModelPicker } from './ModelPicker';
 import { agentState, archiveBlocker, folderName, money } from './status';
@@ -21,10 +21,13 @@ type Props = {
   onOpenDrawer?: () => void;
   filesOpen: boolean;
   onToggleFiles: () => void;
+  /** The page this agent showed last: the Page chip toggles it. Null until the agent shows one. */
+  page: { open: boolean; path: string; title: string | null } | null;
+  onTogglePage: () => void;
 };
 
 /** Two lines: the breadcrumb as the title with the agent's tools, then its status as a sentence. */
-export function Header({ agent, parent, agents, run, onSelect, onClose, onOpenDrawer, filesOpen, onToggleFiles }: Props) {
+export function Header({ agent, parent, agents, run, onSelect, onClose, onOpenDrawer, filesOpen, onToggleFiles, page, onTogglePage }: Props) {
   const { activity } = useManager();
   const seen = lastSeen.use();
   const [menu, setMenu] = useState(false);
@@ -99,6 +102,19 @@ export function Header({ agent, parent, agents, run, onSelect, onClose, onOpenDr
             <FolderIcon size={13} />
             <span className="chip-label">{folderName(agent.cwd)}</span>
           </button>
+          {page && (
+            <button
+              className={`chip files-chip page-tag${page.open ? ' on' : ''}`}
+              title={`${page.title ?? page.path}
+${page.open ? 'Close' : 'Show'} the page`}
+              aria-label={`${page.open ? 'Close' : 'Show'} the page`}
+              aria-pressed={page.open}
+              onClick={onTogglePage}
+            >
+              <FileIcon size={13} />
+              <span className="chip-label">Page</span>
+            </button>
+          )}
           <span className="mono header-cost" title="Total cost of this agent">
             {money(agent.costUsd)}
           </span>

@@ -38,6 +38,20 @@ export type SubagentBlock = {
   report?: string;
 };
 
+/** The page the agent showed last (a `show_page` call the tool accepted), with an absolute path; null when it showed none. */
+export function lastShownPage(items: Item[], cwd: string): { path: string; title: string | null } | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.kind !== 'tool' || displayName(item.name) !== 'show_page' || item.result === undefined || item.isError || typeof item.input.path !== 'string') continue;
+    const opened = /^Opened beside the chat \(version (\d+), (.+?)\)[.,]/.exec(item.result);
+    const given = opened?.[2] ?? item.input.path;
+    const path = /^([a-zA-Z]:)?[\\/]/.test(given) ? given : `${cwd.replace(/[\\/]+$/, '')}/${given}`;
+    const title = typeof item.input.title === 'string' && item.input.title.trim() ? item.input.title.trim() : null;
+    return { path, title };
+  }
+  return null;
+}
+
 type Turn = { prompt?: PromptItem; items: Item[]; reply?: Reply };
 
 /** create_expert or message_expert, with what came back about it folded in. */

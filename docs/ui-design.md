@@ -164,7 +164,7 @@ Mermaid fences in replies and Files panel Markdown use Soft cards. Rectangular n
 
 Diagrams sit directly in the reading column and scroll sideways when needed. **Source** opens the code, which also appears when drawing fails. `ui/src/Mermaid.tsx` loads Mermaid on first use and redraws on theme changes. The shared config in `ui/src/mermaidConfig.ts` uses strict mode, app tokens and Mermaid’s SVG classes. See the upgrade notes in [the style mockup](mockups/mermaid-styles.html).
 
-On pages, `<pre class="mermaid">` draws in the same Soft cards style. The Page panel shows a quiet text placeholder while the app draws and shows the error alongside the source if drawing fails. Wide diagrams scroll within the page column. Browser tabs and exported copies switch between the light and dark SVGs with the reader's colour scheme.
+The header has a **Page** chip beside the folder chip once the agent has shown a page (`show_page`). It opens the agent's latest page in the Page panel and closes it again, like the folder chip does for Files; it shows the accent wash while the panel is open and only its icon in narrow panes. On pages, `<pre class="mermaid">` draws in the same Soft cards style. The Page panel shows a quiet text placeholder while the app draws and shows the error alongside the source if drawing fails. Wide diagrams scroll within the page column. Browser tabs and exported copies switch between the light and dark SVGs with the reader's colour scheme.
 
 ## 5a. Permission requests
 

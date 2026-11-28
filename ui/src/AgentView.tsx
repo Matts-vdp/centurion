@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { commands, type AgentRecord } from './api';
 import { Composer } from './Composer';
 import { FilesPanel } from './Files';
 import { fileLinks, panels, usePanel, type OpenRequest } from './fileStore';
+import { lastShownPage } from './blocks';
 import { Header } from './Header';
 import { PagePanel } from './PagePanel';
 import { layoutRequests, pageLinks, pagePanels, requestKey, samePage, usePagePanel } from './pageStore';
@@ -75,6 +76,13 @@ export function AgentView({ agent, agents, epoch, pane, focused, onSelect, onClo
   // Pages: the Page panel takes the right slot instead of Files while it is open (per pane, like Files).
   const page = usePagePanel(pane);
   const pageOpen = !!page.path && page.agentId === agent.id;
+  // The Page chip in the header appears once the agent has shown a page and toggles it.
+  const shown = useMemo(() => lastShownPage(transcript.items, agent.cwd), [transcript.items, agent.cwd]);
+  const pageTarget = pageOpen ? { path: page.path!, title: page.title } : shown;
+  const togglePage = useCallback(() => {
+    if (pagePanels.isOpen(pane, agent.id)) pagePanels.close(pane);
+    else if (shown) pagePanels.open(pane, agent.id, shown.path, shown.title);
+  }, [pane, agent.id, shown]);
   const toggleFiles = useCallback(() => {
     if (pagePanels.isOpen(pane, agent.id)) {
       pagePanels.close(pane);
@@ -148,6 +156,8 @@ export function AgentView({ agent, agents, epoch, pane, focused, onSelect, onClo
         onOpenDrawer={onOpenDrawer}
         filesOpen={files.open && !pageOpen}
         onToggleFiles={toggleFiles}
+        page={pageTarget ? { open: pageOpen, path: pageTarget.path, title: pageTarget.title } : null}
+        onTogglePage={togglePage}
       />
       {error && (
         <div className="banner error">
