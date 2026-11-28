@@ -85,6 +85,7 @@ Condensed from established practice: NN/g (scanning patterns, inverted pyramid, 
 - **One idea per figure,** captioned with what it shows.
 - **Progressive disclosure:** the resting state holds what the reader needs to decide; detail folds or sits on a second line.
 - **Cost-aware:** the cheapest form that carries the shape (the ladder).
+- **A question sits with what it asks about.** Each `Ask` comes right after the explanation, figure or option it depends on, so the user answers while the context is in view, not after scrolling back up. The page's first screen says what is asked (`<c-contents>` lists the open questions and links to them). Only a question that belongs to no section, such as what to do next, goes at the end. There is no "Open questions" section that collects them all.
 
 The Never list stays, minus the entries that pointed at kit blocks.
 
@@ -132,6 +133,7 @@ Each pattern keeps its shared sections (opens with, body, ends with, pitfalls) a
 
 - **No single skeleton.** A minimal page frame (head, `main`, `h1`, lede) appears once in `page.md`. Each pattern instead shows what its page needs and two or three examples at different levels: for a decision, Card rows for reasons at level 2 and the option-switch recipe at level 5.
 - **No kit blocks in the examples** beyond the components that remain.
+- **Questions where they belong.** The shared sections now teach agents to collect questions at the end: plan's "Ends with: open questions", decision's "Ends with: the question itself", and the decision and plan skeletons that put every `Ask` together after the content. Rewrite them so each question follows its section (a plan's step or risk, a decision's options, a review's finding). "Ends with" keeps only the next step or the one question that belongs to no section. In the baseline, the plan page collects six questions at the bottom, while the report page puts each next to its track and reads better.
 
 ### 4.8 Checks
 
@@ -150,6 +152,7 @@ Guide changes are prompt engineering, so they are measured, not guessed.
 - **Runs:** each task as a page request to a fresh chat on a test manager (separate config, port and state file), one model, tiny prompts. Output pages are kept in `docs/mockups/guide-evals/<round>/`.
 - **Rubric,** scored per page by the user, with Claude's notes beside it:
   - Within ten seconds, is it clear what the page is about and what is asked?
+  - Can each question be answered without scrolling back to its context? (Part of Readable.)
   - Did the agent pick the right level for each piece of content, neither cheaper nor more expensive than needed?
   - Is it readable and consistent with `docs/ui-design.md`, in light and dark, at panel width and full screen?
   - What did the page cost in tokens and turns?

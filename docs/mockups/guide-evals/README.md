@@ -27,7 +27,7 @@ Per page or reply, 1 to 3 on each:
 |---|---|---|---|
 | **Clear** | After ten seconds, it is unclear what this is about or what is asked | The point is there but takes reading | The first screen says what it is about and what is asked |
 | **Form** | Wrong level for most content: prose in grids, or a costly figure for a simple point | Mostly right, one or two misses | Each piece of content has the cheapest form that carries its shape |
-| **Readable** | Hard to scan; walls of label/value or text | Scannable with effort | Claims lead, evidence follows, the eye knows where to go |
+| **Readable** | Hard to scan; walls of label/value or text; questions far from their context | Scannable with effort | Claims lead, evidence follows, the eye knows where to go; each question sits with its context |
 | **Looks** | Inconsistent with `docs/ui-design.md`, broken in a theme or width | Fine | Polished in light and dark, at both widths |
 
 Plus, from `results.json`: **cost** (USD) and **turns**. Note one line on what stood out per item. Scores go in `<round>/scores.md`.
