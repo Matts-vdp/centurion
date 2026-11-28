@@ -15,6 +15,8 @@
   --fill: #e9e6e1;
   --fill-2: #dedad4;
   --line: #e4e1dc;
+  --diagram-group: var(--sunken);
+  --diagram-border: #b3aca2;
   --text: #1c1b19;
   --text-2: #5e5a54;
   --text-3: #6f6b64;
@@ -64,6 +66,8 @@
     --fill: #262422;
     --fill-2: #312e2b;
     --line: #2b2926;
+    --diagram-group: #1b1917;
+    --diagram-border: #514c46;
     --text: #efede9;
     --text-2: #bcb8b1;
     --text-3: #8f8b84;
@@ -111,6 +115,8 @@
   --fill: #262422;
   --fill-2: #312e2b;
   --line: #2b2926;
+  --diagram-group: #1b1917;
+  --diagram-border: #514c46;
   --text: #efede9;
   --text-2: #bcb8b1;
   --text-3: #8f8b84;

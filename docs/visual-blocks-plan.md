@@ -4,7 +4,7 @@ Agents have two ways to show things: `show_visual` (a small visual in the transc
 
 This plan brings the two together. An explanation is prose with visual blocks where they help, written in the reply itself. A page is a document beside the chat, built from the same components. Replies and pages share a parser, renderer, guide and answer controls. The reply sends through the turn's question set and the page sends through its chips. Two smaller features belong with it: Mermaid diagrams drawn in the app's own style (3.9), and saving a page as a standalone HTML file (3.10). Sections 1 and 2 give the reasons and the decisions, section 3 the design, section 4 the steps and their status.
 
-Status: steps 0 (folded into 2), 1 (the Stop hook works), 2 (`visual_guide`), 3 (blocks in the reply), 4 (one renderer), 5 (inline questions and card chips), 6 (`Steps` and `Linked`), 7 (HTML blocks), 8 (shared components on pages) and 10 (exporting a page) are done. Steps 9 and 11 remain.
+Status: steps 0 (folded into 2), 1 (the Stop hook works), 2 (`visual_guide`), 3 (blocks in the reply), 4 (one renderer), 5 (inline questions and card chips), 6 (`Steps` and `Linked`), 7 (HTML blocks), 8 (shared components on pages), 9 (styled Mermaid diagrams) and 10 (exporting a page) are done. Step 11 remains.
 
 ## 1. Where we are
 
@@ -156,12 +156,8 @@ Files: `guide/pages/` becomes `guide/writing.md`, `guide/components.md` (generat
 
 ### 3.9 Mermaid in the app's style
 
-Today `ui/src/Mermaid.tsx` renders with `theme: 'base'` and fills `themeVariables` from `styles.css` (colours, the font, series hues for pies and xycharts). That gets the colours right but keeps Mermaid's shapes, weights and spacing, which don't fit `ui-design.md`.
-
-- **Soft cards is the chosen style** across diagram types. Use Mermaid's `themeCSS` hook to style its generated SVG. Keep Mermaid's current source syntax, layout and rendering. Design in dark mode first and check light mode too.
-- Use rounded nodes on `--raised`, hairline borders, quiet connectors, legible edge labels and soft group panels. Give sequence participants clearer labels and make lifelines recede. Use the transcript type scale and preserve the shapes, line patterns and marks that carry meaning in each diagram type.
-- **Design reference.** `docs/mockups/mermaid-styles.html` shows CSS variants on Mermaid renders. The hand-placed State and Sequence studies illustrate typography and visual emphasis. Use those details where the generated SVG supports them. Add the Mermaid style to `ui-design.md` when it ships.
-- The CSS keys on Mermaid's internal class names, which can change between versions; the mockup doubles as a check after a Mermaid upgrade.
+- **Soft cards** uses `themeVariables` and `themeCSS` from the exported `buildMermaidConfig()` in `ui/src/mermaidConfig.ts`. The transcript uses that config with Mermaid's existing syntax, layout and strict rendering. Colours follow the app's light and dark tokens, including the series hues for pies and xycharts.
+- The [UI design guide](ui-design.md#mermaid-diagrams) describes the style. The [mockup](mockups/mermaid-styles.html) keeps the design comparisons and the hand-placed State and Sequence studies. Its upgrade notes point to the app rules that depend on Mermaid's SVG classes.
 - Mermaid on pages is step 11 (3.11), drawn by the app rather than inlined into the page. Mermaid inside HTML blocks is not planned.
 
 ### 3.10 Exporting a page
@@ -201,7 +197,7 @@ Each step ships on its own with its own commit. The docs it touches (`visuals-re
 | 6 | **`Steps` and `Linked`** as shared components | done: in `VISUAL_ELEMENTS` (so the generated reference and the guide's examples have them) and the renderer. `step="n"` on any element inside a `Steps` (the arrow into it goes with it); `link="name"` on Cards and Items inside a `Linked` (a link a click follows still works there), `links="42=name"` on Code. Strict checks: a step past the captions, `step` / names / `links` outside their wrapper, a name only one part uses, a Steps in a Steps or a Linked in a Linked (each may hold the other), captions holding elements. Drawing clamps a step to the last one. Code lines are found by the pointer's position, so their text stays selectable. Run with Haiku: both passed the Stop hook, stepped with the mouse and the arrow keys and lit up on hover and Tab; on a page in the panel and in an exported copy too. The kit also retains the old tags for saved pages |
 | 7 | **HTML blocks** (3.6) | done. Lazy, sandboxed transcript figures with theme, height and link events, shared Stop hook checks and replacement by ID, and an HTML guide. Haiku results in 3.6. |
 | 8 | **Pages on the shared components** (3.8), the bake included | done. Shared validation and guide, page Ask answers and contents states, offline Code and Image, and compatibility for saved kit pages. |
-| 9 | **Mermaid in the app's style** (3.9). Apply Soft cards through CSS overrides. Independent | design picked. Implementation todo (the user takes this one) |
+| 9 | **Mermaid in the app's style** (3.9). Apply Soft cards through CSS overrides. Independent | done. `buildMermaidConfig()` styles the generated SVG in both themes and is ready for reuse in step 11. |
 | 10 | **Export a page** (3.10): the route, Save as HTML in the panel, `export_page`. Independent; can go any time | done: `GET .../page/export`, the panel's button (below 480 px its title bar takes two rows to fit it) and `export_page`; answers reported to the manager and written into the copy, still changeable |
 | 11 | **Mermaid on pages** (3.11): drawn by the app through the bridge, kept for tabs and exports, the guide. After step 9 | todo |
 
