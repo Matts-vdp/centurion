@@ -8,7 +8,7 @@
  * highlighting, a file's text (to highlight an excerpt with the lines above it) and an image's URL. What the reader
  * does leaves as events (`VisualEvent`): links, card chips and inline answers.
  */
-import { dedent, parseVisual, splitFileLink, type VisualAsk, type VisualBars, type VisualCard, type VisualCode, type VisualContainer, type VisualIcon, type VisualImage, type VisualItem, type VisualLinked, type VisualMore, type VisualNode, type VisualSteps, type VisualTimeline, type VisualTone, type VisualTree } from './visual.js';
+import { dedent, parseVisual, splitFileLink, type VisualAsk, type VisualAssumes, type VisualBars, type VisualCard, type VisualCode, type VisualContainer, type VisualIcon, type VisualImage, type VisualInline, type VisualItem, type VisualLinked, type VisualMore, type VisualNode, type VisualState, type VisualSteps, type VisualTimeline, type VisualTone, type VisualTree } from './visual.js';
 import { VISUAL_ICON_SVG } from './visualicons.js';
 
 /** How a link reads: the text of a quiet location chip, a tooltip, and for web links the address. */
@@ -244,6 +244,12 @@ class Ctx {
     }
     return out;
   }
+
+  /** A body text: `inline`, or with its States where they were written. */
+  prose(text: string, rich: VisualInline[] | undefined): Node[] {
+    if (!rich) return this.inline(text);
+    return rich.flatMap((part) => (typeof part === 'string' ? this.inline(part) : [drawState(part, this)]));
+  }
 }
 
 /** Click and Enter / Space on something that isn't a button. */
@@ -280,6 +286,11 @@ export function renderVisual(markup: string, options: VisualOptions = {}): HTMLE
   if (sourceOnly) {
     figure.append(ctx.h('div', { class: 'visual-broken' }, 'This visual could not be drawn; here is its source.'), sourceView());
     return figure;
+  }
+  // States alone are a few words, not a figure: no title line or Source toggle, so a page can set them in its own HTML.
+  if (!broken && !title && parsed.nodes.length > 0 && parsed.nodes.every((n) => n.type === 'state')) {
+    figure.remove();
+    return ctx.h('span', { class: 'visual states' }, ...parsed.nodes.map((n) => drawNode(n, false, ctx)));
   }
   const body = ctx.h('div', { class: 'visual-body' }, ...parsed.nodes.map((n) => drawNode(n, false, ctx)));
   let source = false;
@@ -349,7 +360,25 @@ function drawElement(node: VisualNode, inCard: boolean, ctx: Ctx): HTMLElement {
       return drawImage(node, ctx);
     case 'code':
       return drawCode(node, ctx);
+    case 'state':
+      return drawState(node, ctx);
+    case 'assumes':
+      return drawAssumes(node, ctx);
   }
+}
+
+/** A dot and a word, never colour alone. */
+function drawState(node: Pick<VisualState, 'state' | 'word' | 'step'>, ctx: Ctx): HTMLElement {
+  return ctx.h('span', { class: 'v-state', 'data-state': node.state, 'data-step': node.step }, node.word);
+}
+
+let assumesId = 0;
+
+function drawAssumes(node: VisualAssumes, ctx: Ctx): HTMLElement {
+  const id = `visual-assumes-${++assumesId}`;
+  return ctx.h('div', { class: 'v-assumes' },
+    ctx.h('div', { class: 'v-assumes-label', id }, 'Assumes'),
+    ctx.h('ol', { 'aria-labelledby': id }, ...node.items.map((item) => ctx.h('li', {}, ...ctx.prose(item.text, item.rich)))));
 }
 
 let questionId = 0;
@@ -364,7 +393,7 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
     const picks = keys.map((key) => ask.children.find((choice) => choice.key === key)?.title);
     const text = picks.length && picks.every(Boolean) ? picks.join(' · ') : ask.settled;
     return ctx.h('section', { class: 'v-ask', 'aria-labelledby': id }, title,
-      ctx.h('div', { class: 'v-answer-result' }, ctx.h('span', { class: 'c-state', 'data-state': 'done' }, 'Settled'), ...ctx.inline(text)));
+      ctx.h('div', { class: 'v-answer-result' }, drawState({ state: 'done', word: 'Settled' }, ctx), ...ctx.inline(text)));
   }
   const choices = ctx.h('div', { class: 'v-choices', role: ask.multiple ? 'group' : 'radiogroup', 'aria-labelledby': id });
   const other = ctx.h('input', { type: 'text', class: 'v-answer-text', placeholder: 'Something else…', 'aria-label': `Other answer for ${ask.title}` });
@@ -380,7 +409,7 @@ function drawAsk(ask: VisualAsk, ctx: Ctx): HTMLElement {
       ctx.h('span', { class: 'v-choice-title' }, ...ctx.inline(choice.title)),
       choice.key === ask.recommend ? ctx.h('span', { class: 'v-choice-recommend' }, 'Recommended') : null);
     const detail = choice.text || choice.children.length ? ctx.h('div', { class: 'v-choice-detail' },
-      choice.text ? ctx.h('p', { class: 'v-text' }, ...ctx.inline(choice.text)) : null,
+      choice.text ? ctx.h('p', { class: 'v-text' }, ...ctx.prose(choice.text, choice.rich)) : null,
       ...choice.children.map((child) => drawNode(child, true, ctx))) : null;
     const row = ctx.h('div', { class: 'v-choice' }, head, detail);
     choices.append(row);
@@ -563,7 +592,7 @@ function drawCard(card: VisualCard, inCard: boolean, ctx: Ctx): HTMLElement {
     fill.style.setProperty('--p', `${card.progress.fraction * 100}%`);
     el.append(ctx.h('div', { class: 'v-progress', role: 'progressbar', 'aria-valuenow': Math.round(card.progress.fraction * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill));
   }
-  if (card.text) el.append(ctx.h('p', { class: 'v-text' }, ...ctx.inline(card.text)));
+  if (card.text) el.append(ctx.h('p', { class: 'v-text' }, ...ctx.prose(card.text, card.rich)));
   if (card.children.length > 0) el.append(ctx.h('div', { class: 'v-children' }, ...card.children.map((c) => drawNode(c, true, ctx))));
   if (card.more) {
     const more = card.more;
@@ -585,7 +614,7 @@ function drawCard(card: VisualCard, inCard: boolean, ctx: Ctx): HTMLElement {
 
 /** Collapsed details, once opened: text and code. */
 function drawMore(more: VisualMore, ctx: Ctx): HTMLElement {
-  return ctx.h('div', { class: 'v-more' }, ...more.parts.map((p) => (p.type === 'text' ? ctx.h('p', {}, ...ctx.inline(p.text)) : drawCode(p, ctx))));
+  return ctx.h('div', { class: 'v-more' }, ...more.parts.map((p) => (p.type === 'text' ? ctx.h('p', {}, ...ctx.prose(p.text, p.rich)) : drawCode(p, ctx))));
 }
 
 /** A card's title, as a link when it has one the host can follow. */
@@ -658,7 +687,7 @@ function drawTreeItem(item: VisualItem, depth: number, ctx: Ctx): HTMLElement {
   const note = ctx.h('span', { class: 'v-tree-note', title: item.text });
   const drawNote = () => {
     const hidden = kids && !open ? countItems(item) : 0;
-    note.replaceChildren(...(item.text ? ctx.inline(item.text) : []));
+    note.replaceChildren(...(item.text ? ctx.prose(item.text, item.rich) : []));
     if (hidden > 0) note.append(ctx.h('span', { class: 'v-tree-hidden' }, `${item.text ? ' · ' : ''}${hidden} item${hidden === 1 ? '' : 's'}`));
   };
   drawNote();
@@ -726,7 +755,7 @@ function drawTimelineItem(item: VisualItem, later: boolean, ctx: Ctx): HTMLEleme
   const chevron = item.more ? ctx.chevron(false, 'v-chevron') : null;
   const fold = chevron && title.classList.contains('v-chip-title') ? chipFold(chevron, `Details for ${item.title}`, ctx) : head;
   if (chevron) head.append(fold === head ? chevron : fold);
-  const body = ctx.h('div', { class: 'v-tl-body' }, head, item.text ? ctx.h('p', { class: 'v-text' }, ...ctx.inline(item.text)) : null);
+  const body = ctx.h('div', { class: 'v-tl-body' }, head, item.text ? ctx.h('p', { class: 'v-text' }, ...ctx.prose(item.text, item.rich)) : null);
   if (item.more) {
     const more = item.more;
     let details: HTMLElement | null = null;

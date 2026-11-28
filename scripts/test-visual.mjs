@@ -73,6 +73,97 @@ test('strict mode is unchanged for correct markup', () => {
   assert.deepEqual(parseVisual(m).errors, []);
 });
 
+// ---------- State and Assumes ----------
+
+test('State on its own: the word is optional, the state is not', () => {
+  const m = '<Row><State state="running">Building</State><State state="waiting" /></Row><State state="failed" />';
+  assert.deepEqual(strict(m), []);
+  const [row, last] = parseVisual(m).nodes;
+  assert.deepEqual(row.children.map((n) => [n.type, n.state, n.word]), [['state', 'running', 'Building'], ['state', 'waiting', 'Needs you']]);
+  assert.equal(last.word, 'Failed');
+  assert.match(strict('<State>Done</State>')[0], /needs state="…": running, done, waiting, failed/);
+  assert.match(strict('<State state="blocked" />')[0], /needs state=/);
+  assert.match(strict('<State state="constructor">x</State>')[0], /needs state=/);
+  assert.match(strict('<State state="done">' + 'x'.repeat(41) + '</State>')[0], /keep it under 40/);
+  assert.match(strict('<State state="done" tone="ok" />')[0], /has no attribute tone/);
+  assert.match(strict('<State state="done"><Card title="x" /></State>')[0], /holds its word only/);
+  // Drawing: a wrong state keeps its word without a colour; with nothing to say it is left out.
+  const l = lenient('<State state="blocked">Held</State><State />');
+  assert.deepEqual(l.errors, []);
+  assert.deepEqual(l.nodes.map((n) => [n.state, n.word]), [[undefined, 'Held']]);
+});
+
+test('State in running text stays where it was written; apart from text it is a part of its own', () => {
+  const card = parseVisual('<Card title="API">The check is <State state="failed">red</State>, the build\n  <State state="done" />.</Card>');
+  assert.deepEqual(card.errors, []);
+  const [node] = card.nodes;
+  assert.equal(node.text, 'The check is red, the build Done.');
+  assert.deepEqual(node.rich.map((p) => (typeof p === 'string' ? p : [p.state, p.word])),
+    ['The check is ', ['failed', 'red'], ', the build ', ['done', 'Done'], '.']);
+  assert.deepEqual(node.children, []);
+
+  // Two in a row keep a space between them.
+  assert.equal(parseVisual('<Card title="x">Both: <State state="done" /> <State state="failed" /></Card>').nodes[0].text, 'Both: Done Failed');
+
+  // No text beside it: a part of the card, also after a nested card.
+  const apart = parseVisual('<Card title="x">Body.<Card title="Sub" /><State state="done" /></Card>').nodes[0];
+  assert.equal(apart.text, 'Body.');
+  assert.equal(apart.rich, undefined);
+  assert.deepEqual(apart.children.map((c) => c.type), ['card', 'state']);
+  assert.deepEqual(parseVisual('<Card title="x"><State state="done" /></Card>').nodes[0].children.map((c) => c.type), ['state']);
+
+  const m = [
+    '<Tree><Item title="T1">Tests <State state="done">green</State></Item><Item title="T2"><State state="running" /></Item></Tree>',
+    '<Card title="x"><More>The run is <State state="failed" />.<Code>a</Code></More></Card>',
+    '<Ask key="q" title="Which?"><Choice key="a" title="A">Now <State state="running" /></Choice><Choice key="b" title="B"><State state="done" /></Choice></Ask>',
+  ].join('\n');
+  const parsed = parseVisual(m);
+  assert.deepEqual([...parsed.errors, ...parsed.warnings], []);
+  const [tree, more, ask] = parsed.nodes;
+  assert.deepEqual(tree.children.map((i) => i.text), ['Tests green', 'Running']);
+  assert.deepEqual(more.more.parts.map((p) => p.type), ['text', 'code']);
+  assert.equal(more.more.parts[0].text, 'The run is Failed.');
+  assert.equal(ask.children[0].text, 'Now Running');
+  assert.deepEqual(ask.children[1].children.map((c) => c.type), ['state']);
+
+  // The text limit counts the words of its States.
+  const long = '<Card title="x">' + 'y'.repeat(298) + ' <State state="done" /></Card>';
+  assert.match(strict(long)[0], /keep it under 300/);
+  assert.equal(lenient(long).nodes[0].rich, undefined);
+  // Where only Items go, and in a caption, it is refused.
+  assert.match(strict('<Tree><State state="done" /></Tree>')[0], /can't go in a <Tree>/);
+  assert.match(strict('<Steps><Step>A <State state="done" /></Step><Card step="1" title="x" /></Steps>')[0], /holds its caption's text only/);
+  // It steps like other parts.
+  assert.deepEqual(strict('<Steps><Step>a</Step><State step="1" state="done" /></Steps>'), []);
+});
+
+test('Assumes holds one-line Assume elements', () => {
+  const m = '<Assumes>\n  <Assume>One `API` process.</Assume>\n  <Assume>Retries are <State state="done">off</State>.</Assume>\n</Assumes>';
+  const parsed = parseVisual(m);
+  assert.deepEqual([...parsed.errors, ...parsed.warnings], []);
+  const [node] = parsed.nodes;
+  assert.equal(node.type, 'assumes');
+  assert.deepEqual(node.items.map((i) => i.text), ['One `API` process.', 'Retries are off.']);
+  assert.equal(node.items[0].rich, undefined);
+  assert.equal(node.items[1].rich[1].word, 'off');
+  // In the same places as other blocks.
+  assert.deepEqual(strict('<Card title="Verdict"><Assumes><Assume>x</Assume></Assumes></Card>'), []);
+  assert.deepEqual(strict('<Row><Assumes><Assume>x</Assume></Assumes><State state="done" /></Row>'), []);
+
+  assert.match(strict('<Assumes />')[0], /is empty/);
+  assert.match(strict('<Assumes><Assume></Assume></Assumes>')[0], /<Assume> is empty/);
+  assert.match(strict('<Assumes>One process.</Assumes>').join(' '), /put each assumption in an <Assume>/);
+  assert.match(strict('<Assumes><Card title="x" /></Assumes>')[0], /holds <Assume> lines only/);
+  assert.match(strict('<Assume>x</Assume>')[0], /goes directly inside <Assumes>/);
+  assert.match(strict('<Card title="x"><Assume>x</Assume></Card>')[0], /goes directly inside <Assumes>/);
+  assert.match(strict('<Assumes title="x"><Assume>y</Assume></Assumes>')[0], /takes no attributes/);
+  assert.match(strict('<Assumes><Assume>' + 'x'.repeat(141) + '</Assume></Assumes>')[0], /keep it under 140/);
+  const many = '<Assumes>' + '<Assume>x</Assume>'.repeat(8) + '</Assumes>';
+  assert.match(strict(many)[0], /has 8 lines/);
+  assert.equal(lenient(many).nodes[0].items.length, 8, 'drawn all the same');
+  assert.deepEqual(lenient('<Assumes />').nodes, []);
+});
+
 // ---------- blocks in the reply ----------
 
 test('ids from the info string', () => {

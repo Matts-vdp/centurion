@@ -297,3 +297,44 @@ test('broken blocks: Drawing… while the turn runs, then what can be drawn with
   assert.match(old.textContent, /could not be drawn/);
   assert.equal(old.querySelector('.visual-title').textContent, 'Old');
 });
+
+test('State draws a dot-and-word span: on its own, in running text, and in a tree note', () => {
+  const { fig } = draw('<Card title="API">The check is <State state="failed">red</State> since the `retry`.</Card>\n<State state="waiting" />\n<Tree><Item title="T1">Tests <State state="done">green</State></Item></Tree>');
+  const text = fig.querySelector('.v-card > .v-text');
+  assert.equal(text.innerHTML, 'The check is <span data-state="failed" class="v-state">red</span> since the <code>retry</code>.');
+  const alone = fig.querySelector('.visual-body > .v-state');
+  assert.deepEqual([alone.getAttribute('data-state'), alone.textContent], ['waiting', 'Needs you']);
+  assert.equal(fig.querySelector('.v-tree-note .v-state').textContent, 'green');
+  assert.ok(fig.querySelector('.visual-toggle'));
+});
+
+test('a block of States only is a bare line of them, so a page can set it in its own HTML', () => {
+  const { fig } = draw('<State state="done">Merged</State><State state="running" />');
+  assert.equal(fig.tagName, 'SPAN');
+  assert.equal(fig.className, 'visual states');
+  assert.deepEqual([...fig.children].map((n) => [n.className, n.getAttribute('data-state'), n.textContent]),
+    [['v-state', 'done', 'Merged'], ['v-state', 'running', 'Running']]);
+  assert.equal(fig.querySelector('button'), null, 'no Source toggle');
+  // A broken one is a figure again, with its Source toggle.
+  assert.ok(draw('<State state="done" /><Frobnicate />').fig.querySelector('.visual-toggle'));
+});
+
+test('Assumes draws a labelled numbered list', () => {
+  const { fig } = draw('<Assumes><Assume>One `API` process.</Assume><Assume>Retries are <State state="done">off</State>.</Assume></Assumes>');
+  const box = fig.querySelector('.v-assumes');
+  const label = box.querySelector('.v-assumes-label');
+  assert.equal(label.textContent, 'Assumes');
+  const list = box.querySelector('ol');
+  assert.equal(list.getAttribute('aria-labelledby'), label.id);
+  assert.deepEqual([...list.querySelectorAll('li')].map((li) => li.textContent), ['One API process.', 'Retries are off.']);
+  assert.equal(list.querySelector('li code').textContent, 'API');
+  assert.equal(list.querySelector('li .v-state').getAttribute('data-state'), 'done');
+});
+
+test('a settled Ask uses the State component', () => {
+  const { document } = dom();
+  const fig = renderVisual('<Ask key="q" title="Which?" settled="a"><Choice key="a" title="First" /></Ask>',
+    { block: true, document, host: { pageQuestion() {} } });
+  const state = fig.querySelector('.v-answer-result .v-state');
+  assert.deepEqual([state.getAttribute('data-state'), state.textContent], ['done', 'Settled']);
+});

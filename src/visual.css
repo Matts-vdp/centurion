@@ -1478,6 +1478,89 @@ c-visual > .visual.bare > .visual-head {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+
+/* ---------- State: a dot with a word, never colour alone. Unscoped: <c-contents> on a page uses it too. ---------- */
+
+.v-state {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.v-state::before {
+  content: '';
+  align-self: center;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-dot, var(--text-3));
+}
+
+.v-state[data-state='running'] { --c-dot: var(--running); }
+.v-state[data-state='done'] { --c-dot: var(--done); }
+.v-state[data-state='waiting'] { --c-dot: var(--waiting); }
+.v-state[data-state='failed'] { --c-dot: var(--failed); }
+
+/* On its own in a column, only as wide as its word. */
+:is(.visual-body, .v-column, .v-children, .v-steps-parts, .v-linked, .v-choice-detail) > .v-state {
+  align-self: flex-start;
+  justify-self: start;
+}
+
+/* A block of States only: a line of them; on a page, in the line of the HTML around it. */
+.visual.states {
+  flex-flow: row wrap;
+  gap: 4px 16px;
+  container-type: normal;
+}
+
+c-visual:has(> .visual.states) {
+  display: inline;
+}
+
+c-visual > .visual.states {
+  display: inline-flex;
+  font: inherit;
+}
+
+/* ---------- Assumes: numbered, one line each, under the conclusion they support ---------- */
+
+.v-assumes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.v-assumes-label {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.visual .v-assumes ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.visual .v-assumes li {
+  margin: 0;
+  padding: 0;
+}
+
+.visual .v-assumes li::marker {
+  color: var(--text-3);
+}
 .visual .v-chip-title,
 .visual .v-chip-fold,
 .visual .v-answer-edit {
