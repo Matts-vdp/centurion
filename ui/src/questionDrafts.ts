@@ -1,12 +1,18 @@
 import { useSyncExternalStore } from 'react';
+import { answerRemarks, type Answer } from '../../src/answers';
 import type { AnswerInput, CorrectionInput, QuestionSetAnswers } from '../../src/decisions';
 import type { VisualEvent, VisualQuestionState } from '../../src/visualrender';
 import type { QuestionSet } from './api';
-import { useManager } from './store';
+import { store, useManager } from './store';
 
 // Older inline drafts recorded the status when their answer control was opened.
-export type Draft = { choices: string[]; text: string; editing?: true | QuestionSet['status'] };
-type Drafts = { drafts: Record<string, Draft>; corrections: Record<string, string> };
+export type Draft = { choices: string[]; text: string; other?: boolean; remarks?: Record<string, string>; editing?: true | QuestionSet['status'] };
+type Drafts = {
+  drafts: Record<string, Draft>;
+  corrections: Record<string, string>;
+  // An accepted composer send can finish before its questions SSE event arrives.
+  submitted?: { before: QuestionSet; answers: AnswerInput[] };
+};
 export type AnswerChip = {
   title: string;
   changed: number;
@@ -46,7 +52,7 @@ function save(setId: string, state: Drafts): void {
   cache.set(setId, state);
   try {
     if (Object.keys(state.drafts).length || Object.keys(state.corrections).length) {
-      sessionStorage.setItem(key(setId), JSON.stringify(state));
+      sessionStorage.setItem(key(setId), JSON.stringify({ drafts: state.drafts, corrections: state.corrections }));
     } else sessionStorage.removeItem(key(setId));
   } catch {
     // Storage is a convenience only.
@@ -89,25 +95,31 @@ export function clearQuestionDrafts(setId: string): void {
   save(setId, empty);
 }
 
-export function inlineQuestionState(set: QuestionSet | undefined, state: Drafts, key: string): VisualQuestionState | undefined {
+export function inlineQuestionState(set: QuestionSet | undefined, state: Drafts, key: string, setAsideOpen = false): VisualQuestionState | undefined {
   const question = set?.questions.find((q) => q.id === key);
-  if (!set || !question || set.status === 'dropped') return;
+  if (!set || !question) return;
+  if (set.status === 'dropped') return { ...emptyDraft, mode: 'dropped' };
   const draft = getDraft(state, key);
-  if (draft && isEditing(set, draft)) return { ...draft, mode: 'open' };
-  if (question.answer) return { ...question.answer, mode: 'answered' };
-  if (set.status === 'chat') return { ...emptyDraft, mode: 'chat' };
-  return { ...(draft ?? emptyDraft), mode: 'open' };
+  if (draft && isEditing(set, draft)) return { ...draft, other: draft.other ?? !!draft.text, mode: 'open' };
+  const sent = state.submitted?.before === set ? state.submitted.answers.find((answer) => answer.questionId === key) : undefined;
+  const answer = sent ?? question.answer;
+  if (answer) {
+    const other = sent && sent.other === undefined ? sent.text : answer.other;
+    return { choices: answer.choices ?? [], text: other ?? '', other: other != null, remarks: answer.remarks, mode: 'answered' };
+  }
+  if (set.status === 'chat' && !setAsideOpen) return { ...emptyDraft, mode: 'chat' };
+  return { ...(draft ?? emptyDraft), other: draft?.other ?? !!draft?.text, mode: 'open' };
 }
 
-export function editInlineQuestion(set: QuestionSet, event: Extract<VisualEvent, { type: 'answer' | 'edit-answer' }>): void {
+export function editInlineQuestion(set: QuestionSet, event: Extract<VisualEvent, { type: 'answer' | 'edit-answer' }>, setAsideOpen = false): void {
   const state = read(set.id);
-  const current = inlineQuestionState(set, state, event.key);
-  if (!current) return;
+  const current = inlineQuestionState(set, state, event.key, setAsideOpen);
+  if (!current || current.mode === 'dropped') return;
   if (event.type === 'edit-answer') {
     const draft = current.mode === 'chat' ? getDraft(state, event.key) ?? current : current;
-    setQuestionDraft(set.id, event.key, { choices: draft.choices, text: draft.text, editing: true });
+    setQuestionDraft(set.id, event.key, { choices: draft.choices, text: draft.text, other: draft.other, remarks: draft.remarks, editing: true });
   } else if (current.mode === 'open') {
-    setQuestionDraft(set.id, event.key, { choices: event.choices, text: event.text });
+    setQuestionDraft(set.id, event.key, { choices: event.choices, text: event.text, other: event.other, remarks: event.remarks });
   }
 }
 
@@ -118,15 +130,24 @@ export function answerChip(set: QuestionSet, source: Drafts): AnswerChip | undef
   for (const q of set.questions) {
     const draft = getDraft(source, q.id);
     if (!draft) continue;
-    const text = draft.text.trim();
-    if (!draft.choices.length && !text) continue;
+    const other = draft.other === false ? null : draft.text.trim() || null;
+    const remarks = answerRemarks(draft.choices, draft.remarks);
+    if (!draft.choices.length && !other) continue;
     if (q.answer) {
       if (!isEditing(set, draft)) continue;
       const sameChoices = draft.choices.length === q.answer.choices.length && q.answer.choices.every((choice, i) => choice === draft.choices[i]);
-      if (sameChoices && text === q.answer.text) continue;
+      const oldRemarks = answerRemarks(q.answer.choices, q.answer.remarks);
+      const sameRemarks = Object.keys(remarks).length === Object.keys(oldRemarks).length
+        && Object.keys(remarks).every((key) => Object.hasOwn(oldRemarks, key) && oldRemarks[key] === remarks[key]);
+      if (sameChoices && other === q.answer.other && sameRemarks) continue;
       changed += 1;
     }
-    answers.push({ questionId: q.id, choices: draft.choices, text });
+    // Older reply drafts could have a single choice and free text at the same time.
+    const legacyText = q.kind === 'single' && draft.other === undefined && draft.choices.length && other;
+    const answer: Answer = { choices: draft.choices, other, remarks };
+    answers.push(legacyText
+      ? { questionId: q.id, choices: answer.choices, text: legacyText, remarks }
+      : { questionId: q.id, ...answer });
   }
   const corrections = set.resolved.flatMap((q) => {
     const text = Object.hasOwn(source.corrections, q.id) ? source.corrections[q.id].trim() : '';
@@ -156,6 +177,7 @@ export async function sendAnswerChips(chips: AnswerChip[], send: () => Promise<v
   if (!chips.length) return send();
   const ids = chips.map((chip) => chip.payload.setId);
   if (ids.some((id) => sending.has(id))) return;
+  const before = store.getState().questionSets;
   sending = new Set([...sending, ...ids]);
   publish();
   try {
@@ -172,7 +194,11 @@ export async function sendAnswerChips(chips: AnswerChip[], send: () => Promise<v
       for (const { questionId } of payload.corrections) {
         if (corrections[questionId] === source.corrections[questionId]) delete corrections[questionId];
       }
-      save(payload.setId, { drafts, corrections });
+      const previous = before.get(payload.setId);
+      const submitted = previous && store.getState().questionSets.get(payload.setId) === previous
+        ? { before: previous, answers: payload.answers }
+        : undefined;
+      save(payload.setId, { drafts, corrections, submitted });
     }
   } finally {
     const next = new Set(sending);

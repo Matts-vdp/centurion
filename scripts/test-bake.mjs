@@ -218,6 +218,17 @@ test('page Ask restores, changes and copies answers, and contents follow its sta
     const [open, settled] = document.querySelectorAll('.v-ask');
     assert.match(settled.textContent, /Settled.*First · Second/);
     assert.equal(settled.querySelector('input'), null);
+    const result = open.querySelector('button.v-answer-result');
+    assert.equal(result.hidden, true, 'standalone answers start editable');
+    const submitted = { cache: JSON.stringify(saved[0]) };
+    kit.setSubmittedAnswers(submitted);
+    assert.equal(result.hidden, false);
+    assert.equal(result.querySelector('.v-answer-summary').textContent, 'Memory — Fast');
+    result.click();
+    assert.equal(result.hidden, true);
+    kit.setSubmittedAnswers(submitted);
+    assert.equal(result.hidden, true, 'the same acknowledgement leaves a reopened question open');
+    assert.equal(changes.length, 0, 'folding and reopening do not change answers');
     const mem = open.querySelector('input[value="mem"]');
     assert.equal(mem.checked, true);
     assert.equal(open.querySelector('input[aria-label="Remark on Memory"]').value, 'Fast');
@@ -226,6 +237,10 @@ test('page Ask restores, changes and copies answers, and contents follow its sta
     disk.checked = true;
     disk.dispatchEvent(new window.Event('change', { bubbles: true }));
     assert.equal(changes.at(-1)[0].choices[0].key, 'disk');
+    kit.setSubmittedAnswers(submitted);
+    assert.equal(result.hidden, true, 'an older submission leaves a newer draft open');
+    kit.setSubmittedAnswers({ cache: JSON.stringify(kit.answers()[0]) });
+    assert.equal(result.hidden, false);
     document.querySelector('.c-bar button').click();
     assert.match(clipboard[0], /Where\?: Disk/);
     assert.doesNotMatch(clipboard[0], /Already picked/);

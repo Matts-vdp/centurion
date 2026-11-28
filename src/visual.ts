@@ -68,7 +68,7 @@ export type VisualSteps = {
 /** Parts that light up together: cards and items with the same `link` name, and Code lines named in `links`. */
 export type VisualLinked = { type: 'linked'; children: VisualNode[]; line: number };
 
-export type VisualChoice = { type: 'choice'; key: string; title: string; text?: string; rich?: VisualInline[]; children: VisualNode[]; line: number };
+export type VisualChoice = { type: 'choice'; key: string; title: string; text?: string; rich?: VisualInline[]; suggested?: boolean; children: VisualNode[]; line: number };
 export type VisualAsk = {
   type: 'ask'; key: string; title: string; recommend?: string; settled?: string; multiple: boolean; children: VisualChoice[]; line: number;
 };

@@ -144,7 +144,8 @@
   function answerOf(d) {
     const s = state.answers[d.key];
     const chosen = d.options.filter((o) => s.chosen.includes(o.key));
-    if (!chosen.length && !s.otherSelected) return null;
+    const other = s.otherSelected ? (s.other ?? '').trim() || null : null;
+    if (!chosen.length && !other) return null;
     const remarks = Object.fromEntries(chosen.flatMap((o) => {
       const r = Object.hasOwn(s.remarks, o.key) ? s.remarks[o.key].trim() : '';
       return r ? [[o.key, r]] : [];
@@ -153,9 +154,22 @@
       key: d.key,
       question: d.question,
       choices: chosen.map((o) => ({ key: o.key, title: o.title })),
-      other: s.otherSelected ? (s.other ?? '').trim() : null,
+      other,
       remarks,
     };
+  }
+
+  let submittedAnswers = new Map();
+  const reopenedAnswers = new Set();
+
+  /** The host folds only the exact answers it sent. A newer draft in the frame stays open. */
+  function setSubmittedAnswers(submitted) {
+    const next = new Map(Object.entries(submitted ?? {}));
+    for (const [key, value] of next) {
+      if (submittedAnswers.get(key) !== value) reopenedAnswers.delete(key);
+    }
+    submittedAnswers = next;
+    for (const [figure, sync] of visualQuestions) sync(figure);
   }
 
   /** The answered decisions in page order, then the page's own widgets' answers ({ key, question, text }). */
@@ -363,13 +377,18 @@
     const data = root.querySelector(':scope > script[data-c-code]');
     try { baked = JSON.parse(data?.textContent || '{}'); } catch { /* drawn without */ }
     const hosted = window.parent !== window;
-    const questions = new Set(); // the keys of the open questions this figure holds
+    const questions = new Map(); // the open questions this figure holds, by key
     const host = {
       describeLink: (link) => (hosted || /^https?:\/\//.test(link) ? V.defaultLinkInfo(link) : null),
       onEvent(event) {
         if (event.type === 'answer' && questions.has(event.key)) {
           Object.assign(state.answers[event.key], { chosen: event.choices, other: event.text, otherSelected: event.other, remarks: event.remarks });
           emit();
+          return true;
+        }
+        if (event.type === 'edit-answer' && questions.has(event.key)) {
+          reopenedAnswers.add(event.key);
+          V.syncVisualQuestions(figure);
           return true;
         }
         const e = new CustomEvent('c-visual', { detail: event, bubbles: true, cancelable: true });
@@ -387,7 +406,7 @@
         if (ask.settled) { settledDecisions.push(d); return; }
         if (decisions.some((q) => q.key === d.key)) return;
         decisions.push(d);
-        questions.add(d.key);
+        questions.set(d.key, d);
         // What this browser kept, filled out.
         const s = (state.answers[d.key] ??= {});
         s.chosen ??= [];
@@ -396,9 +415,12 @@
         s.remarks ??= {};
       },
       question(key) {
-        if (!questions.has(key)) return undefined;
+        const d = questions.get(key);
+        if (!d) return undefined;
         const s = state.answers[key];
-        return { mode: 'open', choices: s.chosen, text: s.other, other: s.otherSelected, remarks: s.remarks };
+        const submitted = submittedAnswers.get(key);
+        const folded = submitted && !reopenedAnswers.has(key) && submitted === JSON.stringify(answerOf(d));
+        return { mode: folded ? 'answered' : 'open', choices: s.chosen, text: s.other, other: s.otherSelected, remarks: s.remarks };
       },
     };
     const figure = V.renderVisual(markup, { block: true, host });
@@ -513,6 +535,7 @@
     repoHue,
     answers,
     setAnswers,
+    setSubmittedAnswers,
     answer,
     /** fn(answers) after every change; returns an unsubscribe function. */
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },

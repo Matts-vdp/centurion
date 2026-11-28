@@ -1,3 +1,4 @@
+import type { PageAnswer } from './answers.js';
 import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -50,16 +51,6 @@ export interface BakeOptions {
   /** The panel asks the app to draw these; tabs and standalone copies use the saved SVGs. */
   drawDiagrams?: boolean;
   diagrams?: ReadonlyMap<string, PageDiagram>;
-}
-
-/** One answer on a page: a decision's, or a page widget's (`text`). */
-export interface PageAnswer {
-  key: string;
-  question: string;
-  choices?: { key: string; title: string }[];
-  other?: string | null;
-  remarks?: Record<string, string>;
-  text?: string;
 }
 
 export interface BakeResult {

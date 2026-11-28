@@ -229,7 +229,7 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
             const input = pageInputs.find(agent.id, path);
             if (input?.notes.length) post({ type: 'notes', notes: input.notes });
             if (input?.answers.length) {
-              post({ type: 'answers', answers: input.answers });
+              post({ type: 'answers', answers: input.answers, submitted: input.submitted });
             }
             if (shown && input && input.title !== shown) pageInputs.update(agent.id, path, { title: shown });
             if (input && JSON.stringify(input.questions ?? []) !== JSON.stringify(questions.current)) pageInputs.update(agent.id, path, { questions: questions.current });
@@ -289,8 +289,11 @@ export function PagePanel({ agent, pane, state, onSelect }: Props) {
     };
   }, []);
 
-  // The input went out with a message: the page drops its notes (answers stay, as the page shows them).
-  useEffect(() => pageInputs.onClear((a, p) => a === agent.id && samePage(p, path) && post({ type: 'notes', notes: [] })), [agent.id, path]);
+  useEffect(() => pageInputs.onClear((a, p, { notes, submitted }) => {
+    if (a !== agent.id || !samePage(p, path) || !now.current.live) return;
+    post({ type: 'notes', notes });
+    if (submitted) post({ type: 'submitted-answers', submitted });
+  }), [agent.id, path]);
 
   // The agent showed it again, or edited it with Edit or Write: reload, keeping scroll, notes and answers.
   useEffect(() => store.onPage((e) => e.agentId === agent.id && samePage(e.path, path) && setReload((r) => r + 1)), [agent.id, path]);

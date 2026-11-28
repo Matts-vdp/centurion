@@ -5,7 +5,7 @@ import { fileLinks } from './fileStore';
 import { pageLinks } from './pageStore';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
-import { commands, type AgentRecord, type PermissionDecision, type PermissionRequest } from './api';
+import { commands, type AgentRecord, type PermissionDecision, type PermissionRequest, type QuestionSet } from './api';
 import { toBlocks, workDuration, workSummary, type RenderBlock, type Step } from './blocks';
 import { useNow } from './hooks';
 import {
@@ -37,7 +37,7 @@ import { AgentMark } from './Mark';
 import { MermaidBlock } from './Mermaid';
 import { PlanView } from './Plan';
 import { QuestionSetView } from './Questions';
-import { VisualView, type VisualCtx } from './Visual';
+import { questionAnchor, VisualView, type VisualCtx } from './Visual';
 import { HtmlBlock } from './HtmlBlock';
 import { findVisualBlocks } from '../../src/visualblocks';
 import { clock, duration, money } from './status';
@@ -68,7 +68,7 @@ export function Transcript({ transcript, loading, loadError, agent, agents, focu
   const inlineSets = useMemo(() => {
     const sets = new Map<string, string>();
     for (const set of questionSets.values()) {
-      if (set.orchestratorId === agent.id && set.promptUuid && set.status !== 'dropped') sets.set(set.promptUuid, set.id);
+      if (set.orchestratorId === agent.id && set.promptUuid) sets.set(set.promptUuid, set.id);
     }
     return sets;
   }, [agent.id, questionSets]);
@@ -240,7 +240,7 @@ function BlockView({ block, ctx, after }: { block: RenderBlock; ctx: Ctx; after?
     case 'event':
       return <EventLine block={block} ctx={ctx} />;
     case 'footer':
-      return <TurnFooter block={block} />;
+      return <TurnFooter block={block} questionSetId={block.promptUuid ? ctx.inlineSets.get(block.promptUuid) : undefined} />;
     case 'plan':
       return (
         <PlanView
@@ -1076,7 +1076,9 @@ function EventLine({ block, ctx }: { block: Extract<RenderBlock, { kind: 'event'
   );
 }
 
-function TurnFooter({ block }: { block: Extract<RenderBlock, { kind: 'footer' }> }) {
+function TurnFooter({ block, questionSetId }: { block: Extract<RenderBlock, { kind: 'footer' }>; questionSetId?: string }) {
+  const { questionSets } = useManager();
+  const set = questionSetId ? questionSets.get(questionSetId) : undefined;
   const { reply, tools, durationMs } = block;
   const time = durationMs !== undefined && durationMs > 0 ? duration(durationMs) : null;
   const parts: string[] = [];
@@ -1091,8 +1093,28 @@ function TurnFooter({ block }: { block: Extract<RenderBlock, { kind: 'footer' }>
         {!reply.isError && !reply.interrupted && <CheckIcon size={13} className="done-check" aria-hidden="true" />}
         {parts.join(' · ')}
       </span>
+      {set && set.status !== 'dropped' && set.questions.length > 1 && <TurnQuestionProgress set={set} />}
       {reply.isError && <span className="turn-error">{reply.text}</span>}
     </div>
+  );
+}
+
+function TurnQuestionProgress({ set }: { set: QuestionSet }) {
+  const open = set.questions.filter((q) => !q.answer);
+  return (
+    <span className="turn-questions">
+      <span>{set.questions.length - open.length} of {set.questions.length} answered</span>
+      {open.map((q) => (
+        <a key={q.id} className="link-button" href={`#${encodeURIComponent(questionAnchor(set.id, q.id))}`} onClick={(event) => {
+          const target = event.currentTarget.closest('.transcript')?.querySelector<HTMLElement>(
+            `[data-question-set="${CSS.escape(set.id)}"] [data-question-key="${CSS.escape(q.id)}"]`,
+          );
+          if (!target) return;
+          event.preventDefault();
+          target.scrollIntoView({ block: 'nearest' });
+        }}>{q.question}</a>
+      ))}
+    </span>
   );
 }
 

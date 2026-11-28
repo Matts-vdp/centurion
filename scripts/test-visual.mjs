@@ -11,6 +11,9 @@ const { MAX_HTML_BLOCK_BYTES } = await import('../src/pagecheck-text.ts');
 const { Manager } = await import('../src/manager.ts');
 const { managerTools } = await import('../src/tools.ts');
 const { routes } = await import('../src/server.ts');
+const { formatAnswer } = await import('../src/answers.ts');
+const { applyAnswers } = await import('../src/decisions.ts');
+const { StateStore } = await import('../src/state.ts');
 
 const strict = (m) => parseVisual(m).errors.map((e) => e.message);
 const lenient = (m) => parseVisual(m, { lenient: true });
@@ -395,11 +398,13 @@ test('a successful turn opens one persisted question set from its checked reply 
     assert.equal(set.status, 'chat');
     assert.throws(() => manager.answerQuestions(set.id, [{ questionId: 'checks', choices: ['lint'] }, { questionId: 'unknown', text: 'invalid' }], []), /Unknown question/);
     assert.equal(set.questions[0].answer, undefined);
-    manager.answerQuestions(set.id, [{ questionId: 'where', choices: ['hosted'] }], []);
+    manager.answerQuestions(set.id, [{ questionId: 'where', choices: ['hosted'], remarks: { hosted: 'Use staging', local: 'Ignore' } }], []);
     assert.equal(set.status, 'open');
     assert.equal(chat.queue.length, 1);
     assert.match(chat.queue[0].text, /where: Where should it run\?\n  Answer: Hosted \(choice key "hosted"\)/);
-    assert.doesNotMatch(chat.queue[0].text, /\bExplain\b/);
+    assert.match(chat.queue[0].text, /Remark on Hosted: “Use staging”/);
+    assert.deepEqual(set.questions[1].answer.remarks, { hosted: 'Use staging' });
+    assert.doesNotMatch(chat.queue[0].text, /\bExplain\b|Ignore/);
     manager.answerQuestions(set.id, [{ questionId: 'checks', choices: ['lint', 'types'] }], []);
     assert.equal(set.status, 'answered');
     assert.deepEqual(events.map((e) => e.status), ['open', 'chat', 'open', 'answered']);
@@ -409,6 +414,80 @@ test('a successful turn opens one persisted question set from its checked reply 
   const { questionSets } = JSON.parse(readFileSync(stateFile, 'utf8'));
   assert.equal(questionSets[0].promptUuid, '3ac1b995-700c-4c85-97f2-54ec80276da1');
   assert.deepEqual(questionSets[0].questions[0].answer.choices, ['lint', 'types']);
+});
+
+test('question sets and page input format choices, Other and remarks the same way', async (t) => {
+  const previousLocation = globalThis.location;
+  globalThis.location = { search: '' };
+  t.after(() => { globalThis.location = previousLocation; });
+  const { formatPageInput, pageInputs, pendingAnswers } = await import('../ui/src/pageStore.ts');
+
+  const q = { id: 'where', question: 'Where?', kind: 'multi', options: [{ key: 'local', label: 'Local' }] };
+  const set = { id: 'set', title: 'Decision', questions: [q], resolved: [], status: 'open' };
+  const answer = { choices: ['local'], other: ' Also\n staging ', remarks: { local: ' Use dev  first ', unselected: 'Ignored' } };
+  const message = applyAnswers(set, [{ questionId: q.id, ...answer }], []);
+  assert.deepEqual({ ...q.answer, at: undefined }, {
+    choices: ['local'], other: 'Also\n staging', remarks: { local: 'Use dev  first' }, at: undefined,
+  });
+  const pageAnswer = { key: q.id, question: q.question, ...answer, choices: [{ key: 'local', title: 'Local' }] };
+  const formatted = formatAnswer(q.id, q.question, pageAnswer);
+  assert.equal(formatted, '- where: Where?\n  Answer: Local (choice key "local"); Other: “Also\n   staging”\n  Remark on Local: “Use dev  first”');
+  assert.equal(message.split('\n').slice(1).join('\n'), formatted);
+  const input = { path: 'test.html', notes: [], answers: [pageAnswer], sent: {} };
+  assert.equal(formatPageInput(input, dir).split('\n').slice(2).join('\n'), formatted);
+  const draft = { ...pageAnswer, other: 'Newer answer' };
+  pageInputs.update('format-test', input.path, { ...input, answers: [draft] });
+  pageInputs.clear('format-test', input.path, input);
+  const afterSend = pageInputs.find('format-test', input.path);
+  assert.deepEqual(pendingAnswers(afterSend), [draft]);
+  assert.equal(afterSend.submitted[pageAnswer.key], JSON.stringify(pageAnswer));
+  pageInputs.clear('format-test', input.path);
+  const afterLeavingOut = pageInputs.find('format-test', input.path);
+  assert.deepEqual(pendingAnswers(afterLeavingOut), []);
+  assert.equal(afterLeavingOut.submitted[pageAnswer.key], JSON.stringify(pageAnswer));
+  assert.match(applyAnswers(set, [{ questionId: q.id, choices: [], other: 'Staging' }], []), /^- where \(changed\): Where\?/m);
+});
+
+test('composer chips reflect changed Other and remarks, and ignore cleared choices', async (t) => {
+  const previousLocation = globalThis.location;
+  globalThis.location = { search: '' };
+  t.after(() => { globalThis.location = previousLocation; });
+  const { answerChip, inlineQuestionState } = await import('../ui/src/questionDrafts.ts');
+  const q = { id: 'q', kind: 'multi', answer: { choices: ['a'], other: null, remarks: {} } };
+  const set = { id: 'chip', title: 'Chip test', status: 'open', questions: [q], resolved: [] };
+  const source = (draft) => ({ drafts: { q: { editing: true, ...draft } }, corrections: {} });
+  assert.equal(answerChip(set, source({ choices: [], text: 'Hidden', other: false, remarks: { a: 'Hidden' } })), undefined);
+  assert.equal(answerChip(set, source({ choices: ['a'], text: 'Hidden', other: false })), undefined);
+  const changed = answerChip(set, source({ choices: ['a'], text: 'Extra', other: true, remarks: { a: 'New', b: 'Hidden' } }));
+  assert.equal(changed.changed, 1);
+  assert.deepEqual(changed.payload.answers, [{ questionId: 'q', choices: ['a'], other: 'Extra', remarks: { a: 'New' } }]);
+  const onlyRemark = answerChip(set, source({ choices: ['a'], text: '', other: false, remarks: { a: 'New' } }));
+  assert.equal(onlyRemark.changed, 1);
+
+  const prior = { ...set, questions: [{ id: 'q', kind: 'single' }] };
+  const accepted = { drafts: {}, corrections: {}, submitted: { before: prior, answers: changed.payload.answers } };
+  assert.equal(inlineQuestionState(prior, accepted, 'q').mode, 'answered');
+  assert.equal(inlineQuestionState({ ...prior, status: 'chat' }, accepted, 'q').mode, 'chat');
+  const legacy = answerChip(prior, source({ choices: ['a'], text: 'Saved draft' }));
+  assert.deepEqual(legacy.payload.answers, [{ questionId: 'q', choices: ['a'], text: 'Saved draft', remarks: {} }]);
+});
+
+test('existing question-set text answers load as Other with their original choices and time', () => {
+  const file = path.join(dir, 'legacy-answers.json');
+  const at = '2026-01-01T00:00:00.000Z';
+  const questions = [
+    { id: 'a', answer: { choices: [], text: 'Staging', at } },
+    { id: 'b', answer: { choices: ['local'], text: '', remarks: { local: 'Use dev' }, at } },
+    { id: 'c', answer: { choices: [], other: 'Hosted', remarks: {}, at } },
+    { id: 'd' },
+  ];
+  writeFileSync(file, JSON.stringify({ version: 2, questionSets: [{ questions }] }));
+  assert.deepEqual(new StateStore(file).load().questionSets[0].questions.map((q) => q.answer), [
+    { choices: [], other: 'Staging', remarks: {}, at },
+    { choices: ['local'], other: null, remarks: { local: 'Use dev' }, at },
+    questions[2].answer,
+    undefined,
+  ]);
 });
 
 test('the messages route validates all sets before queuing one message and keeps partial sets open', () => {
@@ -434,6 +513,8 @@ test('the messages route validates all sets before queuing one message and keeps
       [second([{ questionId: 'missing', text: 'Yes' }]), /Unknown question/],
       [second([{ questionId: 'pick', text: ' ' }]), /is empty/],
       [second([{ questionId: 'pick', choices: ['A', 'B'] }]), /takes one choice/],
+      [second([{ questionId: 'pick', choices: ['A'], other: 'C' }]), /takes one choice/],
+      [second([{ questionId: 'pick', other: true }]), /must be text or null/],
       [{ ...first, setId: foreign.id }, /belongs to another agent/],
       [first, /Duplicate question set/],
     ]) {
@@ -445,13 +526,14 @@ test('the messages route validates all sets before queuing one message and keeps
 
     const context = 'Hello\n\nabout: Option A\n\n[Page example.html]';
     const message = send({ text: context, answers: [first, {
-      ...second([{ questionId: 'pick', choices: ['B'] }]), corrections: [{ questionId: 'old', text: 'Today' }],
+      ...second([{ questionId: 'pick', choices: ['B'], remarks: { B: 'x'.repeat(4001), A: 'Unselected' } }]), corrections: [{ questionId: 'old', text: 'Today' }],
     }] });
     assert.deepEqual(chat.queue, [message]);
     assert.ok(message.text.startsWith(`${context}\n\nAnswers to "Partial"`));
     assert.match(message.text, /Answers to "Complete"[\s\S]*Correction: Today/);
     assert.deepEqual([partial.status, complete.status, aside.status, foreign.status], ['open', 'answered', 'chat', 'open']);
     assert.equal(complete.resolved[0].correction.text, 'Today');
+    assert.deepEqual(complete.questions[0].answer.remarks, { B: 'x'.repeat(4000) });
 
     const change = send({ text: '', answers: [{ setId: partial.id, answers: [{ questionId: 'pick', choices: ['B'] }] }] });
     assert.equal(chat.queue.length, 2);

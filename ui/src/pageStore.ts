@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { formatAnswer, type PageAnswer } from '../../src/answers';
 import { api, apiFile } from './api';
 import { renderMermaid, type DiagramTheme } from './Mermaid';
 
@@ -118,16 +119,6 @@ export function usePagePanel(pane: number): PagePanelState {
 
 /** A note from the bridge (kit/bridge.js). */
 export type PageNote = { n: number; kind: 'element' | 'text'; section: string; label?: string; quote?: string; selector: string; line?: number; text: string };
-/** A decision's answer, or a page widget's (`text`). */
-export type PageAnswer = {
-  key: string;
-  question: string;
-  choices?: { key: string; title: string }[];
-  other?: string | null;
-  remarks?: Record<string, string>;
-  text?: string;
-};
-
 /** A question on the page, as the bridge reports it when the page is ready. */
 export type PageQuestion = { key: string; question: string };
 
@@ -135,7 +126,17 @@ export type PageQuestion = { key: string; question: string };
  * What one page collected for the next message. `sent`: each answer's JSON when it last went out (or was removed).
  * `questions`: the page's decisions, so the message can name the ones still unanswered.
  */
-export type PageInput = { path: string; title: string | null; version: number | null; notes: PageNote[]; answers: PageAnswer[]; sent: Record<string, string>; questions?: PageQuestion[] };
+export type PageInput = {
+  path: string;
+  title: string | null;
+  version: number | null;
+  notes: PageNote[];
+  answers: PageAnswer[];
+  sent: Record<string, string>;
+  /** Answer snapshots that went to the agent. Leaving a chip out only updates sent. */
+  submitted?: Record<string, string>;
+  questions?: PageQuestion[];
+};
 
 const INPUT_KEY = (agentId: string) => `centurion-page-input:${agentId}`;
 const TOPIC_KEY = (agentId: string) => `centurion-visual-topics:${agentId}`;
@@ -160,7 +161,7 @@ class PageInputStore {
   private readonly cache = new Map<string, PageInput[]>();
   private readonly topics = new Map<string, string[]>();
   private readonly listeners = new Set<() => void>();
-  private readonly resets = new Set<(agentId: string, path: string) => void>();
+  private readonly resets = new Set<(agentId: string, path: string, patch: Pick<PageInput, 'notes' | 'submitted'>) => void>();
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -211,16 +212,21 @@ class PageInputStore {
     this.save(agentId, next);
   }
 
-  /** The page's input went out (or the chip was removed): notes are gone, answers count as sent. */
-  clear(agentId: string, path: string): void {
+  /** Clear the input sent in a message, or leave the page's current input out of the composer. */
+  clear(agentId: string, path: string, submitted?: PageInput): void {
     const input = this.find(agentId, path);
     if (!input) return;
-    this.update(agentId, path, { notes: [], sent: Object.fromEntries(input.answers.map((a) => [a.key, JSON.stringify(a)])) });
-    for (const fn of this.resets) fn(agentId, path);
+    const answers = submitted ? pendingAnswers(submitted) : input.answers;
+    const snapshots = Object.fromEntries(answers.map((a) => [a.key, JSON.stringify(a)]));
+    const sentNotes = new Set(submitted?.notes.map((note) => JSON.stringify(note)));
+    const notes = submitted ? input.notes.filter((note) => !sentNotes.has(JSON.stringify(note))) : [];
+    const patch = { notes, submitted: submitted ? { ...input.submitted, ...snapshots } : input.submitted };
+    this.update(agentId, path, { ...patch, sent: submitted ? { ...input.sent, ...snapshots } : snapshots });
+    for (const fn of this.resets) fn(agentId, path, patch);
   }
 
-  /** Open panels clear their page's notes when the input went out. */
-  onClear(fn: (agentId: string, path: string) => void): () => void {
+  /** Open panels update notes and fold answers after a composer send. */
+  onClear(fn: (agentId: string, path: string, patch: Pick<PageInput, 'notes' | 'submitted'>) => void): () => void {
     this.resets.add(fn);
     return () => this.resets.delete(fn);
   }
@@ -269,14 +275,7 @@ function quoteText(s: string): string {
 }
 
 function answerLine(a: PageAnswer): string {
-  if (a.text !== undefined) return `- ${a.question || a.key}: ${quoteText(a.text)}`;
-  const picks = (a.choices ?? []).map((c) => `${c.title} (${c.key})`);
-  if (a.other) picks.push(`Other: “${quoteText(a.other)}”`);
-  const lines = [`- ${a.question || a.key} [${a.key}]: ${picks.join(', ') || 'no choice'}`];
-  for (const [option, remark] of Object.entries(a.remarks ?? {})) {
-    if (remark.trim()) lines.push(`  Remark on ${option}: “${quoteText(remark)}”`);
-  }
-  return lines.join('\n');
+  return formatAnswer(a.key, a.question, a.text === undefined ? a : { choices: [], other: a.text, remarks: {} });
 }
 
 function noteLine(n: PageNote, i: number): string {

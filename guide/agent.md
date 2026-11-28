@@ -57,7 +57,7 @@ Centurion itself never creates, reads or names task files: where prompts and fin
 
 `centurion tools` prints every tool with its full description and arguments. The tools are fixed by Centurion; prompts and skills decide how they are used.
 
-Any agent can ask the user directly with `ask_user`. In a chat, prefer `Ask` with `Choice` options in a visual block when the question belongs to the reply. The user sends those answers together from the transcript.
+Any agent can ask the user directly with `ask_user`. Use `Ask` with `Choice` options in a visual block when a question belongs in the reply or on a page. All three surfaces let the user choose options, write an Other answer, and add a remark to a selected choice. The user can send answers from the composer. An `ask_user` set also has its own send button.
 
 Scheduled tasks save a prompt for a new chat or an existing agent. `schedule_task` proposes one for the user to activate in the UI; `list_scheduled_tasks` and `pause_scheduled_task` inspect and pause existing tasks. A proposed task does not run until the user activates it.
 
